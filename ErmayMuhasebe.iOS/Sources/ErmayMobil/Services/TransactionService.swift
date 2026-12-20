@@ -663,13 +663,6 @@ public final class TransactionService: @unchecked Sendable {
             }
         } catch {
             let errText = error.localizedDescription
-            let nsErr = error as NSError
-            if OfflineCacheService.shared.isOfflineModeForced || nsErr.domain == NSURLErrorDomain {
-                if let queuedData = try? JSONSerialization.data(withJSONObject: payload) {
-                    OfflineCacheService.shared.enqueueOutbox(PendingOutboxOperation(operationType: "financial", payloadJson: queuedData))
-                    return true
-                }
-            }
             // Fallback ONLY if RPC is not deployed on server; never overwrite cariler.bakiye from stale client memory (PostgreSQL trigger recalculates it)
             if errText.contains("PGRST202") || errText.contains("42883") || errText.contains("Could not find the function") {
                 if !req.cari.id.isEmpty {
@@ -847,17 +840,6 @@ public final class TransactionService: @unchecked Sendable {
                 throw NSError(domain: "TransactionService", code: 500, userInfo: [NSLocalizedDescriptionKey: errMsg])
             }
         } catch {
-            let nsErr = error as NSError
-            if OfflineCacheService.shared.isOfflineModeForced || nsErr.domain == NSURLErrorDomain {
-                if let queuedData = try? JSONEncoder().encode(rpcPayload) {
-                    OfflineCacheService.shared.enqueueOutbox(PendingOutboxOperation(operationType: "invoice", payloadJson: queuedData))
-                    await MainActor.run {
-                        DataStore.shared.faturalar.insert(fatura, at: 0)
-                        OfflineCacheService.shared.save(DataStore.shared.faturalar, key: "faturalar_\(SupabaseService.shared.tenantId)_\(SupabaseService.shared.activeFiscalYear)")
-                    }
-                    return fatura
-                }
-            }
             print("[TransactionService] Atomik fatura kaydı başarısız: \(error.localizedDescription)")
             throw error
         }

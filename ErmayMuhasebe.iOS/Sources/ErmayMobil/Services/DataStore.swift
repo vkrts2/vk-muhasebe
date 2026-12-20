@@ -29,14 +29,10 @@ public final class DataStore: ObservableObject {
     }
 
     private init() {
-        if let cachedCariler = OfflineCacheService.shared.load([CariKart].self, key: "cariler_\(SupabaseService.shared.tenantId)") {
-            self.cariler = cachedCariler
-        }
-        if let cachedStoklar = OfflineCacheService.shared.load([StokKart].self, key: "stoklar_\(SupabaseService.shared.tenantId)") {
-            self.stoklar = cachedStoklar
-        }
-        if let cachedFaturalar = OfflineCacheService.shared.load([Fatura].self, key: "faturalar_\(SupabaseService.shared.tenantId)_\(SupabaseService.shared.activeFiscalYear)") {
-            self.faturalar = cachedFaturalar
+        // Doğrudan Supabase bağlantısı: yerel disk önbelleği kullanılmaz (varsa eski önbellek temizlenir)
+        if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let legacyCacheDir = docs.appendingPathComponent("OfflineCache", isDirectory: true)
+            try? FileManager.default.removeItem(at: legacyCacheDir)
         }
 
         SupabaseService.shared.$activeFiscalYear
@@ -123,14 +119,9 @@ public final class DataStore: ObservableObject {
         do {
             let cloudCariler = try await SupabaseService.shared.fetchCariler()
             self.cariler = cloudCariler
-            OfflineCacheService.shared.save(cloudCariler, key: "cariler_\(SupabaseService.shared.tenantId)")
             self.lastSyncDate = Date()
             self.syncErrorMessage = nil
         } catch {
-            if self.cariler.isEmpty,
-               let cached = OfflineCacheService.shared.load([CariKart].self, key: "cariler_\(SupabaseService.shared.tenantId)") {
-                self.cariler = cached
-            }
             self.syncErrorMessage = error.localizedDescription
             print("[DataStore] Supabase cariler fetch error: \(error)")
         }
@@ -145,14 +136,9 @@ public final class DataStore: ObservableObject {
         do {
             let cloudStoklar = try await SupabaseService.shared.fetchStoklar()
             self.stoklar = cloudStoklar
-            OfflineCacheService.shared.save(cloudStoklar, key: "stoklar_\(SupabaseService.shared.tenantId)")
             self.lastSyncDate = Date()
             self.syncErrorMessage = nil
         } catch {
-            if self.stoklar.isEmpty,
-               let cached = OfflineCacheService.shared.load([StokKart].self, key: "stoklar_\(SupabaseService.shared.tenantId)") {
-                self.stoklar = cached
-            }
             self.syncErrorMessage = error.localizedDescription
             print("[DataStore] Supabase stoklar fetch error: \(error)")
         }
@@ -167,14 +153,9 @@ public final class DataStore: ObservableObject {
         do {
             let cloudFaturalar: [Fatura] = try await SupabaseService.shared.fetch(from: "faturalar", orderBy: "tarih.desc", limit: 5000)
             self.faturalar = cloudFaturalar
-            OfflineCacheService.shared.save(cloudFaturalar, key: "faturalar_\(SupabaseService.shared.tenantId)_\(SupabaseService.shared.activeFiscalYear)")
             self.lastSyncDate = Date()
             self.syncErrorMessage = nil
         } catch {
-            if self.faturalar.isEmpty,
-               let cached = OfflineCacheService.shared.load([Fatura].self, key: "faturalar_\(SupabaseService.shared.tenantId)_\(SupabaseService.shared.activeFiscalYear)") {
-                self.faturalar = cached
-            }
             self.syncErrorMessage = error.localizedDescription
             print("[DataStore] Supabase faturalar fetch error: \(error)")
         }
@@ -190,70 +171,29 @@ public final class DataStore: ObservableObject {
         isSyncingAll = true
         defer { isSyncingAll = false }
 
-        await OfflineCacheService.shared.flushOutbox()
         await loadCarilerCacheFirst(forceCloudRefresh: true)
         await loadStoklarCacheFirst(forceCloudRefresh: true)
         await loadFaturalarCacheFirst(forceCloudRefresh: true)
         NotificationManager.shared.refreshAccountingAlerts(stoklar: self.stoklar, faturalar: self.faturalar)
     }
 
-    // MARK: - Direct Save Helpers (Offline Outbox Destekli)
+    // MARK: - Direct Save Helpers (Doğrudan Supabase)
     public func saveStok(_ item: StokKart, isUpdate: Bool = false) async throws {
-        do {
-            if isUpdate {
-                try await SupabaseService.shared.update(table: "stoklar", id: item.id, item: item)
-            } else {
-                try await SupabaseService.shared.insert(into: "stoklar", item: item)
-            }
-            await loadStoklarCacheFirst(forceCloudRefresh: true)
-        } catch {
-            let nsErr = error as NSError
-            if OfflineCacheService.shared.isOfflineModeForced || nsErr.domain == NSURLErrorDomain,
-               let data = try? JSONEncoder().encode(item) {
-                OfflineCacheService.shared.enqueueOutbox(PendingOutboxOperation(
-                    operationType: isUpdate ? "stok_update" : "stok_insert",
-                    payloadJson: data,
-                    targetId: isUpdate ? item.id : nil
-                ))
-                if let idx = self.stoklar.firstIndex(where: { $0.id == item.id }) {
-                    self.stoklar[idx] = item
-                } else {
-                    self.stoklar.insert(item, at: 0)
-                }
-                OfflineCacheService.shared.save(self.stoklar, key: "stoklar_\(SupabaseService.shared.tenantId)")
-            } else {
-                throw error
-            }
+        if isUpdate {
+            try await SupabaseService.shared.update(table: "stoklar", id: item.id, item: item)
+        } else {
+            try await SupabaseService.shared.insert(into: "stoklar", item: item)
         }
+        await loadStoklarCacheFirst(forceCloudRefresh: true)
         NotificationManager.shared.refreshAccountingAlerts(stoklar: self.stoklar, faturalar: self.faturalar)
     }
 
     public func saveCari(_ item: CariKart, isUpdate: Bool = false) async throws {
-        do {
-            if isUpdate {
-                try await SupabaseService.shared.update(table: "cariler", id: item.id, item: item)
-            } else {
-                try await SupabaseService.shared.insert(into: "cariler", item: item)
-            }
-            await loadCarilerCacheFirst(forceCloudRefresh: true)
-        } catch {
-            let nsErr = error as NSError
-            if OfflineCacheService.shared.isOfflineModeForced || nsErr.domain == NSURLErrorDomain,
-               let data = try? JSONEncoder().encode(item) {
-                OfflineCacheService.shared.enqueueOutbox(PendingOutboxOperation(
-                    operationType: isUpdate ? "cari_update" : "cari_insert",
-                    payloadJson: data,
-                    targetId: isUpdate ? item.id : nil
-                ))
-                if let idx = self.cariler.firstIndex(where: { $0.id == item.id }) {
-                    self.cariler[idx] = item
-                } else {
-                    self.cariler.insert(item, at: 0)
-                }
-                OfflineCacheService.shared.save(self.cariler, key: "cariler_\(SupabaseService.shared.tenantId)")
-            } else {
-                throw error
-            }
+        if isUpdate {
+            try await SupabaseService.shared.update(table: "cariler", id: item.id, item: item)
+        } else {
+            try await SupabaseService.shared.insert(into: "cariler", item: item)
         }
+        await loadCarilerCacheFirst(forceCloudRefresh: true)
     }
 }
