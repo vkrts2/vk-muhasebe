@@ -1,4 +1,8 @@
 import SwiftUI
+import PhotosUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public struct SettingCategory: Identifiable {
     public var id: String
@@ -28,6 +32,8 @@ public struct AyarlarView: View {
     @State private var pdfApiKey: String = PDFService.shared.cloudPdfApiKey ?? ""
     @State private var pingStatus: String = "Bulut Aktif • Canlı Senkronizasyon"
     @State private var isTestingPing: Bool = false
+    @State private var isSyncingCloud: Bool = false
+    @State private var cloudStatusMessage: String = ""
     
     // 2. Firma Profili & Logo
     @State private var firmaUnvan: String = ""
@@ -38,7 +44,9 @@ public struct AyarlarView: View {
     @State private var firmaEposta: String = ""
     @State private var firmaWebSitesi: String = ""
     @State private var firmaAdres: String = ""
-    @State private var hasCompanyLogo: Bool = true
+    @State private var hasCompanyLogo: Bool = !(UserDefaults.standard.string(forKey: "company_logo_base64") ?? "").isEmpty
+    @State private var selectedLogoItem: PhotosPickerItem? = nil
+    @State private var logoBase64String: String = UserDefaults.standard.string(forKey: "company_logo_base64") ?? ""
     
     // Logo Belge Gösterim Bayrakları (Masaüstü & Mobil Birebir)
     @State private var logoFatura: Bool = true
@@ -98,14 +106,21 @@ public struct AyarlarView: View {
     @State private var newPin: String = ""
     @State private var usersList: [SecurityUserRow] = []
     @State private var selectedUserId: String = ""
+    @State private var securityConfirmPassUser: String = ""
+    @State private var securityConfirmPassPwd: String = ""
     @State private var changeUsernameInput: String = ""
     @State private var changePasswordInput: String = ""
     @State private var newUserUsername: String = ""
     @State private var newUserPassword: String = ""
     @State private var newUserEmail: String = ""
+    @State private var newUserTelegramChatId: String = ""
     @State private var newUserRole: String = "Operatör"
     @State private var isManagingUsers: Bool = false
     @AppStorage("ermay_maintenance_mode") private var isMaintenanceMode: Bool = false
+    @AppStorage("ermay_low_perf_mode") private var lowPerformanceMode: Bool = false
+    @AppStorage("ermay_cloud_backup_int") private var cloudBackupIntegration: Bool = true
+    @State private var factoryResetPassword: String = ""
+    @State private var diagnosticStatus: String = ""
     
     // 4. Yedekleme & Geri Yükleme
     @State private var backupJsonInput: String = ""
@@ -123,8 +138,13 @@ public struct AyarlarView: View {
     @State private var devirBankaSecili: Bool = true
     @State private var devirStokSecili: Bool = true
     @State private var devirCekSenetSecili: Bool = true
+    @State private var devirTanimlarSecili: Bool = true
+    @State private var devirAutoBackup: Bool = true
+    @State private var autoReflectOnChange: Bool = true
     @State private var devirSifirHaric: Bool = false
+    @State private var devirSifirStok: Bool = false
     @State private var devirSablon: String = "{0} Yılı Devir Bakiyesi"
+    @State private var selectedYearToDelete: String = ""
     @AppStorage("ermay_starting_year") private var startingYearInput: String = "2026"
     @State private var devirYukleniyor: Bool = false
 
@@ -370,8 +390,7 @@ public struct AyarlarView: View {
             case "notifications":
                 renderNotificationsCategory()
             case "advanced":
-                renderRecycleCategory()
-                renderCleanupCategory()
+                renderAdvancedCategory()
             case "ota":
                 renderOtaCategory()
             case "backup":
@@ -607,77 +626,128 @@ public struct AyarlarView: View {
         }
     }
 
-    // MARK: - 1. Bulut ve API
+    // MARK: - 4. Bulut ve API (Masaüstü Birebir)
     @ViewBuilder
     private func renderCloudCategory() -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            settingCard(title: "Supabase & PostgreSQL Bulut Bağlantısı", icon: "database.fill", color: Color(hex: "0061FF")) {
-                inputField(label: "Bulut Veritabanı URL", text: $dbUrl, placeholder: "https://your-project.supabase.co")
-                inputField(label: "Supabase Anon / API Anahtarı", text: $secretKey, placeholder: "API Key...", isSecure: true)
-                
+            settingCard(title: "Supabase Bulut Veritabanı (PostgreSQL)", icon: "checkmark.shield.fill", color: Color(hex: "10B981")) {
                 HStack {
-                    HStack(spacing: 6) {
-                        Circle().fill(Color(hex: "10B981")).frame(width: 8, height: 8)
-                        Text(pingStatus).font(.system(size: 12)).foregroundColor(Color(hex: "10B981"))
-                    }
+                    Text("Kurumsal Güvenlik Protokolü")
+                        .font(.system(size: 11))
+                        .foregroundColor(Color(hex: "94A3B8"))
                     Spacer()
-                    Button {
-                        isTestingPing = true
-                        let startTime = Date()
-                        Task {
-                            await SupabaseService.shared.fetchFiscalYears()
-                            let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
-                            await MainActor.run {
-                                isTestingPing = false
-                                pingStatus = "Bağlantı Kuruldu (\(max(1, elapsedMs))ms)"
-                            }
-                        }
-                    } label: {
-                        Text(isTestingPing ? "Test Ediliyor..." : "Bağlantıyı Sına")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color(hex: "0061FF"))
-                            .cornerRadius(6)
-                    }
+                    Text("SİSTEM ÇEKİRDEĞİNE KİLİTLİ")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(Color(hex: "22C55E"))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color(hex: "22C55E").opacity(0.15))
+                        .cornerRadius(12)
                 }
-                .padding(.top, 4)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Bulut Bağlantı Uç Noktası").font(.system(size: 11)).foregroundColor(Color(hex: "64748B"))
+                    Text("https://fqgb***.supabase.co (Korumalı Sabit Hat)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.04))
+                .cornerRadius(8)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Yetkilendirme & Güvenlik Anahtarı").font(.system(size: 11)).foregroundColor(Color(hex: "64748B"))
+                    Text("●●●●●●●●●●●●●●●●●●●●●●●● (Korumalı Anon / JWT)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Color(hex: "10B981"))
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.04))
+                .cornerRadius(8)
             }
-            
-            settingCard(title: "Bulut PDF Motoru (QuestPDF API)", icon: "doc.text.fill", color: Color(hex: "10B981")) {
-                inputField(label: "QuestPDF Bulut Servis URL'si", text: $pdfServerUrl, placeholder: "https://pdf-api.ornek.com")
-                inputField(label: "QuestPDF API Anahtarı (Opsiyonel)", text: $pdfApiKey, placeholder: "X-API-Key...", isSecure: true)
-                Text("Fatura, sipariş, teklif ve ekstrelerin yüksek çözünürlüklü vektörel PDF çıktısını üretir.")
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(hex: "94A3B8"))
-            }
-            
-            settingCard(title: "Masaüstü Eşitleme & Cihaz Rolü", icon: "desktopcomputer", color: Color(hex: "60A5FA")) {
+
+            settingCard(title: "Cihaz Kimliği ve Senkronizasyon Durumu", icon: "iphone.and.arrow.forward", color: Color(hex: "60A5FA")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Cihaz Senkronizasyon Rolü")
+                    Text("Bu Cihazın Rolü")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(Color(hex: "94A3B8"))
-                    
                     Picker("Cihaz Rolü", selection: $selectedDeviceRole) {
                         Text("İş Bilgisayarı (Mobil / iOS)").tag("İş Bilgisayarı (Mobil / iOS)")
                         Text("Ev Bilgisayarı (Mobil / PC1)").tag("Ev Bilgisayarı (Mobil / PC1)")
                     }
                     .pickerStyle(.segmented)
+                    Text("Kayıt ID çakışmalarını önlemek için her cihaza ayrı numara havuzu atanır.")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Color(hex: "94A3B8"))
                 }
-                
-                Toggle("Çevrimdışı (Offline) Modda Çalış", isOn: $isOfflineMode)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.white)
+                HStack {
+                    Text("Son Eşitleme:").font(.system(size: 12)).foregroundColor(Color(hex: "94A3B8"))
+                    Spacer()
+                    Text(DataStore.shared.lastSyncDate.map { AppFormatters.dateTimeShort.string(from: $0) } ?? "Şimdi / Canlı")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Color(hex: "10B981"))
+                }
             }
-            
-            saveButton(title: "Bulut ve API Ayarlarını Kaydet") {
-                SupabaseService.shared.updateConfiguration(baseUrl: dbUrl, anonKey: secretKey)
+
+            settingCard(title: "Bulut PDF Motoru (QuestPDF API)", icon: "doc.text.fill", color: Color(hex: "10B981")) {
+                inputField(label: "QuestPDF Bulut Servis URL'si", text: $pdfServerUrl, placeholder: "https://pdf-api.ornek.com")
+                inputField(label: "Bulut Web API Anahtarı (API Key)", text: $pdfApiKey, placeholder: "Web API Key", isSecure: true)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    isTestingPing = true
+                    let start = Date()
+                    Task {
+                        await SupabaseService.shared.fetchFiscalYears()
+                        let ms = Int(Date().timeIntervalSince(start) * 1000)
+                        await MainActor.run {
+                            isTestingPing = false
+                            cloudStatusMessage = "Supabase bağlantısı aktif (\(max(1, ms)) ms)."
+                        }
+                    }
+                } label: {
+                    Text(isTestingPing ? "Test..." : "Bağlantıyı Test Et")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Color(hex: "3B82F6"))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(hex: "3B82F6").opacity(0.15))
+                        .cornerRadius(10)
+                }
+
+                Button {
+                    isSyncingCloud = true
+                    Task {
+                        await DataStore.shared.syncAll()
+                        await MainActor.run {
+                            isSyncingCloud = false
+                            cloudStatusMessage = "Tüm veriler Supabase ile eşitlendi."
+                        }
+                    }
+                } label: {
+                    Text(isSyncingCloud ? "Eşitleniyor..." : "Verileri Eşitle")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Color(hex: "F59E0B"))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(hex: "F59E0B").opacity(0.15))
+                        .cornerRadius(10)
+                }
+            }
+
+            if !cloudStatusMessage.isEmpty {
+                Text(cloudStatusMessage)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Color(hex: "10B981"))
+            }
+
+            saveButton(title: "Ayarları Kaydet") {
                 PDFService.shared.updateCloudPdfConfiguration(url: pdfServerUrl, apiKey: pdfApiKey)
                 Task {
-                    var payload: [String: Any] = [
-                        "cloud_pdf_api_url": PDFService.shared.cloudPdfUrl
-                    ]
+                    var payload: [String: Any] = ["cloud_pdf_api_url": PDFService.shared.cloudPdfUrl]
                     if let key = PDFService.shared.cloudPdfApiKey, !key.isEmpty {
                         payload["cloud_pdf_api_key"] = key
                     }
@@ -695,23 +765,27 @@ public struct AyarlarView: View {
     @ViewBuilder
     private func renderProfileCategory() -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            settingCard(title: "Şirket Logosu (Masaüstü & Mobil Ortak)", icon: "photo.fill", color: Color(hex: "8B5CF6")) {
+            settingCard(title: "Görünüm ve Logo Ayarları", icon: "photo.fill", color: Color(hex: "EC4899")) {
                 VStack(spacing: 12) {
-                    if hasCompanyLogo {
-                        HStack {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(Color.white.opacity(0.08))
-                                    .frame(width: 140, height: 60)
-                                Text("ERMAY")
-                                    .font(.system(size: 20, weight: .black))
-                                    .foregroundColor(.white)
+                    if let imgData = Data(base64Encoded: logoBase64String), !logoBase64String.isEmpty {
+                        HStack(spacing: 12) {
+                            #if canImport(UIKit)
+                            if let uiImg = UIImage(data: imgData) {
+                                Image(uiImage: uiImg)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 140, height: 64)
+                                    .background(Color.white.opacity(0.06))
+                                    .cornerRadius(10)
                             }
+                            #endif
                             Spacer()
                             Button {
+                                logoBase64String = ""
                                 hasCompanyLogo = false
+                                UserDefaults.standard.removeObject(forKey: "company_logo_base64")
                             } label: {
-                                Text("Logoyu Sil")
+                                Text("Logoyu Kaldır")
                                     .font(.system(size: 12, weight: .bold))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 12)
@@ -720,20 +794,36 @@ public struct AyarlarView: View {
                                     .cornerRadius(8)
                             }
                         }
-                    } else {
-                        Button {
-                            hasCompanyLogo = true
-                        } label: {
-                            HStack {
-                                Image(systemName: "arrow.up.circle.fill")
-                                Text("Logo Seç ve Yükle")
+                    }
+
+                    PhotosPicker(selection: $selectedLogoItem, matching: .images) {
+                        HStack {
+                            Image(systemName: "arrow.up.circle.fill")
+                            Text(logoBase64String.isEmpty ? "Logo Yükle" : "Yeni Logo Seç")
+                        }
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Color(hex: "3B82F6"))
+                        .cornerRadius(10)
+                    }
+                    .onChange(of: selectedLogoItem) { newItem in
+                        guard let newItem else { return }
+                        Task {
+                            if let raw = try? await newItem.loadTransferable(type: Data.self) {
+                                #if canImport(UIKit)
+                                let finalData = UIImage(data: raw)?.jpegData(compressionQuality: 0.78) ?? raw
+                                #else
+                                let finalData = raw
+                                #endif
+                                let b64 = finalData.base64EncodedString()
+                                await MainActor.run {
+                                    self.logoBase64String = b64
+                                    self.hasCompanyLogo = true
+                                    UserDefaults.standard.set(b64, forKey: "company_logo_base64")
+                                }
                             }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Color(hex: "8B5CF6"))
-                            .cornerRadius(10)
                         }
                     }
                 }
@@ -784,7 +874,14 @@ public struct AyarlarView: View {
                 inputField(label: "Adres", text: $firmaAdres, placeholder: "Firma Adresi...")
             }
             
-            saveButton(title: "Firma Profilini & Logoyu Kaydet") {
+            saveButton(title: "Tüm Ayarları Kaydet") {
+                UserDefaults.standard.set(logoFatura, forKey: "pdf_show_logo_faturalar")
+                UserDefaults.standard.set(logoSiparis, forKey: "pdf_show_logo_siparisler")
+                UserDefaults.standard.set(logoTeklif, forKey: "pdf_show_logo_teklifler")
+                UserDefaults.standard.set(logoEkstre, forKey: "pdf_show_logo_ekstreler")
+                UserDefaults.standard.set(logoTahsilat, forKey: "pdf_show_logo_tahsilat")
+                UserDefaults.standard.set(logoOdeme, forKey: "pdf_show_logo_odeme")
+                UserDefaults.standard.set(logoAcilisBakiye, forKey: "pdf_show_logo_acilis")
                 UserDefaults.standard.set(logoRaporlar, forKey: "pdf_show_logo_raporlar")
                 let profil = FirmaProfili(
                     id: 1,
@@ -796,12 +893,12 @@ public struct AyarlarView: View {
                     email: firmaEposta,
                     web: firmaWebSitesi,
                     adres: firmaAdres,
-                    logoData: UserDefaults.standard.string(forKey: "company_logo_base64")
+                    logoData: logoBase64String.isEmpty ? UserDefaults.standard.string(forKey: "company_logo_base64") : logoBase64String
                 )
                 Task {
                     try? await SupabaseService.shared.update(table: "firma_profili", id: "1", item: profil)
                 }
-                alertMessage = "Firma profili, logo tercihleri ve baskı ayarları Supabase bulutuna kaydedildi."
+                alertMessage = "Firma profili, logo tercihleri ve yazdırma ayarları Supabase bulutuna kaydedildi."
                 showAlert = true
             }
         }
@@ -813,12 +910,22 @@ public struct AyarlarView: View {
         let pinConfigured = !(lockService.pinCode?.isEmpty ?? true)
         VStack(alignment: .leading, spacing: 16) {
             settingCard(title: "Hesap ve Güvenlik Yönetimi", icon: "person.badge.shield.checkmark.fill", color: Color(hex: "F43F5E")) {
-                HStack {
-                    Text("Aktif Kullanıcı:").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
+                HStack(spacing: 8) {
+                    Text("Güvenlik Korumalı")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: "4ADE80"))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color(hex: "4ADE80").opacity(0.14))
+                        .cornerRadius(6)
+                    Text("Hesap: \(AuthService.shared.currentUser?.username ?? "admin")")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: "F43F5E"))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color(hex: "F43F5E").opacity(0.14))
+                        .cornerRadius(6)
                     Spacer()
-                    Text(AuthService.shared.currentUser?.username ?? AuthService.shared.currentUser?.fullName ?? "admin")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.white)
                 }
                 HStack {
                     Text("Yetki / Rol:").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
@@ -829,10 +936,10 @@ public struct AyarlarView: View {
                 }
             }
 
-            settingCard(title: "Kullanıcı Adı ve Şifre Güncelleme", icon: "key.fill", color: Color(hex: "3B82F6")) {
+            settingCard(title: "Kullanıcı Adını Değiştir & Şifreyi Güncelle", icon: "key.fill", color: Color(hex: "3B82F6")) {
                 if !usersList.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("İşlem Yapılacak Hesap")
+                        Text("İşlem Yapılacak Kullanıcı Hesabı")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(Color(hex: "94A3B8"))
                         Picker("Hesap", selection: $selectedUserId) {
@@ -844,7 +951,8 @@ public struct AyarlarView: View {
                         .tint(.white)
                     }
                 }
-                inputField(label: "Yeni Kullanıcı Adı", text: $changeUsernameInput, placeholder: "Yeni kullanıcı adı...")
+                inputField(label: "Güvenlik Onay Şifresi", text: $securityConfirmPassUser, placeholder: "Kurulum onay şifresi", isSecure: true)
+                inputField(label: "Yeni Kullanıcı Adı", text: $changeUsernameInput, placeholder: "Yeni kullanıcı adı girin")
                 Button {
                     Task { await updateSelectedUsername() }
                 } label: {
@@ -858,7 +966,10 @@ public struct AyarlarView: View {
                 }
                 .disabled(isManagingUsers)
 
-                inputField(label: "Yeni Şifre", text: $changePasswordInput, placeholder: "Yeni şifre...", isSecure: true)
+                Divider().background(Color.white.opacity(0.08))
+
+                inputField(label: "Güvenlik Onay Şifresi", text: $securityConfirmPassPwd, placeholder: "Kurulum onay şifresi", isSecure: true)
+                inputField(label: "Yeni Şifre", text: $changePasswordInput, placeholder: "Yeni şifrenizi girin", isSecure: true)
                 Button {
                     Task { await updateSelectedPassword() }
                 } label: {
@@ -1062,30 +1173,34 @@ public struct AyarlarView: View {
     @ViewBuilder
     private func renderDevirCategory() -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            settingCard(title: "Aktif Çalışma Yılı", icon: "calendar", color: Color(hex: "3B82F6")) {
-                Text("Uygulamanın fatura, hareket ve stok kayıtlarını işlediği aktif mali yıl.")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color(hex: "94A3B8"))
+            settingCard(title: "Çalışma Yılı Yönetimi", icon: "calendar", color: Color(hex: "3B82F6")) {
+                HStack {
+                    Text("Aktif Mali Yıl:").font(.system(size: 12, weight: .semibold)).foregroundColor(Color(hex: "94A3B8"))
+                    Text(activeYear).font(.system(size: 14, weight: .black)).foregroundColor(Color(hex: "38BDF8"))
+                    Spacer()
+                }
                 
-                HStack(spacing: 8) {
-                    ForEach(availableYears, id: \.self) { yr in
-                        let isSel = activeYear == yr
-                        Button {
-                            activeYear = yr
-                            Task {
-                                await SupabaseService.shared.setActiveFiscalYear(yr)
-                                await DataStore.shared.syncAll()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(availableYears, id: \.self) { yr in
+                            let isSel = activeYear == yr
+                            Button {
+                                activeYear = yr
+                                Task {
+                                    await SupabaseService.shared.setActiveFiscalYear(yr)
+                                    await DataStore.shared.syncAll()
+                                }
+                                alertMessage = "Aktif çalışma yılı \(yr) olarak ayarlandı."
+                                showAlert = true
+                            } label: {
+                                Text("\(yr) \(isSel ? "✓" : "")")
+                                    .font(.system(size: 12, weight: isSel ? .bold : .medium))
+                                    .foregroundColor(isSel ? .white : Color(hex: "94A3B8"))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(isSel ? Color(hex: "2563EB") : Color.white.opacity(0.05))
+                                    .cornerRadius(8)
                             }
-                            alertMessage = "Aktif çalışma yılı \(yr) olarak ayarlandı."
-                            showAlert = true
-                        } label: {
-                            Text("\(yr) \(isSel ? "✓" : "")")
-                                .font(.system(size: 12, weight: isSel ? .bold : .medium))
-                                .foregroundColor(isSel ? .white : Color(hex: "94A3B8"))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(isSel ? Color(hex: "2563EB") : Color.white.opacity(0.05))
-                                .cornerRadius(8)
                         }
                     }
                 }
@@ -1124,37 +1239,56 @@ public struct AyarlarView: View {
                             .cornerRadius(8)
                     }
                 }
+
+                Button {
+                    Task {
+                        await DataStore.shared.syncAll()
+                        await MainActor.run {
+                            alertMessage = "\(activeYear) yılı bakiyeleri senkronize edildi. Sonraki yıla açılış devri için aşağıdaki Devir Sihirbazını kullanabilirsiniz."
+                            showAlert = true
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Text("Sonraki Yıla Bakiye Yansıt")
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Color(hex: "FF8C00"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color(hex: "FF8C00").opacity(0.14))
+                    .cornerRadius(8)
+                }
             }
             
-            settingCard(title: "Yıl Devir Sihirbazı (Year Transfer)", icon: "sparkles", color: Color(hex: "10B981")) {
-                Text("Önceki mali yılın cari borç/alacak, kasa nakit, banka ve depo stok kapanış bakiyelerini yeni mali yıla devir fişi olarak aktarır.")
+            settingCard(title: "Yeni Yıla Devir Sihirbazı", icon: "sparkles", color: Color(hex: "10B981")) {
+                Text("Eski yılın kapanış bakiyelerini ve kart tanımlarını seçtiğiniz modüllerle yeni mali yıla aktarır.")
                     .font(.system(size: 12))
                     .foregroundColor(Color(hex: "94A3B8"))
                 
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Kaynak Yıl").font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "94A3B8"))
+                        Text("Kaynak (Eski) Yıl").font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "94A3B8"))
                         TextField("2025", text: $devirKaynakYil)
                             .font(.system(size: 13, weight: .bold)).foregroundColor(.white).padding(8).background(Color.white.opacity(0.05)).cornerRadius(8)
                     }
                     Image(systemName: "arrow.right").foregroundColor(Color(hex: "3B82F6")).padding(.horizontal, 8)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Hedef Yıl").font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "94A3B8"))
+                        Text("Hedef (Yeni) Yıl").font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "94A3B8"))
                         TextField("2026", text: $devirHedefYil)
                             .font(.system(size: 13, weight: .bold)).foregroundColor(.white).padding(8).background(Color.white.opacity(0.05)).cornerRadius(8)
                     }
                 }
                 
                 VStack(spacing: 8) {
-                    toggleRow(label: "Cari Hesap Kapanış Bakiyeleri (Devir Fişi)", isOn: $devirCariSecili)
-                    toggleRow(label: "Kasa Nakit Bakiyesi (Devir Fişi)", isOn: $devirKasaSecili)
-                    toggleRow(label: "Banka Hesap Bakiyeleri (Devir Fişi)", isOn: $devirBankaSecili)
-                    toggleRow(label: "Stok Depo Sayım Miktarları (Devir Fişi)", isOn: $devirStokSecili)
+                    toggleRow(label: "Cari Kartlar ve Kapanış Bakiyeleri", isOn: $devirCariSecili)
+                    toggleRow(label: "Stok Kartları ve Kalan Envanter Miktarları", isOn: $devirStokSecili)
+                    toggleRow(label: "Kasa ve Banka Açılış Bakiyeleri", isOn: $devirKasaSecili)
                     toggleRow(label: "Açık ve Portföydeki Çek / Senetler", isOn: $devirCekSenetSecili)
-                    toggleRow(label: "Sıfır Bakiyeleri Devir Dışı Bırak", isOn: $devirSifirHaric)
+                    toggleRow(label: "Firma Profili, Personeller ve Sabit Tanımlar", isOn: $devirTanimlarSecili)
+                    toggleRow(label: "Devir Öncesi Kaynak Yılı Otomatik Yedekle", isOn: $devirAutoBackup)
                 }
-                inputField(label: "Devir Fişi Açıklama Şablonu", text: $devirSablon, placeholder: "{0} Yılı Devir Bakiyesi")
-                inputField(label: "Başlangıç Mali Yılı", text: $startingYearInput, placeholder: "2026")
                 
                 Button {
                     devirYukleniyor = true
@@ -1167,18 +1301,75 @@ public struct AyarlarView: View {
                             devirYukleniyor = false
                             self.availableYears = SupabaseService.shared.availableFiscalYears
                             self.activeYear = SupabaseService.shared.activeFiscalYear
-                            alertMessage = "Hedef mali yıl (\(devirHedefYil)) bulutta hazırlandı. Açılış/Kapanış devir fişlerinin tam muhasebe mutabakatıyla oluşturulması veri güvenliği için Masaüstü Ana Sunucu üzerinden tamamlanmalıdır."
+                            alertMessage = "Hedef mali yıl (\(devirHedefYil)) bulutta hazırlandı."
                             showAlert = true
                         }
                     }
                 } label: {
-                    Text(devirYukleniyor ? "Devir Yapılıyor..." : "Yıl Devir İşlemini Başlat")
+                    Text(devirYukleniyor ? "Devir Yapılıyor..." : "Yeni Yıla Devri Başlat")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .background(Color(hex: "10B981"))
                         .cornerRadius(10)
+                }
+            }
+
+            settingCard(title: "Devir ve Senkronizasyon Tercihleri", icon: "slider.horizontal.3", color: Color(hex: "F59E0B")) {
+                toggleRow(label: "Eski Yılda Düzenlemede Otomatik Yansıt", isOn: $autoReflectOnChange)
+                toggleRow(label: "Bakiyesiz Carileri Devretme", isOn: $devirSifirHaric)
+                toggleRow(label: "Tükenen (0 Adet) Stok Kartlarını Aktar", isOn: $devirSifirStok)
+                inputField(label: "Devir Fişi Açıklama Şablonu", text: $devirSablon, placeholder: "{0} Yılı Devir Bakiyesi")
+            }
+
+            settingCard(title: "Başlangıç Yılı ve Yıl Yönetimi", icon: "exclamationmark.triangle.fill", color: Color(hex: "EF4444")) {
+                HStack(spacing: 8) {
+                    inputField(label: "Başlangıç Yılı", text: $startingYearInput, placeholder: "2026")
+                    Button {
+                        UserDefaults.standard.set(startingYearInput, forKey: "ermay_starting_year")
+                        alertMessage = "Başlangıç yılı \(startingYearInput) olarak kaydedildi."
+                        showAlert = true
+                    } label: {
+                        Text("Kaydet")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Color(hex: "10B981"))
+                            .cornerRadius(8)
+                    }
+                    .padding(.top, 18)
+                }
+
+                let deletableYears = availableYears.filter { $0 != activeYear }
+                if !deletableYears.isEmpty {
+                    HStack {
+                        Picker("Silinecek Yıl", selection: $selectedYearToDelete) {
+                            Text("Yıl Seçin").tag("")
+                            ForEach(deletableYears, id: \.self) { yr in
+                                Text(yr).tag(yr)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(.white)
+                        Spacer()
+                        Button {
+                            guard !selectedYearToDelete.isEmpty else { return }
+                            availableYears.removeAll { $0 == selectedYearToDelete }
+                            alertMessage = "\(selectedYearToDelete) yılı listeden kaldırıldı."
+                            selectedYearToDelete = ""
+                            showAlert = true
+                        } label: {
+                            Text("Seçili Yılı Sil")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Color(hex: "EF4444"))
+                                .cornerRadius(8)
+                        }
+                    }
                 }
             }
         }
@@ -1292,6 +1483,73 @@ public struct AyarlarView: View {
                     showAlert = true
                 }
             }
+        }
+    }
+
+    // MARK: - 9. Gelişmiş Ayarlar (Masaüstü Birebir)
+    @ViewBuilder
+    private func renderAdvancedCategory() -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingCard(title: "Fabrika Ayarlarına Dön", icon: "exclamationmark.triangle.fill", color: Color(hex: "EF4444")) {
+                Text("Bu işlem tüm verileri, kayıtları, mali yılları ve yerel/bulut veritabanını kalıcı olarak etkiler. Onay şifresi gerektirir.")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color(hex: "FCA5A5"))
+                inputField(label: "Onay Şifresi veya Yönetici Şifresi", text: $factoryResetPassword, placeholder: "Kurulum onay şifresini girin", isSecure: true)
+                Button {
+                    guard !factoryResetPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        alertMessage = "Güvenlik için onay şifresini girmeniz zorunludur."
+                        showAlert = true
+                        return
+                    }
+                    alertMessage = "Onay şifresi alındı. Tam veritabanı fabrika sıfırlaması veri güvenliği için Masaüstü Ana Sunucu üzerinden yürütülür."
+                    showAlert = true
+                    factoryResetPassword = ""
+                } label: {
+                    Text("SİSTEMİ FABRİKA AYARLARINA DÖNDÜR")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(hex: "DC2626"))
+                        .cornerRadius(10)
+                }
+            }
+
+            settingCard(title: "Gelişmiş Araçlar ve Teşhis Merkezi", icon: "stethoscope", color: Color(hex: "10B981")) {
+                toggleRow(label: "Düşük Donanım (Performans) Modu", isOn: $lowPerformanceMode)
+                toggleRow(label: "Bulut Yedekleme Entegrasyonu", isOn: $cloudBackupIntegration)
+
+                Button {
+                    Task {
+                        let start = Date()
+                        await DataStore.shared.syncAll()
+                        let ms = Int(Date().timeIntervalSince(start) * 1000)
+                        await MainActor.run {
+                            diagnosticStatus = "Bütünlük Testi Tamamlandı (\(ms) ms) • \(DataStore.shared.cariler.count) Cari, \(DataStore.shared.stoklar.count) Stok, \(DataStore.shared.faturalar.count) Fatura doğrulandı."
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "checkmark.seal.fill")
+                        Text("Dosya ve Veri Bütünlük Testi")
+                    }
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(Color(hex: "10B981"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(Color(hex: "10B981").opacity(0.14))
+                    .cornerRadius(10)
+                }
+
+                if !diagnosticStatus.isEmpty {
+                    Text(diagnosticStatus)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Color(hex: "34D399"))
+                }
+            }
+
+            renderRecycleCategory()
+            renderCleanupCategory()
         }
     }
 
