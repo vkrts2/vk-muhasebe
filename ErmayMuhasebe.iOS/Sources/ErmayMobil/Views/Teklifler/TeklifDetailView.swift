@@ -1,15 +1,27 @@
 import SwiftUI
 
 public struct TeklifDetailView: View {
+    @Environment(\.dismiss) private var dismiss
     @State public var teklif: Teklif
+    public var onUpdate: ((Teklif) -> Void)?
+    public var onDelete: ((Teklif) -> Void)?
     @State private var showConvertAlert: Bool = false
     @State private var convertedNotice: String? = nil
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
     @State private var liveKalemler: [TeklifKalem] = []
     @State private var isLoadingKalemler: Bool = false
+    @State private var showEditForm: Bool = false
+    @State private var showDeleteConfirm: Bool = false
+    @State private var isDeleting: Bool = false
     
-    public init(teklif: Teklif) {
+    public init(
+        teklif: Teklif,
+        onUpdate: ((Teklif) -> Void)? = nil,
+        onDelete: ((Teklif) -> Void)? = nil
+    ) {
         self._teklif = State(initialValue: teklif)
+        self.onUpdate = onUpdate
+        self.onDelete = onDelete
     }
     
     public var displayedKalemler: [TeklifKalem] {
@@ -164,6 +176,23 @@ public struct TeklifDetailView: View {
                         ) {
                             showConvertAlert = true
                         }
+                        
+                        ActionButton(
+                            title: "Teklifi Düzenle",
+                            icon: "square.and.pencil",
+                            color: AppTheme.warning
+                        ) {
+                            showEditForm = true
+                        }
+                        
+                        ActionButton(
+                            title: isDeleting ? "Teklif Siliniyor..." : "Teklifi Sil",
+                            icon: "trash.fill",
+                            color: AppTheme.danger
+                        ) {
+                            showDeleteConfirm = true
+                        }
+                        .disabled(isDeleting)
                     }
                     .padding(.horizontal)
                     
@@ -178,6 +207,18 @@ public struct TeklifDetailView: View {
         .task {
             await loadKalemler()
         }
+        .sheet(isPresented: $showEditForm) {
+            TeklifFormView(
+                editingTeklif: teklif,
+                initialKalemler: displayedKalemler
+            ) { updated in
+                self.teklif = updated
+                self.liveKalemler = updated.kalemler ?? []
+                onUpdate?(updated)
+                Task { await loadKalemler() }
+            }
+            .enableSwipeBack()
+        }
         .sheet(item: $pdfPreviewItem) { item in
             #if canImport(UIKit)
             PDFViewerModal(
@@ -186,6 +227,14 @@ public struct TeklifDetailView: View {
                 fileName: item.fileName
             )
             #endif
+        }
+        .alert("Teklifi Sil", isPresented: $showDeleteConfirm) {
+            Button("Evet, Teklifi Sil", role: .destructive) {
+                deleteTeklif()
+            }
+            Button("Vazgeç", role: .cancel) {}
+        } message: {
+            Text("\(teklif.teklifNo) numaralı teklifi ve kalemlerini silmek istediğinize emin misiniz? Bu işlem geri alınamaz.")
         }
         .alert("Siparişe Dönüştür", isPresented: $showConvertAlert) {
             Button("Evet, Sipariş Oluştur") {
@@ -202,6 +251,7 @@ public struct TeklifDetailView: View {
             try? await SupabaseService.shared.update(table: "teklifler", id: teklif.id, item: ["durum": yeniDurum])
             await MainActor.run {
                 teklif.durum = yeniDurum
+                onUpdate?(teklif)
             }
         }
     }
@@ -262,6 +312,7 @@ public struct TeklifDetailView: View {
                    (res["success"] as? Bool) == true {
                     await MainActor.run {
                         teklif.durum = "ONAYLANDI"
+                        onUpdate?(teklif)
                         convertedNotice = "Teklif başarıyla '\(siparisNo)' nolu siparişe dönüştürüldü."
                     }
                     return
@@ -277,6 +328,7 @@ public struct TeklifDetailView: View {
                 try? await SupabaseService.shared.update(table: "teklifler", id: teklif.id, item: ["durum": "ONAYLANDI"])
                 await MainActor.run {
                     teklif.durum = "ONAYLANDI"
+                    onUpdate?(teklif)
                     convertedNotice = "Teklif başarıyla '\(siparisNo)' nolu siparişe dönüştürüldü."
                 }
             } catch {
@@ -291,6 +343,33 @@ public struct TeklifDetailView: View {
         }
     }
     
+    private func deleteTeklif() {
+        isDeleting = true
+        Task {
+            do {
+                if let intId = Int(teklif.id), intId > 0 {
+                    try? await SupabaseService.shared.deleteWhere(table: "teklif_detaylar", filter: "teklif_id=eq.\(intId)")
+                }
+                try await SupabaseService.shared.delete(table: "teklifler", id: teklif.id)
+                await MainActor.run {
+                    HardwareService.shared.hapticSuccess()
+                    isDeleting = false
+                    onDelete?(teklif)
+                    dismiss()
+                }
+            } catch {
+                await MainActor.run {
+                    isDeleting = false
+                    NotificationCenter.default.post(
+                        name: .userToastNotification,
+                        object: nil,
+                        userInfo: ["message": "Teklif silinemedi: \(error.localizedDescription)"]
+                    )
+                }
+            }
+        }
+    }
+
     private func loadKalemler() async {
         isLoadingKalemler = true
         do {

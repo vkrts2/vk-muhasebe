@@ -5,6 +5,9 @@ public struct SiparislerView: View {
     @State private var searchText: String = ""
     @State private var showForm: Bool = false
     @State private var selectedSiparis: Siparis? = nil
+    @State private var editingSiparis: Siparis? = nil
+    @State private var siparisToDelete: Siparis? = nil
+    @State private var showDeleteConfirm: Bool = false
     @State private var isLoading: Bool = false
     
     public init() {}
@@ -95,6 +98,38 @@ public struct SiparislerView: View {
                                     ExactSiparisCard(siparis: siparis)
                                 }
                                 .buttonStyle(.plain)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        siparisToDelete = siparis
+                                        showDeleteConfirm = true
+                                    } label: {
+                                        Label("Sil", systemImage: "trash")
+                                    }
+                                    Button {
+                                        editingSiparis = siparis
+                                    } label: {
+                                        Label("Düzenle", systemImage: "square.and.pencil")
+                                    }
+                                    .tint(.orange)
+                                }
+                                .contextMenu {
+                                    Button {
+                                        selectedSiparis = siparis
+                                    } label: {
+                                        Label("Detayları Gör", systemImage: "eye")
+                                    }
+                                    Button {
+                                        editingSiparis = siparis
+                                    } label: {
+                                        Label("Düzenle", systemImage: "square.and.pencil")
+                                    }
+                                    Button(role: .destructive) {
+                                        siparisToDelete = siparis
+                                        showDeleteConfirm = true
+                                    } label: {
+                                        Label("Sil", systemImage: "trash")
+                                    }
+                                }
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
@@ -113,12 +148,47 @@ public struct SiparislerView: View {
             .sheet(isPresented: $showForm) {
                 SiparisFormView { newSip in
                     siparisler.insert(newSip, at: 0)
+                    Task { await loadSiparisler() }
+                }
+                .enableSwipeBack()
+            }
+            .sheet(item: $editingSiparis) { sip in
+                SiparisFormView(editingSiparis: sip) { updated in
+                    if let idx = siparisler.firstIndex(where: { $0.id == updated.id || ($0.syncGuid != nil && $0.syncGuid == updated.syncGuid) }) {
+                        siparisler[idx] = updated
+                    }
+                    Task { await loadSiparisler() }
                 }
                 .enableSwipeBack()
             }
             .sheet(item: $selectedSiparis) { sip in
-                SiparisDetailView(siparis: sip)
-                    .enableSwipeBack()
+                SiparisDetailView(
+                    siparis: sip,
+                    onUpdate: { updated in
+                        if let idx = siparisler.firstIndex(where: { $0.id == updated.id || ($0.syncGuid != nil && $0.syncGuid == updated.syncGuid) }) {
+                            siparisler[idx] = updated
+                        }
+                        Task { await loadSiparisler() }
+                    },
+                    onDelete: { deleted in
+                        siparisler.removeAll { $0.id == deleted.id || ($0.syncGuid != nil && $0.syncGuid == deleted.syncGuid) }
+                        selectedSiparis = nil
+                        Task { await loadSiparisler() }
+                    }
+                )
+                .enableSwipeBack()
+            }
+            .alert("Siparişi Sil", isPresented: $showDeleteConfirm) {
+                Button("Evet, Sil", role: .destructive) {
+                    if let target = siparisToDelete {
+                        Task { await deleteSiparisFromList(target) }
+                    }
+                }
+                Button("Vazgeç", role: .cancel) {
+                    siparisToDelete = nil
+                }
+            } message: {
+                Text("\(siparisToDelete?.siparisNo ?? "") numaralı siparişi silmek istediğinize emin misiniz?")
             }
             .task {
                 await loadSiparisler()
@@ -144,6 +214,29 @@ public struct SiparislerView: View {
             }
         }
         isLoading = false
+    }
+    
+    private func deleteSiparisFromList(_ siparis: Siparis) async {
+        do {
+            if let intId = Int(siparis.id), intId > 0 {
+                try? await SupabaseService.shared.deleteWhere(table: "siparis_detaylar", filter: "siparis_id=eq.\(intId)")
+            }
+            try await SupabaseService.shared.delete(table: "siparisler", id: siparis.id)
+            await MainActor.run {
+                siparisler.removeAll { $0.id == siparis.id || ($0.syncGuid != nil && $0.syncGuid == siparis.syncGuid) }
+                siparisToDelete = nil
+                HardwareService.shared.hapticSuccess()
+            }
+        } catch {
+            await MainActor.run {
+                siparisToDelete = nil
+                NotificationCenter.default.post(
+                    name: .userToastNotification,
+                    object: nil,
+                    userInfo: ["message": "Sipariş silinemedi: \(error.localizedDescription)"]
+                )
+            }
+        }
     }
 }
 

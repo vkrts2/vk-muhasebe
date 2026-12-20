@@ -20,6 +20,7 @@ public struct Fatura: Identifiable, Codable, Hashable {
     public var tenantId: String?
     public var isDeleted: Bool = false
     public var deletedAt: String? = nil
+    public var iptalMi: Bool = false
     
     public var idInt: Int? { Int(id) }
     public var uuid: String {
@@ -66,6 +67,7 @@ public struct Fatura: Identifiable, Codable, Hashable {
         case tenantId = "tenant_id"
         case isDeleted = "is_deleted"
         case deletedAt = "deleted_at"
+        case iptalMi = "iptal_mi"
     }
     
     public init(
@@ -88,7 +90,8 @@ public struct Fatura: Identifiable, Codable, Hashable {
         syncGuid: String? = nil,
         tenantId: String? = nil,
         isDeleted: Bool = false,
-        deletedAt: String? = nil
+        deletedAt: String? = nil,
+        iptalMi: Bool = false
     ) {
         self.id = id
         self.faturaNo = faturaNo
@@ -109,6 +112,7 @@ public struct Fatura: Identifiable, Codable, Hashable {
         self.tenantId = tenantId
         self.isDeleted = isDeleted
         self.deletedAt = deletedAt
+        self.iptalMi = iptalMi
     }
     
     public init(from decoder: Decoder) throws {
@@ -181,6 +185,7 @@ public struct Fatura: Identifiable, Codable, Hashable {
         self.tenantId = try? c.decode(String.self, forKey: .tenantId)
         self.isDeleted = (try? c.decode(Bool.self, forKey: .isDeleted)) ?? false
         self.deletedAt = try? c.decode(String.self, forKey: .deletedAt)
+        self.iptalMi = (try? c.decodeIfPresent(Bool.self, forKey: .iptalMi)) ?? false
     }
     
     public func encode(to encoder: Encoder) throws {
@@ -208,6 +213,7 @@ public struct Fatura: Identifiable, Codable, Hashable {
         try container.encodeIfPresent(tenantId, forKey: .tenantId)
         try container.encode(isDeleted, forKey: .isDeleted)
         try container.encodeIfPresent(deletedAt, forKey: .deletedAt)
+        try container.encode(iptalMi, forKey: .iptalMi)
     }
 }
 

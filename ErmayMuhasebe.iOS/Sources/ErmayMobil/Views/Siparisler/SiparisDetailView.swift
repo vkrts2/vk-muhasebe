@@ -1,15 +1,27 @@
 import SwiftUI
 
 public struct SiparisDetailView: View {
+    @Environment(\.dismiss) private var dismiss
     @State public var siparis: Siparis
+    public var onUpdate: ((Siparis) -> Void)?
+    public var onDelete: ((Siparis) -> Void)?
     @State private var showConvertAlert: Bool = false
     @State private var convertedSuccess: Bool = false
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
     @State private var liveKalemler: [SiparisKalem] = []
     @State private var isLoadingKalemler: Bool = false
+    @State private var showEditForm: Bool = false
+    @State private var showDeleteConfirm: Bool = false
+    @State private var isDeleting: Bool = false
     
-    public init(siparis: Siparis) {
+    public init(
+        siparis: Siparis,
+        onUpdate: ((Siparis) -> Void)? = nil,
+        onDelete: ((Siparis) -> Void)? = nil
+    ) {
         self._siparis = State(initialValue: siparis)
+        self.onUpdate = onUpdate
+        self.onDelete = onDelete
     }
     
     public var displayedKalemler: [SiparisKalem] {
@@ -144,6 +156,25 @@ public struct SiparisDetailView: View {
                         ) {
                             showConvertAlert = true
                         }
+                        
+                        // Düzenle Butonu
+                        ActionButton(
+                            title: "Siparişi Düzenle",
+                            icon: "square.and.pencil",
+                            color: AppTheme.warning
+                        ) {
+                            showEditForm = true
+                        }
+                        
+                        // Sil Butonu
+                        ActionButton(
+                            title: isDeleting ? "Sipariş Siliniyor..." : "Siparişi Sil",
+                            icon: "trash.fill",
+                            color: AppTheme.danger
+                        ) {
+                            showDeleteConfirm = true
+                        }
+                        .disabled(isDeleting)
                     }
                     .padding(.horizontal)
                     
@@ -158,6 +189,18 @@ public struct SiparisDetailView: View {
         .task {
             await loadKalemler()
         }
+        .sheet(isPresented: $showEditForm) {
+            SiparisFormView(
+                editingSiparis: siparis,
+                initialKalemler: displayedKalemler
+            ) { updated in
+                self.siparis = updated
+                self.liveKalemler = updated.kalemler ?? []
+                onUpdate?(updated)
+                Task { await loadKalemler() }
+            }
+            .enableSwipeBack()
+        }
         .sheet(item: $pdfPreviewItem) { item in
             #if canImport(UIKit)
             PDFViewerModal(
@@ -166,6 +209,14 @@ public struct SiparisDetailView: View {
                 fileName: item.fileName
             )
             #endif
+        }
+        .alert("Siparişi Sil", isPresented: $showDeleteConfirm) {
+            Button("Evet, Siparişi Sil", role: .destructive) {
+                deleteSiparis()
+            }
+            Button("Vazgeç", role: .cancel) {}
+        } message: {
+            Text("\(siparis.siparisNo) numaralı siparişi ve kalemlerini silmek istediğinize emin misiniz? Bu işlem geri alınamaz.")
         }
         .alert("Faturaya Dönüştür", isPresented: $showConvertAlert) {
             Button("Evet, Fatura Oluştur") {
@@ -226,6 +277,7 @@ public struct SiparisDetailView: View {
                 await MainActor.run {
                     siparis.durum = "TAMAMLANDI"
                     convertedSuccess = true
+                    onUpdate?(siparis)
                     HardwareService.shared.hapticSuccess()
                 }
             } catch {
@@ -240,6 +292,33 @@ public struct SiparisDetailView: View {
         }
     }
     
+    private func deleteSiparis() {
+        isDeleting = true
+        Task {
+            do {
+                if let intId = Int(siparis.id), intId > 0 {
+                    try? await SupabaseService.shared.deleteWhere(table: "siparis_detaylar", filter: "siparis_id=eq.\(intId)")
+                }
+                try await SupabaseService.shared.delete(table: "siparisler", id: siparis.id)
+                await MainActor.run {
+                    HardwareService.shared.hapticSuccess()
+                    isDeleting = false
+                    onDelete?(siparis)
+                    dismiss()
+                }
+            } catch {
+                await MainActor.run {
+                    isDeleting = false
+                    NotificationCenter.default.post(
+                        name: .userToastNotification,
+                        object: nil,
+                        userInfo: ["message": "Sipariş silinemedi: \(error.localizedDescription)"]
+                    )
+                }
+            }
+        }
+    }
+
     private func loadKalemler() async {
         isLoadingKalemler = true
         do {

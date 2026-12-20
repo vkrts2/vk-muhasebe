@@ -398,13 +398,76 @@ public struct StokHareket: Identifiable, Codable, Hashable {
 
 public struct StokGrup: Identifiable, Codable, Hashable {
     public var id: String
+    public var uuid: String?
+    public var tenantId: String?
     public var grupAdi: String
     public var aciklama: String?
-    
-    public init(id: String = UUID().uuidString, grupAdi: String, aciklama: String? = nil) {
+    public var ustGrupId: Int?
+    public var isDeleted: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case uuid
+        case tenantId = "tenant_id"
+        case grupAdi = "grup_adi"
+        case aciklama
+        case ustGrupId = "ust_grup_id"
+        case isDeleted = "is_deleted"
+    }
+
+    public init(
+        id: String = UUID().uuidString,
+        uuid: String? = nil,
+        tenantId: String? = nil,
+        grupAdi: String,
+        aciklama: String? = nil,
+        ustGrupId: Int? = nil,
+        isDeleted: Bool = false
+    ) {
         self.id = id
+        self.uuid = uuid ?? (Int(id) == nil ? id : UUID().uuidString.lowercased())
+        self.tenantId = tenantId
         self.grupAdi = grupAdi
         self.aciklama = aciklama
+        self.ustGrupId = ustGrupId
+        self.isDeleted = isDeleted
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let intId = try? c.decode(Int.self, forKey: .id) {
+            self.id = String(intId)
+        } else if let strId = try? c.decode(String.self, forKey: .id) {
+            self.id = strId
+        } else {
+            self.id = UUID().uuidString
+        }
+        self.uuid = try? c.decodeIfPresent(String.self, forKey: .uuid)
+        self.tenantId = try? c.decodeIfPresent(String.self, forKey: .tenantId)
+        self.grupAdi = (try? c.decodeIfPresent(String.self, forKey: .grupAdi)) ?? ""
+        self.aciklama = try? c.decodeIfPresent(String.self, forKey: .aciklama)
+        if let uInt = try? c.decodeIfPresent(Int.self, forKey: .ustGrupId) {
+            self.ustGrupId = uInt
+        } else if let uStr = try? c.decodeIfPresent(String.self, forKey: .ustGrupId), let parsed = Int(uStr) {
+            self.ustGrupId = parsed
+        } else {
+            self.ustGrupId = nil
+        }
+        self.isDeleted = (try? c.decodeIfPresent(Bool.self, forKey: .isDeleted)) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if let intId = Int(id), intId > 0 {
+            try c.encode(intId, forKey: .id)
+        }
+        let finalUuid = uuid ?? (Int(id) == nil ? id : UUID().uuidString.lowercased())
+        try c.encode(finalUuid, forKey: .uuid)
+        try c.encode(tenantId ?? SupabaseService.shared.tenantId, forKey: .tenantId)
+        try c.encode(grupAdi, forKey: .grupAdi)
+        try c.encodeIfPresent(aciklama, forKey: .aciklama)
+        try c.encodeIfPresent(ustGrupId, forKey: .ustGrupId)
+        try c.encode(isDeleted, forKey: .isDeleted)
     }
 }
 

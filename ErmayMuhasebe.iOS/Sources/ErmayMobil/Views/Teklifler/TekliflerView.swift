@@ -5,6 +5,9 @@ public struct TekliflerView: View {
     @State private var searchText: String = ""
     @State private var showForm: Bool = false
     @State private var selectedTeklif: Teklif? = nil
+    @State private var editingTeklif: Teklif? = nil
+    @State private var teklifToDelete: Teklif? = nil
+    @State private var showDeleteConfirm: Bool = false
     @State private var isLoading: Bool = false
     
     public init() {}
@@ -95,6 +98,38 @@ public struct TekliflerView: View {
                                     ExactTeklifCard(teklif: teklif)
                                 }
                                 .buttonStyle(.plain)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        teklifToDelete = teklif
+                                        showDeleteConfirm = true
+                                    } label: {
+                                        Label("Sil", systemImage: "trash")
+                                    }
+                                    Button {
+                                        editingTeklif = teklif
+                                    } label: {
+                                        Label("Düzenle", systemImage: "square.and.pencil")
+                                    }
+                                    .tint(.orange)
+                                }
+                                .contextMenu {
+                                    Button {
+                                        selectedTeklif = teklif
+                                    } label: {
+                                        Label("Detayları Gör", systemImage: "eye")
+                                    }
+                                    Button {
+                                        editingTeklif = teklif
+                                    } label: {
+                                        Label("Düzenle", systemImage: "square.and.pencil")
+                                    }
+                                    Button(role: .destructive) {
+                                        teklifToDelete = teklif
+                                        showDeleteConfirm = true
+                                    } label: {
+                                        Label("Sil", systemImage: "trash")
+                                    }
+                                }
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
@@ -113,12 +148,47 @@ public struct TekliflerView: View {
             .sheet(isPresented: $showForm) {
                 TeklifFormView { newTek in
                     teklifler.insert(newTek, at: 0)
+                    Task { await loadTeklifler() }
+                }
+                .enableSwipeBack()
+            }
+            .sheet(item: $editingTeklif) { tek in
+                TeklifFormView(editingTeklif: tek) { updated in
+                    if let idx = teklifler.firstIndex(where: { $0.id == updated.id || ($0.syncGuid != nil && $0.syncGuid == updated.syncGuid) }) {
+                        teklifler[idx] = updated
+                    }
+                    Task { await loadTeklifler() }
                 }
                 .enableSwipeBack()
             }
             .sheet(item: $selectedTeklif) { tek in
-                TeklifDetailView(teklif: tek)
-                    .enableSwipeBack()
+                TeklifDetailView(
+                    teklif: tek,
+                    onUpdate: { updated in
+                        if let idx = teklifler.firstIndex(where: { $0.id == updated.id || ($0.syncGuid != nil && $0.syncGuid == updated.syncGuid) }) {
+                            teklifler[idx] = updated
+                        }
+                        Task { await loadTeklifler() }
+                    },
+                    onDelete: { deleted in
+                        teklifler.removeAll { $0.id == deleted.id || ($0.syncGuid != nil && $0.syncGuid == deleted.syncGuid) }
+                        selectedTeklif = nil
+                        Task { await loadTeklifler() }
+                    }
+                )
+                .enableSwipeBack()
+            }
+            .alert("Teklifi Sil", isPresented: $showDeleteConfirm) {
+                Button("Evet, Sil", role: .destructive) {
+                    if let target = teklifToDelete {
+                        Task { await deleteTeklifFromList(target) }
+                    }
+                }
+                Button("Vazgeç", role: .cancel) {
+                    teklifToDelete = nil
+                }
+            } message: {
+                Text("\(teklifToDelete?.teklifNo ?? "") numaralı teklifi silmek istediğinize emin misiniz?")
             }
             .task {
                 await loadTeklifler()
@@ -145,6 +215,29 @@ public struct TekliflerView: View {
             }
         }
         isLoading = false
+    }
+    
+    private func deleteTeklifFromList(_ teklif: Teklif) async {
+        do {
+            if let intId = Int(teklif.id), intId > 0 {
+                try? await SupabaseService.shared.deleteWhere(table: "teklif_detaylar", filter: "teklif_id=eq.\(intId)")
+            }
+            try await SupabaseService.shared.delete(table: "teklifler", id: teklif.id)
+            await MainActor.run {
+                teklifler.removeAll { $0.id == teklif.id || ($0.syncGuid != nil && $0.syncGuid == teklif.syncGuid) }
+                teklifToDelete = nil
+                HardwareService.shared.hapticSuccess()
+            }
+        } catch {
+            await MainActor.run {
+                teklifToDelete = nil
+                NotificationCenter.default.post(
+                    name: .userToastNotification,
+                    object: nil,
+                    userInfo: ["message": "Teklif silinemedi: \(error.localizedDescription)"]
+                )
+            }
+        }
     }
 }
 

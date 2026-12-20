@@ -9,9 +9,15 @@ public struct Teklif: Identifiable, Codable, Hashable {
     public var gecerlilikTarihi: String?
     public var araToplam: Double
     public var kdvToplami: Double
+    public var iskontoToplami: Double
     public var genelToplam: Double
     public var durum: String // "TASLAK", "GONDERILDI", "ONAYLANDI", "REDDEDILDI"
     public var aciklama: String?
+    public var oncelik: String?
+    public var odemeBilgisi: String?
+    public var baglantiEvrakNo: String?
+    public var pdfNotlar: String?
+    public var maliYil: Int?
     public var kalemler: [TeklifKalem]?
     public var syncGuid: String?
     public var tenantId: String?
@@ -32,9 +38,16 @@ public struct Teklif: Identifiable, Codable, Hashable {
         case araToplam = "ara_toplam"
         case kdvToplami = "kdv_toplami"
         case kdvToplam = "kdv_toplam"
+        case iskontoToplami = "iskonto_toplami"
+        case iskontoToplam = "iskonto_toplam"
         case genelToplam = "genel_toplam"
         case durum
         case aciklama
+        case oncelik
+        case odemeBilgisi = "odeme_bilgisi"
+        case baglantiEvrakNo = "baglanti_evrak_no"
+        case pdfNotlar = "pdf_notlar"
+        case maliYil = "mali_yil"
         case kalemler
         case syncGuid = "sync_guid"
         case uuid
@@ -50,9 +63,15 @@ public struct Teklif: Identifiable, Codable, Hashable {
         gecerlilikTarihi: String? = nil,
         araToplam: Double = 0.0,
         kdvToplami: Double = 0.0,
+        iskontoToplami: Double = 0.0,
         genelToplam: Double = 0.0,
         durum: String = "TASLAK",
         aciklama: String? = nil,
+        oncelik: String? = nil,
+        odemeBilgisi: String? = nil,
+        baglantiEvrakNo: String? = nil,
+        pdfNotlar: String? = nil,
+        maliYil: Int? = nil,
         kalemler: [TeklifKalem]? = nil,
         syncGuid: String? = nil,
         tenantId: String? = nil
@@ -65,9 +84,15 @@ public struct Teklif: Identifiable, Codable, Hashable {
         self.gecerlilikTarihi = gecerlilikTarihi
         self.araToplam = araToplam
         self.kdvToplami = kdvToplami
+        self.iskontoToplami = iskontoToplami
         self.genelToplam = genelToplam
         self.durum = durum
         self.aciklama = aciklama
+        self.oncelik = oncelik
+        self.odemeBilgisi = odemeBilgisi
+        self.baglantiEvrakNo = baglantiEvrakNo
+        self.pdfNotlar = pdfNotlar
+        self.maliYil = maliYil
         self.kalemler = kalemler
         self.syncGuid = syncGuid
         self.tenantId = tenantId
@@ -112,6 +137,16 @@ public struct Teklif: Identifiable, Codable, Hashable {
             self.kdvToplami = 0.0
         }
         
+        if let dIsk = try? c.decode(Double.self, forKey: .iskontoToplami) {
+            self.iskontoToplami = dIsk
+        } else if let dIsk2 = try? c.decode(Double.self, forKey: .iskontoToplam) {
+            self.iskontoToplami = dIsk2
+        } else if let iIsk = try? c.decode(Int.self, forKey: .iskontoToplami) {
+            self.iskontoToplami = Double(iIsk)
+        } else {
+            self.iskontoToplami = 0.0
+        }
+        
         if let dGen = try? c.decode(Double.self, forKey: .genelToplam) {
             self.genelToplam = dGen
         } else if let iGen = try? c.decode(Int.self, forKey: .genelToplam) {
@@ -121,7 +156,12 @@ public struct Teklif: Identifiable, Codable, Hashable {
         }
         
         self.durum = (try? c.decode(String.self, forKey: .durum)) ?? "TASLAK"
-        self.aciklama = try? c.decode(String.self, forKey: .aciklama)
+        self.aciklama = try? c.decodeIfPresent(String.self, forKey: .aciklama)
+        self.oncelik = try? c.decodeIfPresent(String.self, forKey: .oncelik)
+        self.odemeBilgisi = try? c.decodeIfPresent(String.self, forKey: .odemeBilgisi)
+        self.baglantiEvrakNo = try? c.decodeIfPresent(String.self, forKey: .baglantiEvrakNo)
+        self.pdfNotlar = try? c.decodeIfPresent(String.self, forKey: .pdfNotlar)
+        self.maliYil = try? c.decodeIfPresent(Int.self, forKey: .maliYil)
         self.kalemler = try? c.decode([TeklifKalem].self, forKey: .kalemler)
         self.syncGuid = (try? c.decode(String.self, forKey: .syncGuid)) ?? (try? c.decode(String.self, forKey: .uuid))
         self.tenantId = try? c.decode(String.self, forKey: .tenantId)
@@ -143,9 +183,15 @@ public struct Teklif: Identifiable, Codable, Hashable {
         try container.encodeIfPresent(gecerlilikTarihi, forKey: .gecerlilikTarihi)
         try container.encode(araToplam, forKey: .araToplam)
         try container.encode(kdvToplami, forKey: .kdvToplami)
+        try container.encode(iskontoToplami, forKey: .iskontoToplami)
         try container.encode(genelToplam, forKey: .genelToplam)
         try container.encode(durum, forKey: .durum)
         try container.encodeIfPresent(aciklama, forKey: .aciklama)
+        try container.encodeIfPresent(oncelik, forKey: .oncelik)
+        try container.encodeIfPresent(odemeBilgisi, forKey: .odemeBilgisi)
+        try container.encodeIfPresent(baglantiEvrakNo, forKey: .baglantiEvrakNo)
+        try container.encodeIfPresent(pdfNotlar, forKey: .pdfNotlar)
+        try container.encodeIfPresent(maliYil, forKey: .maliYil)
         try container.encodeIfPresent(kalemler, forKey: .kalemler)
         try container.encodeIfPresent(syncGuid, forKey: .syncGuid)
         try container.encode(tenantId ?? SupabaseService.shared.currentTenantId, forKey: .tenantId)
@@ -166,6 +212,8 @@ public struct TeklifKalem: Identifiable, Codable, Hashable {
         didSet { tutar = miktar * birimFiyat }
     }
     public var kdvOrani: Double
+    public var iskontoOrani: Double?
+    public var iskontoTutari: Double?
     public var tutar: Double
     public var aciklama: String?
     public var syncGuid: String?
@@ -193,6 +241,8 @@ public struct TeklifKalem: Identifiable, Codable, Hashable {
         case birim
         case birimFiyat = "birim_fiyat"
         case kdvOrani = "kdv_orani"
+        case iskontoOrani = "iskonto_orani"
+        case iskontoTutari = "iskonto_tutari"
         case tutar
         case toplamTutar = "toplam_tutar"
         case aciklama
@@ -208,6 +258,8 @@ public struct TeklifKalem: Identifiable, Codable, Hashable {
         birim: String? = "Adet",
         birimFiyat: Double = 0.0,
         kdvOrani: Double = 20.0,
+        iskontoOrani: Double? = nil,
+        iskontoTutari: Double? = nil,
         tutar: Double = 0.0,
         aciklama: String? = nil,
         syncGuid: String? = nil
@@ -221,6 +273,8 @@ public struct TeklifKalem: Identifiable, Codable, Hashable {
         self.birim = birim ?? "Adet"
         self.birimFiyat = birimFiyat
         self.kdvOrani = kdvOrani
+        self.iskontoOrani = iskontoOrani
+        self.iskontoTutari = iskontoTutari
         self.tutar = tutar > 0 ? tutar : (miktar * birimFiyat)
         self.aciklama = aciklama
         self.syncGuid = syncGuid ?? UUID().uuidString
@@ -255,6 +309,8 @@ public struct TeklifKalem: Identifiable, Codable, Hashable {
         self.birim = (try? c.decode(String.self, forKey: .birim)) ?? "Adet"
         self.birimFiyat = (try? c.decode(Double.self, forKey: .birimFiyat)) ?? 0.0
         self.kdvOrani = (try? c.decode(Double.self, forKey: .kdvOrani)) ?? 20.0
+        self.iskontoOrani = try? c.decodeIfPresent(Double.self, forKey: .iskontoOrani)
+        self.iskontoTutari = try? c.decodeIfPresent(Double.self, forKey: .iskontoTutari)
         if let dTutar = try? c.decode(Double.self, forKey: .tutar), dTutar > 0 {
             self.tutar = dTutar
         } else if let dTop = try? c.decode(Double.self, forKey: .toplamTutar), dTop > 0 {
@@ -281,6 +337,8 @@ public struct TeklifKalem: Identifiable, Codable, Hashable {
         try container.encodeIfPresent(birim, forKey: .birim)
         try container.encode(birimFiyat, forKey: .birimFiyat)
         try container.encode(kdvOrani, forKey: .kdvOrani)
+        try container.encodeIfPresent(iskontoOrani, forKey: .iskontoOrani)
+        try container.encodeIfPresent(iskontoTutari, forKey: .iskontoTutari)
         try container.encode(tutar, forKey: .tutar)
         try container.encodeIfPresent(aciklama, forKey: .aciklama)
     }

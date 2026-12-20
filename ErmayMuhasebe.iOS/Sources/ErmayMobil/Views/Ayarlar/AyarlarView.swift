@@ -157,9 +157,7 @@ public struct AyarlarView: View {
     @AppStorage("notif_negatif_stok") private var notifNegatifStok: Bool = true
     @AppStorage("notif_yedekleme") private var notifYedekleme: Bool = true
     
-    // 7. Geri Dönüşüm Kutusu & Ekran Ölçeği
-    @State private var deletedItems: [(table: String, id: String, title: String, subtitle: String)] = []
-    @State private var isLoadingDeleted: Bool = false
+    // 7. Ekran Ölçeği
     @AppStorage("ui_scale_factor") private var uiScaleFactor: Double = 1.0
     
     public init(initialCategory: String? = nil) {
@@ -395,8 +393,6 @@ public struct AyarlarView: View {
                 renderOtaCategory()
             case "backup":
                 renderBackupCategory()
-            case "recycle":
-                renderRecycleCategory()
             case "cleanup":
                 renderCleanupCategory()
             default:
@@ -1375,117 +1371,6 @@ public struct AyarlarView: View {
         }
     }
     
-    // MARK: - 7. Geri Dönüşüm Kutusu (Silinenleri Geri Yükle)
-    @ViewBuilder
-    private func renderRecycleCategory() -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            settingCard(title: "Geri Dönüşüm Kutusu", icon: "arrow.uturn.backward.circle.fill", color: Color(hex: "8B5CF6")) {
-                Text("Silinen cari, stok ve faturaları tek dokunuşla geri yükleyebilirsiniz.")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color(hex: "94A3B8"))
-                
-                Button {
-                    Task { await loadDeletedRecords() }
-                } label: {
-                    HStack {
-                        if isLoadingDeleted { ProgressView().tint(.white) }
-                        Text(isLoadingDeleted ? "Taranıyor..." : "Silinen Kayıtları Listele")
-                    }
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .background(Color(hex: "2563EB"))
-                    .cornerRadius(10)
-                }
-                
-                if deletedItems.isEmpty && !isLoadingDeleted {
-                    Text("Henüz listelenmiş silinen kayıt yok veya kutu boş.")
-                        .font(.system(size: 12))
-                        .foregroundColor(Color(hex: "64748B"))
-                } else {
-                    ForEach(Array(deletedItems.enumerated()), id: \.offset) { idx, item in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title)
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(.white)
-                                Text(item.subtitle)
-                                    .font(.system(size: 11))
-                                    .foregroundColor(Color(hex: "94A3B8"))
-                            }
-                            Spacer()
-                            Button {
-                                Task { await restoreDeletedRecord(table: item.table, id: item.id, index: idx) }
-                            } label: {
-                                Text("Geri Yükle")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Color(hex: "10B981"))
-                                    .cornerRadius(8)
-                            }
-                        }
-                        .padding(10)
-                        .background(Color.white.opacity(0.04))
-                        .cornerRadius(10)
-                    }
-                }
-            }
-        }
-        .task {
-            if deletedItems.isEmpty {
-                await loadDeletedRecords()
-            }
-        }
-    }
-
-    private func loadDeletedRecords() async {
-        await MainActor.run { isLoadingDeleted = true }
-        var items: [(table: String, id: String, title: String, subtitle: String)] = []
-        let deletedCariler: [CariKart] = (try? await SupabaseService.shared.fetch(from: "cariler", filters: ["is_deleted": "eq.true"], limit: 50)) ?? []
-        for c in deletedCariler {
-            items.append(("cariler", c.id, c.unvan, "Cari Kart • \(c.cariKodu ?? "-")"))
-        }
-        let deletedStoklar: [StokKart] = (try? await SupabaseService.shared.fetch(from: "stoklar", filters: ["is_deleted": "eq.true"], limit: 50)) ?? []
-        for s in deletedStoklar {
-            items.append(("stoklar", s.id, s.stokAdi, "Stok Kartı • \(s.stokKodu ?? "-")"))
-        }
-        let deletedFaturalar: [Fatura] = (try? await SupabaseService.shared.fetch(from: "faturalar", filters: ["is_deleted": "eq.true"], limit: 50)) ?? []
-        for f in deletedFaturalar {
-            items.append(("faturalar", f.id, f.faturaNo, "Fatura • \(f.cariUnvan ?? "-") • \(AppFormatters.money(f.genelToplam))"))
-        }
-        await MainActor.run {
-            self.deletedItems = items
-            self.isLoadingDeleted = false
-        }
-    }
-
-    private func restoreDeletedRecord(table: String, id: String, index: Int) async {
-        let payload: [String: Any?] = [
-            "is_deleted": false,
-            "deleted_at": nil,
-            "updated_at": ISO8601DateFormatter().string(from: Date())
-        ]
-        if let data = try? JSONSerialization.data(withJSONObject: payload.mapValues { $0 ?? NSNull() }) {
-            do {
-                try await SupabaseService.shared.updateRaw(table: table, id: id, data: data)
-                await DataStore.shared.loadAll(force: true)
-                await MainActor.run {
-                    if index < deletedItems.count { deletedItems.remove(at: index) }
-                    alertMessage = "Kayıt başarıyla geri yüklendi."
-                    showAlert = true
-                }
-            } catch {
-                await MainActor.run {
-                    alertMessage = "Geri yüklenemedi: \(error.localizedDescription)"
-                    showAlert = true
-                }
-            }
-        }
-    }
-
     // MARK: - 9. Gelişmiş Ayarlar (Masaüstü Birebir)
     @ViewBuilder
     private func renderAdvancedCategory() -> some View {
@@ -1548,7 +1433,6 @@ public struct AyarlarView: View {
                 }
             }
 
-            renderRecycleCategory()
             renderCleanupCategory()
         }
     }

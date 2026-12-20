@@ -113,6 +113,9 @@ public struct CariTransactionDialogView: View {
             if tur.contains("kart") { _method = State(initialValue: "Kredi Kartı") }
             else if tur.contains("eft") || tur.contains("havale") { _method = State(initialValue: "Havale / EFT") }
             else if tur.contains("çek") || tur.contains("cek") { _method = State(initialValue: "Çek") }
+            if tur.contains("açılış") || tur.contains("acilis") || (h.aciklama ?? "").lowercased().contains("açılış") {
+                _isAcilisFisi = State(initialValue: true)
+            }
         }
     }
     
@@ -183,7 +186,7 @@ public struct CariTransactionDialogView: View {
             }
             
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(transactionType) İşlemi")
+                Text(editingHareket != nil ? "\(transactionType) İşlemini Düzenle" : "\(transactionType) İşlemi")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.white)
                 Text(initialCari.unvan)
@@ -541,12 +544,27 @@ public struct CariTransactionDialogView: View {
         else if isTahsilat { prefix = "MB-THS" }
         else if isOdeme { prefix = "MB-TED" }
         
+        let isEditing = editingHareket != nil
         let rawInputDoc = dekontOnayNo.trimmingCharacters(in: .whitespacesAndNewlines)
-        let docNo = rawInputDoc.isEmpty ? "\(prefix)-\(Int.random(in: 1000...9999))" : (rawInputDoc.hasPrefix("MB-") ? rawInputDoc : "MB-\(rawInputDoc)")
-        let desc = aciklama.isEmpty ? "\(transactionType) (\(method)) - \(selectedKasaBanka)" : "\(aciklama) (\(method))"
+        let docNo: String
+        if rawInputDoc.isEmpty {
+            docNo = "\(prefix)-\(Int.random(in: 1000...9999))"
+        } else if isEditing || rawInputDoc.hasPrefix("MB-") {
+            docNo = rawInputDoc
+        } else {
+            docNo = "MB-\(rawInputDoc)"
+        }
+        let desc: String
+        if aciklama.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            desc = "\(transactionType) (\(method)) - \(selectedKasaBanka)"
+        } else if isEditing {
+            desc = aciklama.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            desc = "\(aciklama) (\(method))"
+        }
         
         let hareket = CariHareket(
-            id: UUID().uuidString,
+            id: editingHareket?.id ?? UUID().uuidString,
             cariId: initialCari.id,
             tarih: dateStr,
             belgeNo: docNo,
@@ -570,25 +588,44 @@ public struct CariTransactionDialogView: View {
             selectedAccountObj = nil
         }
         
-        let finReq = FinancialTransactionRequest(
-            cari: initialCari,
-            transactionType: transactionType,
-            method: method,
-            amount: amount,
-            date: dateStr,
-            description: desc,
-            selectedHesap: selectedAccountObj,
-            isAcilisFisi: isAcilisFisi,
-            documentNo: docNo,
-            forwardedSupplierName: yonlendirilenTedarikci
-        )
-        
         Task {
             do {
                 if let oldH = editingHareket {
-                    try await TransactionService.shared.deleteFinancialHareket(oldH)
+                    let oldLinkedRows = await TransactionService.shared.snapshotLinkedRows(for: oldH)
+                    let preservedMaliYil = await TransactionService.shared.resolveHareketMaliYil(oldH)
+                    let finReq = FinancialTransactionRequest(
+                        cari: initialCari,
+                        transactionType: transactionType,
+                        method: method,
+                        amount: amount,
+                        date: dateStr,
+                        description: desc,
+                        selectedHesap: selectedAccountObj,
+                        isAcilisFisi: isAcilisFisi,
+                        documentNo: docNo,
+                        forwardedSupplierName: yonlendirilenTedarikci,
+                        preserveDocumentNo: true,
+                        maliYil: preservedMaliYil
+                    )
+                    _ = try await TransactionService.shared.saveFinancialTransaction(req: finReq)
+                    await TransactionService.shared.deleteFinancialMovementSnapshot(hareketId: oldH.id, linkedRows: oldLinkedRows)
+                } else {
+                    let finReq = FinancialTransactionRequest(
+                        cari: initialCari,
+                        transactionType: transactionType,
+                        method: method,
+                        amount: amount,
+                        date: dateStr,
+                        description: desc,
+                        selectedHesap: selectedAccountObj,
+                        isAcilisFisi: isAcilisFisi,
+                        documentNo: docNo,
+                        forwardedSupplierName: yonlendirilenTedarikci,
+                        preserveDocumentNo: false,
+                        maliYil: nil
+                    )
+                    _ = try await TransactionService.shared.saveFinancialTransaction(req: finReq)
                 }
-                _ = try await TransactionService.shared.saveFinancialTransaction(req: finReq)
                 let refreshedCari = await MainActor.run {
                     DataStore.shared.cariler.first(where: { $0.id == initialCari.id })
                 }

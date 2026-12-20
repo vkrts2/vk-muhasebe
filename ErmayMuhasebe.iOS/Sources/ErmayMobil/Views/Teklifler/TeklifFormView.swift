@@ -34,6 +34,8 @@ private struct TeklifDetayStrictInsertPayload: Encodable {
 
 public struct TeklifFormView: View {
     @Environment(\.dismiss) private var dismiss
+    public var editingTeklif: Teklif?
+    public var initialKalemler: [TeklifKalem]?
     public var onSave: ((Teklif) -> Void)?
     
     @State private var teklifNo: String = "MB-TKL-\(Int.random(in: 100000...999999))"
@@ -52,6 +54,8 @@ public struct TeklifFormView: View {
     
     // Items
     @State private var kalemler: [TeklifKalem] = []
+    @State private var didPrefill: Bool = false
+    @State private var isLoadingKalemler: Bool = false
     
     // Pickers
     @State private var showCariPicker: Bool = false
@@ -70,7 +74,13 @@ public struct TeklifFormView: View {
         return f
     }
     
-    public init(onSave: ((Teklif) -> Void)? = nil) {
+    public init(
+        editingTeklif: Teklif? = nil,
+        initialKalemler: [TeklifKalem]? = nil,
+        onSave: ((Teklif) -> Void)? = nil
+    ) {
+        self.editingTeklif = editingTeklif
+        self.initialKalemler = initialKalemler
         self.onSave = onSave
     }
     
@@ -117,11 +127,23 @@ public struct TeklifFormView: View {
             .keyboardDismissToolbar(buttonTitle: "Bitti")
             .hideKeyboardOnTap()
             .onAppear {
-                let formatter = DateFormatter()
-                formatter.dateFormat = "yyyy-MM-dd"
-                tarihStr = formatter.string(from: Date())
-                let expiryDate = Calendar.current.date(byAdding: .day, value: 15, to: Date()) ?? Date()
-                gecerlilikTarihiStr = formatter.string(from: expiryDate)
+                prefillIfNeeded()
+            }
+            .task {
+                if let t = editingTeklif, kalemler.isEmpty {
+                    isLoadingKalemler = true
+                    let fetched: [TeklifKalem] = (try? await SupabaseService.shared.fetch(
+                        from: "teklif_detaylar",
+                        filters: ["teklif_id": "eq.\(t.id)"],
+                        applyTenantFilter: true
+                    )) ?? []
+                    await MainActor.run {
+                        if self.kalemler.isEmpty && !fetched.isEmpty {
+                            self.kalemler = fetched
+                        }
+                        self.isLoadingKalemler = false
+                    }
+                }
             }
             .sheet(isPresented: $showCariPicker) {
                 CariPickerSheet { c in
@@ -134,6 +156,7 @@ public struct TeklifFormView: View {
                 StokPickerSheet { s in
                     let newKalem = TeklifKalem(
                         stokId: s.id,
+                        stokKodu: s.stokKodu,
                         stokAdi: s.stokAdi,
                         miktar: 1.0,
                         birim: s.birim,
@@ -151,7 +174,7 @@ public struct TeklifFormView: View {
     @ViewBuilder
     private var headerSection: some View {
         HStack {
-            Text("Yeni Teklif Oluştur")
+            Text(editingTeklif != nil ? "Teklifi Düzenle" : "Yeni Teklif Oluştur")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(.white)
             Spacer()
@@ -226,16 +249,20 @@ public struct TeklifFormView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(Color(hex: "94A3B8"))
                 HStack(spacing: 4) {
-                    ForEach(["Bekliyor", "Reddedildi"], id: \.self) { st in
+                    ForEach(["Bekliyor", "Onaylandı", "Reddedildi"], id: \.self) { st in
+                        let isSel = durum.caseInsensitiveCompare(st) == .orderedSame ||
+                            (st == "Bekliyor" && (durum.uppercased() == "BEKLIYOR" || durum.uppercased() == "TASLAK")) ||
+                            (st == "Onaylandı" && durum.uppercased() == "ONAYLANDI") ||
+                            (st == "Reddedildi" && (durum.uppercased() == "REDDEDILDI" || durum.uppercased() == "REDDEDİLDİ"))
                         Button {
-                            durum = st
+                            durum = st == "Onaylandı" ? "ONAYLANDI" : st
                         } label: {
                             Text(st)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(durum == st ? .white : Color(hex: "94A3B8"))
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(isSel ? .white : Color(hex: "94A3B8"))
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 42)
-                                .background(durum == st ? Color(hex: "0061FF") : Color.white.opacity(0.04))
+                                .background(isSel ? Color(hex: "0061FF") : Color.white.opacity(0.04))
                                 .cornerRadius(8)
                         }
                     }
@@ -371,7 +398,12 @@ public struct TeklifFormView: View {
                 }
             }
             
-            if kalemler.isEmpty {
+            if isLoadingKalemler && kalemler.isEmpty {
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+            } else if kalemler.isEmpty {
                 Text("Henüz kalem eklenmedi.")
                     .font(.system(size: 13))
                     .foregroundColor(Color(hex: "64748B"))
@@ -613,7 +645,7 @@ public struct TeklifFormView: View {
                     ProgressView().tint(.white)
                 } else {
                     Image(systemName: "square.and.arrow.down.fill")
-                    Text("Teklifi Kaydet")
+                    Text(editingTeklif != nil ? "Değişiklikleri Kaydet" : "Teklifi Kaydet")
                 }
             }
             .font(.system(size: 15, weight: .bold))
@@ -628,6 +660,33 @@ public struct TeklifFormView: View {
         .padding(.bottom, 30)
     }
     
+    private func prefillIfNeeded() {
+        guard !didPrefill else { return }
+        didPrefill = true
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        if let t = editingTeklif {
+            teklifNo = t.teklifNo
+            durum = t.durum
+            oncelik = (t.oncelik?.isEmpty == false ? t.oncelik! : "Orta")
+            odemeBilgisi = t.odemeBilgisi ?? ""
+            baglantiEvrakNo = t.baglantiEvrakNo ?? ""
+            pdfNotlar = t.pdfNotlar ?? ""
+            tarihStr = String(t.tarih.prefix(10))
+            gecerlilikTarihiStr = String((t.gecerlilikTarihi ?? t.tarih).prefix(10))
+            aciklama = t.aciklama ?? ""
+            cariId = t.cariId
+            cariUnvan = t.cariUnvan ?? ""
+            if let initK = initialKalemler ?? t.kalemler, !initK.isEmpty {
+                kalemler = initK
+            }
+        } else {
+            tarihStr = formatter.string(from: Date())
+            let expiryDate = Calendar.current.date(byAdding: .day, value: 15, to: Date()) ?? Date()
+            gecerlilikTarihiStr = formatter.string(from: expiryDate)
+        }
+    }
+
     private func handleSave() {
         if cariUnvan.isEmpty {
             errorMessage = "Lütfen bir cari kart seçiniz."
@@ -641,24 +700,47 @@ public struct TeklifFormView: View {
         isSaving = true
         errorMessage = nil
         
-        let teklifUuid = UUID().uuidString.lowercased()
+        let isEditing = editingTeklif != nil
+        let existingUuid = editingTeklif?.syncGuid?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let teklifUuid: String
+        if let ex = existingUuid, !ex.isEmpty {
+            teklifUuid = ex
+        } else if let t = editingTeklif, Int(t.id) == nil, !t.id.isEmpty {
+            teklifUuid = t.id
+        } else {
+            teklifUuid = UUID().uuidString.lowercased()
+        }
         let tenantId = SupabaseService.shared.tenantId
         let cIdInt = cariId != nil ? Int(cariId!) : nil
         let activeYearInt = Int(SupabaseService.shared.activeFiscalYear) ?? Calendar.current.component(.year, from: Date())
-        let finalTeklifNo = teklifNo.hasPrefix("MB-") ? teklifNo : "MB-\(teklifNo)"
+        let targetMaliYil = editingTeklif?.maliYil ?? activeYearInt
+        let trimmedNo = teklifNo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalTeklifNo: String
+        if isEditing {
+            finalTeklifNo = trimmedNo
+        } else {
+            finalTeklifNo = trimmedNo.hasPrefix("MB-") ? trimmedNo : "MB-\(trimmedNo)"
+        }
+        let iskontoToplamVal = editingTeklif?.iskontoToplami ?? 0.0
 
         let newTeklif = Teklif(
-            id: teklifUuid,
+            id: editingTeklif?.id ?? teklifUuid,
             teklifNo: finalTeklifNo,
-            cariId: cIdInt != nil ? cariId : nil,
+            cariId: cIdInt != nil ? cariId : editingTeklif?.cariId,
             cariUnvan: cariUnvan,
             tarih: tarihStr,
             gecerlilikTarihi: gecerlilikTarihiStr,
             araToplam: araToplam,
             kdvToplami: kdvToplami,
+            iskontoToplami: iskontoToplamVal,
             genelToplam: genelToplam,
             durum: durum,
             aciklama: aciklama,
+            oncelik: oncelik,
+            odemeBilgisi: odemeBilgisi,
+            baglantiEvrakNo: baglantiEvrakNo,
+            pdfNotlar: pdfNotlar,
+            maliYil: targetMaliYil,
             kalemler: kalemler,
             syncGuid: teklifUuid,
             tenantId: tenantId
@@ -667,6 +749,7 @@ public struct TeklifFormView: View {
         var rpcPayload: [String: Any] = [
             "uuid": teklifUuid,
             "tenant_id": tenantId,
+            "idempotency_key": "swift-tkl-\(UUID().uuidString.lowercased())",
             "teklif_no": finalTeklifNo,
             "cari_unvan": cariUnvan,
             "tarih": tarihStr,
@@ -676,25 +759,35 @@ public struct TeklifFormView: View {
             "baglanti_evrak_no": baglantiEvrakNo,
             "pdf_notlar": pdfNotlar,
             "ara_toplam": araToplam,
+            "iskonto_toplam": iskontoToplamVal,
+            "iskonto_toplami": iskontoToplamVal,
             "kdv_toplam": kdvToplami,
             "genel_toplam": genelToplam,
             "durum": durum,
             "aciklama": aciklama,
-            "mali_yil": activeYearInt,
+            "mali_yil": targetMaliYil,
             "detaylar": kalemler.map { it -> [String: Any] in
                 var d: [String: Any] = [
                     "uuid": UUID().uuidString.lowercased(),
+                    "stok_kodu": it.stokKodu ?? "",
                     "stok_adi": it.stokAdi,
                     "miktar": it.miktar,
                     "birim": it.birim ?? "Adet",
                     "birim_fiyat": it.birimFiyat,
                     "kdv_orani": it.kdvOrani,
-                    "toplam_tutar": it.tutar
+                    "iskonto_orani": it.iskontoOrani ?? 0.0,
+                    "iskonto_tutari": it.iskontoTutari ?? 0.0,
+                    "tutar": it.tutar,
+                    "toplam_tutar": it.tutar,
+                    "aciklama": it.aciklama ?? ""
                 ]
                 if let intStok = it.stokId.flatMap({ Int($0) }) { d["stok_id"] = intStok }
                 return d
             }
         ]
+        if let existingId = editingTeklif.flatMap({ Int($0.id) }), existingId > 0 {
+            rpcPayload["id"] = existingId
+        }
         if let cid = cIdInt { rpcPayload["cari_id"] = cid }
 
         Task {

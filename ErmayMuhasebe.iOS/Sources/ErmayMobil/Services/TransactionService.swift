@@ -14,6 +14,8 @@ public struct FinancialTransactionRequest {
     public var documentNo: String?
     public var forwardedSupplier: CariKart?
     public var forwardedSupplierName: String?
+    public var preserveDocumentNo: Bool
+    public var maliYil: Int?
     public var extraCekPayload: [String: Any]?
     public var extraKrediKartiPayload: [String: Any]?
     public var extraEftPayload: [String: Any]?
@@ -31,6 +33,8 @@ public struct FinancialTransactionRequest {
         documentNo: String? = nil,
         forwardedSupplier: CariKart? = nil,
         forwardedSupplierName: String? = nil,
+        preserveDocumentNo: Bool = false,
+        maliYil: Int? = nil,
         extraCekPayload: [String: Any]? = nil,
         extraKrediKartiPayload: [String: Any]? = nil,
         extraEftPayload: [String: Any]? = nil
@@ -47,6 +51,8 @@ public struct FinancialTransactionRequest {
         self.documentNo = documentNo
         self.forwardedSupplier = forwardedSupplier
         self.forwardedSupplierName = forwardedSupplierName
+        self.preserveDocumentNo = preserveDocumentNo
+        self.maliYil = maliYil
         self.extraCekPayload = extraCekPayload
         self.extraKrediKartiPayload = extraKrediKartiPayload
         self.extraEftPayload = extraEftPayload
@@ -436,7 +442,7 @@ public final class TransactionService: @unchecked Sendable {
         let evrakNo: String
         if rawDocNo.isEmpty {
             evrakNo = defaultEvrakNo
-        } else if rawDocNo.hasPrefix("MB-") {
+        } else if req.preserveDocumentNo || rawDocNo.hasPrefix("MB-") {
             evrakNo = rawDocNo
         } else {
             evrakNo = "MB-\(rawDocNo)"
@@ -444,7 +450,7 @@ public final class TransactionService: @unchecked Sendable {
         let isAcilis = req.isAcilisFisi
         let islemTuru = isAcilis ? "\(req.transactionType) (Açılış Fişi)" : "\(req.transactionType) (\(req.method))"
         let aciklama = isAcilis ? "[Açılış Fişi] \(req.description)".trimmingCharacters(in: .whitespaces) : "[\(req.method)] \(req.description)".trimmingCharacters(in: .whitespaces)
-        let activeYearInt = Int(SupabaseService.shared.activeFiscalYear) ?? Calendar.current.component(.year, from: Date())
+        let activeYearInt = req.maliYil ?? (Int(SupabaseService.shared.activeFiscalYear) ?? Calendar.current.component(.year, from: Date()))
         let cIdInt = Int(req.cari.id)
         let refId = UUID().uuidString.lowercased()
         let txUuid = UUID().uuidString.lowercased()
@@ -869,7 +875,104 @@ public final class TransactionService: @unchecked Sendable {
     }
 
     // MARK: - Delete Financial CariHareket + Linked Finans Rows (Kasa, Banka, KK, EFT, Cek)
-    public func deleteFinancialHareket(_ hareket: CariHareket) async throws {
+    private struct SnapshotIdRow: Decodable {
+        let id: String
+        let maliYil: Int?
+        enum CodingKeys: String, CodingKey {
+            case id
+            case maliYil = "mali_yil"
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            if let intId = try? c.decode(Int.self, forKey: .id) {
+                self.id = String(intId)
+            } else {
+                self.id = (try? c.decode(String.self, forKey: .id)) ?? ""
+            }
+            self.maliYil = try? c.decode(Int.self, forKey: .maliYil)
+        }
+    }
+
+    public func resolveHareketMaliYil(_ hareket: CariHareket) async -> Int? {
+        guard !hareket.id.isEmpty else { return nil }
+        let rows: [SnapshotIdRow] = (try? await SupabaseService.shared.fetch(
+            from: "cari_hareketler",
+            select: "id,mali_yil",
+            filters: ["id": "eq.\(hareket.id)"],
+            limit: 1,
+            applyTenantFilter: true
+        )) ?? []
+        return rows.first?.maliYil
+    }
+
+    public func snapshotLinkedRows(for hareket: CariHareket) async -> [(table: String, id: String)] {
+        var snapshot: [(table: String, id: String)] = []
+        let docNo = (hareket.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !docNo.isEmpty,
+              let encodedNo = docNo.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let encodedSupNo = "\(docNo)-SUP".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
+            return snapshot
+        }
+        let supCariRows: [SnapshotIdRow] = (try? await SupabaseService.shared.fetch(
+            from: "cari_hareketler",
+            select: "id",
+            filters: ["evrak_no": "eq.\(encodedSupNo)"],
+            applyTenantFilter: true
+        )) ?? []
+        for r in supCariRows where !r.id.isEmpty {
+            snapshot.append(("cari_hareketler", r.id))
+        }
+        for table in ["kasa_hareketler", "banka_hareketler", "kredi_karti_islemler", "eft_islemler", "cekler"] {
+            let rows: [SnapshotIdRow] = (try? await SupabaseService.shared.fetch(
+                from: table,
+                select: "id",
+                filters: ["evrak_no": "eq.\(encodedNo)"],
+                applyTenantFilter: true
+            )) ?? []
+            for r in rows where !r.id.isEmpty {
+                snapshot.append((table, r.id))
+            }
+            let supRows: [SnapshotIdRow] = (try? await SupabaseService.shared.fetch(
+                from: table,
+                select: "id",
+                filters: ["evrak_no": "eq.\(encodedSupNo)"],
+                applyTenantFilter: true
+            )) ?? []
+            for r in supRows where !r.id.isEmpty {
+                snapshot.append((table, r.id))
+            }
+        }
+        let eftDekontRows: [SnapshotIdRow] = (try? await SupabaseService.shared.fetch(
+            from: "eft_islemler",
+            select: "id",
+            filters: ["dekont_no": "eq.\(encodedNo)"],
+            applyTenantFilter: true
+        )) ?? []
+        for r in eftDekontRows where !r.id.isEmpty {
+            snapshot.append(("eft_islemler", r.id))
+        }
+        return snapshot
+    }
+
+    public func deleteFinancialMovementSnapshot(hareketId: String, linkedRows: [(table: String, id: String)]) async {
+        if !hareketId.isEmpty {
+            try? await SupabaseService.shared.delete(table: "cari_hareketler", id: hareketId)
+        }
+        var seen = Set<String>()
+        for row in linkedRows where !row.id.isEmpty {
+            let key = "\(row.table):\(row.id)"
+            if seen.insert(key).inserted {
+                try? await SupabaseService.shared.delete(table: row.table, id: row.id)
+            }
+        }
+        _ = try? await SupabaseService.shared.rpcRaw(
+            function: "auto_repair_system_integrity",
+            params: ["p_tenant_id": SupabaseService.shared.tenantId]
+        )
+        await DataStore.shared.loadCariler(force: true)
+    }
+
+    private func softDeleteFinancialMovementRows(_ hareket: CariHareket) async {
         if !hareket.id.isEmpty {
             try? await SupabaseService.shared.delete(table: "cari_hareketler", id: hareket.id)
         }
@@ -877,11 +980,28 @@ public final class TransactionService: @unchecked Sendable {
         if !docNo.isEmpty,
            let encodedNo = docNo.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
            let encodedSupNo = "\(docNo)-SUP".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            try? await SupabaseService.shared.deleteWhere(table: "cari_hareketler", filter: "evrak_no=eq.\(encodedSupNo)")
             for table in ["kasa_hareketler", "banka_hareketler", "kredi_karti_islemler", "eft_islemler", "cekler"] {
                 try? await SupabaseService.shared.deleteWhere(table: table, filter: "evrak_no=eq.\(encodedNo)")
                 try? await SupabaseService.shared.deleteWhere(table: table, filter: "evrak_no=eq.\(encodedSupNo)")
             }
             try? await SupabaseService.shared.deleteWhere(table: "eft_islemler", filter: "dekont_no=eq.\(encodedNo)")
+        }
+    }
+
+    public func deleteFinancialHareket(_ hareket: CariHareket) async throws {
+        await softDeleteFinancialMovementRows(hareket)
+        _ = try? await SupabaseService.shared.rpcRaw(
+            function: "auto_repair_system_integrity",
+            params: ["p_tenant_id": SupabaseService.shared.tenantId]
+        )
+        await DataStore.shared.loadCariler(force: true)
+    }
+
+    public func deleteFinancialHareketler(_ hareketler: [CariHareket]) async throws {
+        guard !hareketler.isEmpty else { return }
+        for h in hareketler {
+            await softDeleteFinancialMovementRows(h)
         }
         _ = try? await SupabaseService.shared.rpcRaw(
             function: "auto_repair_system_integrity",

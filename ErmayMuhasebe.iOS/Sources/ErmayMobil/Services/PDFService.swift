@@ -5,6 +5,11 @@ import UIKit
 import PDFKit
 #endif
 
+public enum ReportPdfTheme: String, CaseIterable, Sendable {
+    case swissRed = "SwissRed"
+    case auditNavy = "AuditNavy"
+}
+
 public final class PDFService {
     public static let shared = PDFService()
     public var cloudPdfUrl: String = ""
@@ -12,6 +17,22 @@ public final class PDFService {
     private var cachedFirmaProfili: FirmaProfili? = nil
     private let keychain = Keychain(service: "com.ermay.muhasebe").accessibility(.whenUnlockedThisDeviceOnly)
     private let keychainPdfKey = "cloud_pdf_api_key"
+
+    public var activeReportYear: Int {
+        if let yr = Int(SupabaseService.shared.activeFiscalYear.trimmingCharacters(in: .whitespacesAndNewlines)),
+           (2000...2100).contains(yr) {
+            return yr
+        }
+        return Calendar.current.component(.year, from: Date())
+    }
+
+    public var activeReportTheme: ReportPdfTheme {
+        UserDefaults.standard.bool(forKey: "pdf_theme_is_lacivert") ? .auditNavy : .swissRed
+    }
+
+    private var currentCloudThemeColor: String {
+        activeReportTheme == .auditNavy ? "lacivert" : "kirmizi"
+    }
     
     private init() {
         if let savedUrl = UserDefaults.standard.string(forKey: "cloud_pdf_api_url")?.trimmingCharacters(in: .whitespacesAndNewlines), !savedUrl.isEmpty {
@@ -534,6 +555,8 @@ public final class PDFService {
         var payload: [String: Any] = [
             "Title": title,
             "Sections": sections,
+            "ThemeColor": currentCloudThemeColor,
+            "ActiveReportYear": activeReportYear,
             "ShowLogo": logoInfo.showLogo
         ]
         if let b64 = logoInfo.logoBase64 {
@@ -555,6 +578,8 @@ public final class PDFService {
             "Annual": annual,
             "Monthly": monthly,
             "Weekly": weekly,
+            "ThemeColor": currentCloudThemeColor,
+            "ActiveReportYear": activeReportYear,
             "ShowLogo": logoInfo.showLogo
         ]
         if let b64 = logoInfo.logoBase64 {
@@ -584,6 +609,8 @@ public final class PDFService {
             }
             var payload: [String: Any] = [
                 "Stoklar": stokArr,
+                "ThemeColor": currentCloudThemeColor,
+                "ActiveReportYear": activeReportYear,
                 "ShowLogo": logoInfo.showLogo
             ]
             if let b64 = logoInfo.logoBase64 {
@@ -638,6 +665,8 @@ public final class PDFService {
             var payload: [String: Any] = [
                 "Stok": stokDict,
                 "Hareketler": harArr,
+                "ThemeColor": currentCloudThemeColor,
+                "ActiveReportYear": activeReportYear,
                 "ShowLogo": logoInfo.showLogo
             ]
             if let b64 = logoInfo.logoBase64 {
@@ -685,6 +714,8 @@ public final class PDFService {
                 "Faturalar": fArr,
                 "StartDate": isoF.string(from: startDate),
                 "EndDate": isoF.string(from: endDate),
+                "ThemeColor": currentCloudThemeColor,
+                "ActiveReportYear": activeReportYear,
                 "ShowLogo": logoInfo.showLogo
             ]
             if let b64 = logoInfo.logoBase64 {
@@ -744,13 +775,13 @@ public final class PDFService {
             emptyRow[0] = "Kayıt bulunamadı"
             safeRows = [emptyRow]
         }
-        let isLacivert = UserDefaults.standard.bool(forKey: "pdf_theme_is_lacivert")
         var payload: [String: Any] = [
             "Title": title.uppercased(with: Locale(identifier: "tr_TR")),
             "Headers": headers,
             "Rows": safeRows,
             "Subtitle": subtitle,
-            "ThemeColor": isLacivert ? "lacivert" : "kirmizi",
+            "ThemeColor": currentCloudThemeColor,
+            "ActiveReportYear": activeReportYear,
             "ShowLogo": logoInfo.showLogo
         ]
         if let b64 = logoInfo.logoBase64 {
@@ -964,6 +995,1282 @@ public final class PDFService {
         return generateFaturaPDF(fatura: dummyFatura, firma: firma)
     }
     
+    // MARK: - Swiss Audit Report PDF Engine (PdfService.Reports.cs + PdfSvgChartBuilder.cs 1:1 Parity)
+    private struct SwissAuditPalette {
+        let theme: ReportPdfTheme
+        let accent: UIColor
+        let accentDark: UIColor
+        let accentSoft: UIColor
+        let accentFillLight: UIColor
+        let ink: UIColor
+        let inkSecondary: UIColor
+        let inkMuted: UIColor
+        let border: UIColor
+        let ruleHeavy: UIColor
+        let surfaceTint: UIColor
+        let positive: UIColor
+        let negative: UIColor
+        let neutralBar: UIColor
+        let donutSlices: [UIColor]
+
+        static func from(_ theme: ReportPdfTheme) -> SwissAuditPalette {
+            switch theme {
+            case .auditNavy:
+                return SwissAuditPalette(
+                    theme: .auditNavy,
+                    accent: UIColor.swissHex("#1E3A8A"),
+                    accentDark: UIColor.swissHex("#172554"),
+                    accentSoft: UIColor.swissHex("#DBEAFE"),
+                    accentFillLight: UIColor.swissHex("#EFF6FF"),
+                    ink: UIColor.swissHex("#0F172A"),
+                    inkSecondary: UIColor.swissHex("#334155"),
+                    inkMuted: UIColor.swissHex("#64748B"),
+                    border: UIColor.swissHex("#CBD5E1"),
+                    ruleHeavy: UIColor.swissHex("#0F172A"),
+                    surfaceTint: UIColor.swissHex("#F8FAFC"),
+                    positive: UIColor.swissHex("#15803D"),
+                    negative: UIColor.swissHex("#B91C1C"),
+                    neutralBar: UIColor.swissHex("#94A3B8"),
+                    donutSlices: [
+                        UIColor.swissHex("#1E3A8A"),
+                        UIColor.swissHex("#0F172A"),
+                        UIColor.swissHex("#3B82F6"),
+                        UIColor.swissHex("#64748B"),
+                        UIColor.swissHex("#94A3B8"),
+                        UIColor.swissHex("#CBD5E1")
+                    ]
+                )
+            case .swissRed:
+                return SwissAuditPalette(
+                    theme: .swissRed,
+                    accent: UIColor.swissHex("#DC2626"),
+                    accentDark: UIColor.swissHex("#991B1B"),
+                    accentSoft: UIColor.swissHex("#FEE2E2"),
+                    accentFillLight: UIColor.swissHex("#FEF2F2"),
+                    ink: UIColor.swissHex("#09090B"),
+                    inkSecondary: UIColor.swissHex("#27272A"),
+                    inkMuted: UIColor.swissHex("#71717A"),
+                    border: UIColor.swissHex("#D4D4D8"),
+                    ruleHeavy: UIColor.swissHex("#09090B"),
+                    surfaceTint: UIColor.swissHex("#FAFAFA"),
+                    positive: UIColor.swissHex("#15803D"),
+                    negative: UIColor.swissHex("#DC2626"),
+                    neutralBar: UIColor.swissHex("#A1A1AA"),
+                    donutSlices: [
+                        UIColor.swissHex("#DC2626"),
+                        UIColor.swissHex("#09090B"),
+                        UIColor.swissHex("#52525B"),
+                        UIColor.swissHex("#A1A1AA"),
+                        UIColor.swissHex("#EF4444"),
+                        UIColor.swissHex("#D4D4D8")
+                    ]
+                )
+            }
+        }
+    }
+
+    private struct AuditKpiItem {
+        let label: String
+        let value: String
+        let subtext: String?
+        let highlightPositive: Bool
+        let highlightNegative: Bool
+    }
+
+    public func getReportOrientation(title: String, headers: [String]? = nil, sections: [[String: Any]]? = nil) -> Bool {
+        let tr = Locale(identifier: "tr_TR")
+        if let secs = sections, !secs.isEmpty {
+            let hasWideTable = secs.contains { (($0["Headers"] as? [String])?.count ?? 0) >= 8 }
+            if hasWideTable { return true }
+            let hasDualOrExtra = secs.contains { sec in
+                if let extra = sec["ExtraCharts"] as? [[String: Any]], !extra.isEmpty { return true }
+                let hasBar = !(sec["ChartData"] as? [[String: Any]] ?? []).isEmpty || !(sec["SingleBarData"] as? [[String: Any]] ?? []).isEmpty
+                let hasHoriz = !(sec["HorizontalBarData"] as? [[String: Any]] ?? []).isEmpty
+                return hasBar && hasHoriz
+            }
+            if hasDualOrExtra { return true }
+        }
+        let lower = title.lowercased(with: tr)
+        if lower.contains("genel rapor paketi") ||
+            lower.contains("360 derece") ||
+            lower.contains("detaylı gelir ve maliyet") ||
+            lower.contains("detayli gelir ve maliyet") ||
+            lower.contains("aylık tahsilat ve ödeme") ||
+            lower.contains("aylik tahsilat ve odeme") {
+            return true
+        }
+        if let h = headers, h.count >= 8 {
+            return true
+        }
+        return false
+    }
+
+    private func cleanReportTitle(_ title: String?) -> String {
+        guard let raw = title?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return "MALİ RAPOR"
+        }
+        let prefixes = [
+            "ERMAY MUHASEBE - ",
+            "ERMAY MUHASEBE — ",
+            "ERMAY MUHASEBE – ",
+            "ERMAY MUHASEBE: ",
+            "ERMAY MUHASEBE-",
+            "ERMAY MUHASEBE "
+        ]
+        var cleaned = raw
+        let upper = raw.uppercased(with: Locale(identifier: "tr_TR"))
+        for prefix in prefixes {
+            if upper.hasPrefix(prefix) {
+                cleaned = String(raw.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+        return cleaned.isEmpty ? "MALİ RAPOR" : cleaned
+    }
+
+    private func buildAuditDocumentCode(title: String) -> String {
+        var hash: Int32 = 17
+        let src = title.isEmpty ? "RPR" : title
+        for u in src.utf16 {
+            hash = hash &* 31 &+ Int32(u)
+        }
+        let code = abs(Int(hash) % 9000) + 1000
+        let yr = activeReportYear
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "MMdd"
+        return "AUD-\(yr)\(fmt.string(from: Date()))-\(code)"
+    }
+
+    private func loadReportLogoImage() -> UIImage? {
+        let show = UserDefaults.standard.object(forKey: "pdf_show_logo_raporlar") as? Bool ?? true
+        guard show,
+              let b64 = UserDefaults.standard.string(forKey: "company_logo_base64"),
+              !b64.isEmpty else { return nil }
+        let pureB64: String
+        if let commaIdx = b64.firstIndex(of: ","), b64.contains("base64,") {
+            pureB64 = String(b64[b64.index(after: commaIdx)...])
+        } else {
+            pureB64 = b64
+        }
+        guard let data = Data(base64Encoded: pureB64, options: .ignoreUnknownCharacters) else { return nil }
+        return UIImage(data: data)
+    }
+
+    private func formatCompactValue(_ value: Double) -> String {
+        let absVal = abs(value)
+        let sign = value < 0 ? "-" : ""
+        let trFmt = NumberFormatter()
+        trFmt.locale = Locale(identifier: "tr_TR")
+        trFmt.minimumFractionDigits = 0
+        trFmt.maximumFractionDigits = 1
+        if absVal >= 1_000_000_000 {
+            let s = trFmt.string(from: NSNumber(value: absVal / 1_000_000_000)) ?? String(format: "%.1f", absVal / 1_000_000_000)
+            return "\(sign)\(s) Mr"
+        }
+        if absVal >= 1_000_000 {
+            let s = trFmt.string(from: NSNumber(value: absVal / 1_000_000)) ?? String(format: "%.1f", absVal / 1_000_000)
+            return "\(sign)\(s) Mn"
+        }
+        if absVal >= 1_000 {
+            let s = trFmt.string(from: NSNumber(value: absVal / 1_000)) ?? String(format: "%.1f", absVal / 1_000)
+            return "\(sign)\(s) B"
+        }
+        return "\(sign)\(Int(absVal.rounded()))"
+    }
+
+    private func formatKpiValue(label: String, actual: Double) -> String {
+        let tr = Locale(identifier: "tr_TR")
+        let l = label.lowercased(with: tr)
+        let fmt = NumberFormatter()
+        fmt.locale = tr
+        fmt.numberStyle = .decimal
+        if l.contains("miktar") || l.contains("adet") || l.contains("sayı") || l.contains("sayisi") || l.contains("sayısı") || l.contains("kayıt") || l.contains("kayit") || l.contains("gün") || l.contains("gun") {
+            fmt.maximumFractionDigits = 0
+            return fmt.string(from: NSNumber(value: actual)) ?? String(format: "%.0f", actual)
+        }
+        if l.contains("oran") || l.contains("%") || l.contains("yüzde") || l.contains("marj") {
+            fmt.minimumFractionDigits = 1
+            fmt.maximumFractionDigits = 1
+            let n = fmt.string(from: NSNumber(value: actual)) ?? String(format: "%.1f", actual)
+            return "%\(n)"
+        }
+        fmt.maximumFractionDigits = 0
+        let n = fmt.string(from: NSNumber(value: actual)) ?? String(format: "%.0f", actual)
+        return "₺\(n)"
+    }
+
+    private func stripDateParentheses(_ text: String) -> String {
+        let pattern = #"\s*\(\s*\d{2}\.\d{2}\.\d{4}\s*-\s*\d{2}\.\d{2}\.\d{4}\s*\)\s*"#
+        if let regex = try? NSRegularExpression(pattern: pattern) {
+            let range = NSRange(text.startIndex..., in: text)
+            return regex.stringByReplacingMatches(in: text, range: range, withTemplate: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func truncateLabel(_ text: String, maxLen: Int) -> String {
+        let clean = stripDateParentheses(text)
+        guard clean.count > maxLen, maxLen > 1 else { return clean }
+        return String(clean.prefix(maxLen - 1)) + "…"
+    }
+
+    private func parseReportMoney(_ raw: String) -> Double {
+        let clean = raw
+            .replacingOccurrences(of: "₺", with: "")
+            .replacingOccurrences(of: "TL", with: "")
+            .replacingOccurrences(of: "$", with: "")
+            .replacingOccurrences(of: "€", with: "")
+            .replacingOccurrences(of: "%", with: "")
+            .replacingOccurrences(of: " ", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.contains(".") && clean.contains(",") {
+            return Double(clean.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")) ?? 0
+        } else if clean.contains(",") {
+            return Double(clean.replacingOccurrences(of: ",", with: ".")) ?? 0
+        }
+        return Double(clean) ?? 0
+    }
+
+    private func isNumericColumnHeader(_ headerLower: String) -> Bool {
+        let keys = [
+            "borç", "borc", "alacak", "bakiye", "tutar", "fiyat", "ortalama", "toplam",
+            "miktar", "adet", "sayı", "sayisi", "sayısı", "hedef", "gerçekleşen",
+            "gerceklesen", "fark", "kâr", "kar", "maliyet", "ciro", "gelir", "gider", "oran", "%"
+        ]
+        return keys.contains { headerLower.contains($0) }
+    }
+
+    private func isCenterColumnHeader(_ headerLower: String) -> Bool {
+        if headerLower == "no" || headerLower == "no." || headerLower == "sıra" ||
+            headerLower == "sira" || headerLower == "sıra no" || headerLower == "sira no" ||
+            headerLower == "#" || headerLower == "durum" || headerLower == "sınıf" || headerLower == "sinif" {
+            return true
+        }
+        return headerLower.contains("tarih") || headerLower.contains("vade")
+    }
+
+    private func isSummaryTotalRow(_ rowData: [String]) -> Bool {
+        guard let firstNonEmpty = rowData.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?
+            .trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return false
+        }
+        let up = firstNonEmpty.trimmingCharacters(in: CharacterSet(charactersIn: ":")).trimmingCharacters(in: .whitespacesAndNewlines).uppercased(with: Locale(identifier: "tr_TR"))
+        return up == "TOPLAM"
+            || up == "GENEL TOPLAM"
+            || up == "ARA TOPLAM"
+            || up == "NET TOPLAM"
+            || up == "DÖNEM TOPLAMI"
+            || up.hasPrefix("GENEL TOPLAM ")
+            || up.hasPrefix("ARA TOPLAM ")
+    }
+
+    @discardableResult
+    private func drawSwissAuditHeader(
+        pageWidth: CGFloat,
+        margin: CGFloat,
+        title: String,
+        subtitle: String?,
+        docCode: String,
+        metaLine: String?,
+        palette: SwissAuditPalette
+    ) -> CGFloat {
+        let tr = Locale(identifier: "tr_TR")
+        let yearStr = String(format: "%04d", activeReportYear)
+        let topDigits = String(yearStr.prefix(2))
+        let botDigits = String(yearStr.suffix(2))
+        let cleanTitle = cleanReportTitle(title).uppercased(with: tr)
+
+        let topY = margin
+        let usableW = pageWidth - margin * 2
+        let yearBoxW: CGFloat = 48
+        let metaBoxW: CGFloat = 174
+        let leftCenterW = usableW - metaBoxW - 12
+
+        // 2x2 Fiscal Year Block
+        let yearFont = UIFont.systemFont(ofSize: 21, weight: .heavy)
+        let yearPara = NSMutableParagraphStyle()
+        yearPara.alignment = .center
+        let yearAttrs: [NSAttributedString.Key: Any] = [
+            .font: yearFont,
+            .foregroundColor: palette.accent,
+            .paragraphStyle: yearPara
+        ]
+        (topDigits as NSString).draw(in: CGRect(x: margin, y: topY + 1, width: yearBoxW - 8, height: 22), withAttributes: yearAttrs)
+        (botDigits as NSString).draw(in: CGRect(x: margin, y: topY + 21, width: yearBoxW - 8, height: 22), withAttributes: yearAttrs)
+
+        // Vertical Accent Divider
+        palette.accent.setStroke()
+        let vLine = UIBezierPath()
+        vLine.move(to: CGPoint(x: margin + yearBoxW, y: topY + 2))
+        vLine.addLine(to: CGPoint(x: margin + yearBoxW, y: topY + 44))
+        vLine.lineWidth = 1.6
+        vLine.stroke()
+
+        // Optional Logo + Title & Subtitle
+        var titleX = margin + yearBoxW + 12
+        var titleMaxW = leftCenterW - yearBoxW - 12
+        if let logoImg = loadReportLogoImage() {
+            let maxLogoW: CGFloat = 86
+            let maxLogoH: CGFloat = 34
+            let aspect = logoImg.size.width / max(logoImg.size.height, 1)
+            var drawW = maxLogoW
+            var drawH = drawW / max(aspect, 0.1)
+            if drawH > maxLogoH {
+                drawH = maxLogoH
+                drawW = drawH * aspect
+            }
+            logoImg.draw(in: CGRect(x: titleX, y: topY + (44 - drawH) / 2, width: drawW, height: drawH))
+            titleX += drawW + 10
+            titleMaxW -= (drawW + 10)
+        }
+
+        let titleFont = UIFont.systemFont(ofSize: 15, weight: .heavy)
+        let titleRect = (cleanTitle as NSString).boundingRect(
+            with: CGSize(width: max(titleMaxW, 120), height: 44),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: titleFont],
+            context: nil
+        )
+        (cleanTitle as NSString).draw(
+            in: CGRect(x: titleX, y: topY + 2, width: max(titleMaxW, 120), height: ceil(titleRect.height) + 2),
+            withAttributes: [.font: titleFont, .foregroundColor: palette.ink]
+        )
+
+        var leftBottomY = topY + ceil(titleRect.height) + 4
+        if let sub = subtitle, !sub.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let subFont = UIFont.systemFont(ofSize: 8.2, weight: .regular)
+            let subRect = (sub as NSString).boundingRect(
+                with: CGSize(width: max(titleMaxW, 120), height: 30),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: subFont],
+                context: nil
+            )
+            (sub as NSString).draw(
+                in: CGRect(x: titleX, y: leftBottomY + 2, width: max(titleMaxW, 120), height: ceil(subRect.height) + 2),
+                withAttributes: [.font: subFont, .foregroundColor: palette.inkSecondary]
+            )
+            leftBottomY += ceil(subRect.height) + 4
+        }
+
+        // Right Audit Metadata Column
+        let rightX = pageWidth - margin - metaBoxW
+        let docText = "BELGE NO: \(docCode)"
+        let docFont = UIFont.boldSystemFont(ofSize: 7.0)
+        let docSize = (docText as NSString).size(withAttributes: [.font: docFont])
+        let badgeW = min(metaBoxW, docSize.width + 12)
+        let badgeRect = CGRect(x: pageWidth - margin - badgeW, y: topY + 2, width: badgeW, height: 14)
+        palette.accentSoft.setFill()
+        UIBezierPath(rect: badgeRect).fill()
+        (docText as NSString).draw(
+            in: CGRect(x: badgeRect.minX + 6, y: badgeRect.minY + 2.5, width: badgeW - 12, height: 11),
+            withAttributes: [.font: docFont, .foregroundColor: palette.accentDark]
+        )
+
+        let nowFmt = DateFormatter()
+        nowFmt.dateFormat = "dd.MM.yyyy HH:mm"
+        let rightPara = NSMutableParagraphStyle()
+        rightPara.alignment = .right
+        let dateStr = "Düzenleme: \(nowFmt.string(from: Date()))"
+        (dateStr as NSString).draw(
+            in: CGRect(x: rightX, y: topY + 20, width: metaBoxW, height: 12),
+            withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: palette.inkSecondary, .paragraphStyle: rightPara]
+        )
+
+        var rightBottomY = topY + 33
+        if let meta = metaLine, !meta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            (meta as NSString).draw(
+                in: CGRect(x: rightX, y: topY + 33, width: metaBoxW, height: 12),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5), .foregroundColor: palette.ink, .paragraphStyle: rightPara]
+            )
+            rightBottomY = topY + 46
+        }
+
+        let headerBottomY = max(topY + 48, max(leftBottomY, rightBottomY)) + 6
+
+        // Swiss Heavy Main Line + Thin Accent Line
+        palette.ruleHeavy.setStroke()
+        let heavyRule = UIBezierPath()
+        heavyRule.move(to: CGPoint(x: margin, y: headerBottomY))
+        heavyRule.addLine(to: CGPoint(x: pageWidth - margin, y: headerBottomY))
+        heavyRule.lineWidth = 2.2
+        heavyRule.stroke()
+
+        palette.accent.setStroke()
+        let thinRule = UIBezierPath()
+        thinRule.move(to: CGPoint(x: margin, y: headerBottomY + 2.8))
+        thinRule.addLine(to: CGPoint(x: pageWidth - margin, y: headerBottomY + 2.8))
+        thinRule.lineWidth = 0.8
+        thinRule.stroke()
+
+        return headerBottomY + 12
+    }
+
+    private func drawAuditSectionHeader(
+        x: CGFloat,
+        y: CGFloat,
+        width: CGFloat,
+        sectionNumber: String,
+        sectionTitle: String,
+        description: String?,
+        palette: SwissAuditPalette
+    ) -> CGFloat {
+        let tr = Locale(identifier: "tr_TR")
+        let numFont = UIFont.systemFont(ofSize: 10.5, weight: .heavy)
+        let titleFont = UIFont.systemFont(ofSize: 10.5, weight: .heavy)
+        (sectionNumber as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: numFont, .foregroundColor: palette.accent])
+        (sectionTitle.uppercased(with: tr) as NSString).draw(
+            in: CGRect(x: x + 28, y: y, width: width - 28, height: 15),
+            withAttributes: [.font: titleFont, .foregroundColor: palette.ink]
+        )
+
+        var nextY = y + 16
+        palette.ruleHeavy.setStroke()
+        let line = UIBezierPath()
+        line.move(to: CGPoint(x: x, y: nextY))
+        line.addLine(to: CGPoint(x: x + width, y: nextY))
+        line.lineWidth = 1.0
+        line.stroke()
+        nextY += 3
+
+        if let desc = description, !desc.isEmpty {
+            let descFont = UIFont.systemFont(ofSize: 7.8)
+            (desc as NSString).draw(
+                in: CGRect(x: x, y: nextY, width: width, height: 13),
+                withAttributes: [.font: descFont, .foregroundColor: palette.inkMuted]
+            )
+            nextY += 13
+        }
+        return nextY + 5
+    }
+
+    private func drawAuditKpiStrip(
+        x: CGFloat,
+        y: CGFloat,
+        width: CGFloat,
+        items: [AuditKpiItem],
+        palette: SwissAuditPalette
+    ) -> CGFloat {
+        let visible = Array(items.prefix(4))
+        guard !visible.isEmpty else { return y }
+        let tr = Locale(identifier: "tr_TR")
+        let hasSub = visible.contains { ($0.subtext ?? "").isEmpty == false }
+        let boxH: CGFloat = hasSub ? 50 : 39
+        let colW = width / CGFloat(visible.count)
+
+        let boxRect = CGRect(x: x, y: y, width: width, height: boxH)
+        palette.surfaceTint.setFill()
+        UIBezierPath(rect: boxRect).fill()
+
+        palette.border.setStroke()
+        let topLine = UIBezierPath()
+        topLine.move(to: CGPoint(x: x, y: y))
+        topLine.addLine(to: CGPoint(x: x + width, y: y))
+        topLine.lineWidth = 1.2
+        topLine.stroke()
+
+        let botLine = UIBezierPath()
+        botLine.move(to: CGPoint(x: x, y: y + boxH))
+        botLine.addLine(to: CGPoint(x: x + width, y: y + boxH))
+        botLine.lineWidth = 0.8
+        botLine.stroke()
+
+        for (idx, item) in visible.enumerated() {
+            let cx = x + CGFloat(idx) * colW
+            if idx < visible.count - 1 {
+                palette.border.setStroke()
+                let div = UIBezierPath()
+                div.move(to: CGPoint(x: cx + colW, y: y))
+                div.addLine(to: CGPoint(x: cx + colW, y: y + boxH))
+                div.lineWidth = 0.7
+                div.stroke()
+            }
+
+            (item.label.uppercased(with: tr) as NSString).draw(
+                in: CGRect(x: cx + 10, y: y + 7, width: colW - 20, height: 10),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 6.8), .foregroundColor: palette.inkMuted]
+            )
+            let valColor = item.highlightNegative ? palette.negative : (item.highlightPositive ? palette.positive : palette.ink)
+            (item.value as NSString).draw(
+                in: CGRect(x: cx + 10, y: y + 18, width: colW - 20, height: 17),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 12.2, weight: .heavy), .foregroundColor: valColor]
+            )
+            if let sub = item.subtext, !sub.isEmpty {
+                (sub as NSString).draw(
+                    in: CGRect(x: cx + 10, y: y + 36, width: colW - 20, height: 11),
+                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.0), .foregroundColor: palette.accent]
+                )
+            }
+        }
+        return y + boxH + 10
+    }
+
+    // MARK: - 4 CoreGraphics Vector Charts (PdfSvgChartBuilder.cs 1:1 Parity)
+    private func drawChartContainer(
+        x: CGFloat,
+        y: CGFloat,
+        width: CGFloat,
+        height: CGFloat,
+        number: String,
+        title: String,
+        palette: SwissAuditPalette,
+        drawContent: (CGRect) -> Void
+    ) {
+        let tr = Locale(identifier: "tr_TR")
+        let boxRect = CGRect(x: x, y: y, width: width, height: height)
+        UIColor.white.setFill()
+        UIBezierPath(rect: boxRect).fill()
+        palette.border.setStroke()
+        let border = UIBezierPath(rect: boxRect)
+        border.lineWidth = 0.6
+        border.stroke()
+
+        (number as NSString).draw(
+            at: CGPoint(x: x + 8, y: y + 7),
+            withAttributes: [.font: UIFont.systemFont(ofSize: 7.5, weight: .heavy), .foregroundColor: palette.accent]
+        )
+        (title.uppercased(with: tr) as NSString).draw(
+            in: CGRect(x: x + 32, y: y + 7, width: width - 40, height: 12),
+            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5), .foregroundColor: palette.ink]
+        )
+        let innerRect = CGRect(x: x + 6, y: y + 20, width: width - 12, height: height - 26)
+        drawContent(innerRect)
+    }
+
+    // Chart #1: Smooth Area / Line
+    private func drawSmoothAreaChart(
+        in rect: CGRect,
+        points: [(label: String, actual: Double, target: Double?)],
+        palette: SwissAuditPalette,
+        actualLegend: String = "Gerçekleşen",
+        targetLegend: String? = nil
+    ) {
+        let list = points.filter { !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !list.isEmpty else {
+            drawEmptyChartPlaceholder("Veri bulunamadı", in: rect, palette: palette)
+            return
+        }
+
+        let padL: CGFloat = 46, padR: CGFloat = 14, padT: CGFloat = 20, padB: CGFloat = 26
+        let plotW = max(rect.width - padL - padR, 20)
+        let plotH = max(rect.height - padT - padB, 20)
+        let originX = rect.minX + padL
+        let originY = rect.minY + padT
+
+        let hasTarget = list.contains { ($0.target ?? 0) > 0 }
+        var rawMax = list.map { max($0.actual, $0.target ?? 0) }.max() ?? 100
+        let rawMin = min(0.0, list.map { min($0.actual, $0.target ?? 0) }.min() ?? 0.0)
+        if rawMax <= rawMin { rawMax = rawMin + 100.0 }
+        let maxVal = rawMax * 1.12
+        let minVal = rawMin
+        let span = max(1e-6, maxVal - minVal)
+
+        func xAt(_ i: Int) -> CGFloat {
+            if list.count == 1 { return originX + plotW / 2.0 }
+            return originX + (plotW * CGFloat(i)) / CGFloat(list.count - 1)
+        }
+        func yAt(_ v: Double) -> CGFloat {
+            let norm = (v - minVal) / span
+            return originY + plotH - CGFloat(norm) * plotH
+        }
+
+        // Top-right legend
+        let legRight = rect.maxX - padR
+        if hasTarget, let tLeg = targetLegend, !tLeg.isEmpty {
+            palette.inkMuted.setStroke()
+            let tLine = UIBezierPath()
+            tLine.move(to: CGPoint(x: legRight - 146, y: rect.minY + 9))
+            tLine.addLine(to: CGPoint(x: legRight - 130, y: rect.minY + 9))
+            tLine.setLineDash([3, 2], count: 2, phase: 0)
+            tLine.lineWidth = 1.4
+            tLine.stroke()
+            (tLeg as NSString).draw(at: CGPoint(x: legRight - 126, y: rect.minY + 4), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: palette.inkMuted])
+        }
+        palette.accent.setStroke()
+        let aLine = UIBezierPath()
+        aLine.move(to: CGPoint(x: legRight - 72, y: rect.minY + 9))
+        aLine.addLine(to: CGPoint(x: legRight - 56, y: rect.minY + 9))
+        aLine.lineWidth = 2.0
+        aLine.stroke()
+        (actualLegend as NSString).draw(at: CGPoint(x: legRight - 52, y: rect.minY + 4), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5), .foregroundColor: palette.ink])
+
+        // 4 Horizontal Grid Ticks
+        let rightPara = NSMutableParagraphStyle()
+        rightPara.alignment = .right
+        for t in 0...4 {
+            let frac = Double(t) / 4.0
+            let gy = originY + plotH - CGFloat(frac) * plotH
+            let val = minVal + frac * span
+            (t == 0 ? palette.ink : palette.border).setStroke()
+            let grid = UIBezierPath()
+            grid.move(to: CGPoint(x: originX, y: gy))
+            grid.addLine(to: CGPoint(x: rect.maxX - padR, y: gy))
+            grid.lineWidth = t == 0 ? 1.0 : 0.7
+            if t > 0 { grid.setLineDash([2, 3], count: 2, phase: 0) }
+            grid.stroke()
+
+            (formatCompactValue(val) as NSString).draw(
+                in: CGRect(x: rect.minX, y: gy - 5, width: padL - 5, height: 11),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 7.2), .foregroundColor: palette.inkMuted, .paragraphStyle: rightPara]
+            )
+        }
+
+        let pts = list.enumerated().map { (idx, p) in CGPoint(x: xAt(idx), y: yAt(p.actual)) }
+        let baseY = min(max(yAt(0), originY), originY + plotH)
+
+        if pts.count == 1 {
+            let p = pts[0]
+            let barRect = CGRect(x: p.x - 16, y: p.y, width: 32, height: max(2, baseY - p.y))
+            palette.accentSoft.setFill()
+            UIBezierPath(rect: barRect).fill()
+            palette.accent.setStroke()
+            let bBorder = UIBezierPath(rect: barRect)
+            bBorder.lineWidth = 1.5
+            bBorder.stroke()
+            let dot = UIBezierPath(ovalIn: CGRect(x: p.x - 3.5, y: p.y - 3.5, width: 7, height: 7))
+            palette.accent.setFill()
+            dot.fill()
+        } else {
+            let linePath = buildSmoothBezierPath(pts: pts, minY: originY, maxY: originY + plotH)
+            let areaPath = linePath.copy() as! UIBezierPath
+            areaPath.addLine(to: CGPoint(x: pts.last!.x, y: baseY))
+            areaPath.addLine(to: CGPoint(x: pts.first!.x, y: baseY))
+            areaPath.close()
+
+            palette.accentFillLight.withAlphaComponent(0.92).setFill()
+            areaPath.fill()
+
+            palette.accent.setStroke()
+            linePath.lineWidth = 2.0
+            linePath.lineCapStyle = .round
+            linePath.lineJoinStyle = .round
+            linePath.stroke()
+
+            if hasTarget {
+                let tPts = list.enumerated().map { (idx, p) in CGPoint(x: xAt(idx), y: yAt(p.target ?? 0)) }
+                let tPath = buildSmoothBezierPath(pts: tPts, minY: originY, maxY: originY + plotH)
+                palette.inkMuted.setStroke()
+                tPath.lineWidth = 1.3
+                tPath.setLineDash([4, 3], count: 2, phase: 0)
+                tPath.stroke()
+            }
+
+            var maxIdx = 0
+            for i in 1..<list.count where list[i].actual > list[maxIdx].actual {
+                maxIdx = i
+            }
+            let centerPara = NSMutableParagraphStyle()
+            centerPara.alignment = .center
+            for i in 0..<pts.count {
+                let emphasize = (i == maxIdx || i == pts.count - 1)
+                let r: CGFloat = emphasize ? 3.2 : 2.1
+                let circle = UIBezierPath(ovalIn: CGRect(x: pts[i].x - r, y: pts[i].y - r, width: r * 2, height: r * 2))
+                (emphasize ? palette.accent : UIColor.white).setFill()
+                circle.fill()
+                palette.accent.setStroke()
+                circle.lineWidth = 1.4
+                circle.stroke()
+
+                if emphasize || pts.count <= 6 {
+                    let lblY = min(baseY - 11, max(originY + 2, pts[i].y - 12))
+                    (formatCompactValue(list[i].actual) as NSString).draw(
+                        in: CGRect(x: pts[i].x - 24, y: lblY, width: 48, height: 10),
+                        withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.0), .foregroundColor: palette.ink, .paragraphStyle: centerPara]
+                    )
+                }
+            }
+        }
+
+        // X-axis labels
+        let step = list.count > 9 ? Int(ceil(Double(list.count) / 8.0)) : 1
+        let maxChars = list.count <= 5 ? (rect.width >= 400 ? 22 : 16) : (list.count <= 8 ? 12 : 7)
+        let xPara = NSMutableParagraphStyle()
+        xPara.alignment = .center
+        for i in 0..<list.count {
+            if i % step != 0 && i != list.count - 1 { continue }
+            let lbl = truncateLabel(list[i].label, maxLen: maxChars)
+            (lbl as NSString).draw(
+                in: CGRect(x: xAt(i) - 34, y: rect.maxY - 16, width: 68, height: 12),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 7.4), .foregroundColor: palette.inkSecondary, .paragraphStyle: xPara]
+            )
+        }
+    }
+
+    private func buildSmoothBezierPath(pts: [CGPoint], minY: CGFloat, maxY: CGFloat) -> UIBezierPath {
+        let path = UIBezierPath()
+        guard let first = pts.first else { return path }
+        path.move(to: first)
+        for i in 0..<(pts.count - 1) {
+            let p0 = i > 0 ? pts[i - 1] : pts[i]
+            let p1 = pts[i]
+            let p2 = pts[i + 1]
+            let p3 = i + 2 < pts.count ? pts[i + 2] : p2
+            let cp1x = p1.x + (p2.x - p0.x) / 6.0
+            let cp1y = min(max(p1.y + (p2.y - p0.y) / 6.0, minY), maxY)
+            let cp2x = p2.x - (p3.x - p1.x) / 6.0
+            let cp2y = min(max(p2.y - (p3.y - p1.y) / 6.0, minY), maxY)
+            path.addCurve(to: p2, controlPoint1: CGPoint(x: cp1x, y: cp1y), controlPoint2: CGPoint(x: cp2x, y: cp2y))
+        }
+        return path
+    }
+
+    // Chart #2: Donut Ring
+    private func drawDonutRingChart(
+        in rect: CGRect,
+        slices: [(label: String, value: Double)],
+        palette: SwissAuditPalette,
+        centerSubtitle: String = "TOPLAM"
+    ) {
+        var positive = slices.filter { $0.value > 0 }.sorted { $0.value > $1.value }
+        guard !positive.isEmpty else {
+            drawEmptyChartPlaceholder("Dağılım verisi yok", in: rect, palette: palette)
+            return
+        }
+        if positive.count > 5 {
+            var top5 = Array(positive.prefix(5))
+            let rest = positive.dropFirst(5).reduce(0.0) { $0 + $1.value }
+            if rest > 0 { top5.append(("Diğer", rest)) }
+            positive = top5
+        }
+        let total = positive.reduce(0.0) { $0 + $1.value }
+        guard total > 0 else {
+            drawEmptyChartPlaceholder("Dağılım verisi yok", in: rect, palette: palette)
+            return
+        }
+
+        let isWide = rect.width >= 420
+        let cx = rect.minX + (isWide ? 115 : 74)
+        let cy = rect.midY
+        let outerR = min(isWide ? 62 : 54, rect.height * 0.42)
+        let innerR = outerR * 0.58
+
+        var startAngle = -CGFloat.pi / 2.0
+        for (idx, slice) in positive.enumerated() {
+            let frac = slice.value / total
+            let sweep = CGFloat(frac) * 2.0 * CGFloat.pi
+            let color = palette.donutSlices[idx % palette.donutSlices.count]
+
+            if positive.count == 1 || frac >= 0.999 {
+                let ringPath = UIBezierPath(arcCenter: CGPoint(x: cx, y: cy), radius: (outerR + innerR) / 2.0, startAngle: 0, endAngle: 2.0 * .pi, clockwise: true)
+                ringPath.lineWidth = outerR - innerR
+                color.setStroke()
+                ringPath.stroke()
+            } else {
+                let endAngle = startAngle + sweep
+                let path = UIBezierPath()
+                path.addArc(withCenter: CGPoint(x: cx, y: cy), radius: outerR, startAngle: startAngle, endAngle: endAngle, clockwise: true)
+                path.addArc(withCenter: CGPoint(x: cx, y: cy), radius: innerR, startAngle: endAngle, endAngle: startAngle, clockwise: false)
+                path.close()
+                color.setFill()
+                path.fill()
+                UIColor.white.setStroke()
+                path.lineWidth = 1.5
+                path.stroke()
+                startAngle = endAngle
+            }
+        }
+
+        let centerPara = NSMutableParagraphStyle()
+        centerPara.alignment = .center
+        (formatCompactValue(total) as NSString).draw(
+            in: CGRect(x: cx - innerR, y: cy - 11, width: innerR * 2, height: 15),
+            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 11.5), .foregroundColor: palette.ink, .paragraphStyle: centerPara]
+        )
+        (centerSubtitle.uppercased(with: Locale(identifier: "tr_TR")) as NSString).draw(
+            in: CGRect(x: cx - innerR, y: cy + 3, width: innerR * 2, height: 10),
+            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 6.8), .foregroundColor: palette.inkMuted, .paragraphStyle: centerPara]
+        )
+
+        // Right-side Swiss Table Legend
+        let legX = rect.minX + (isWide ? 210 : 145)
+        let legW = max(rect.maxX - legX - 8, 80)
+        let rowH: CGFloat = 20
+        let startY = max(rect.minY + 6, cy - (CGFloat(positive.count) * rowH) / 2.0)
+        let rightPara = NSMutableParagraphStyle()
+        rightPara.alignment = .right
+
+        for (idx, slice) in positive.enumerated() {
+            let ry = startY + CGFloat(idx) * rowH
+            let color = palette.donutSlices[idx % palette.donutSlices.count]
+            let pct = (slice.value / total) * 100.0
+
+            color.setFill()
+            UIBezierPath(rect: CGRect(x: legX, y: ry + 4, width: 7, height: 7)).fill()
+
+            let lbl = truncateLabel(slice.label, maxLen: isWide ? 28 : 16)
+            (lbl as NSString).draw(
+                in: CGRect(x: legX + 12, y: ry + 2, width: max(legW - 92, 30), height: 12),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.6), .foregroundColor: palette.ink]
+            )
+            (formatCompactValue(slice.value) as NSString).draw(
+                in: CGRect(x: legX + legW - 78, y: ry + 2, width: 40, height: 12),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: palette.inkSecondary, .paragraphStyle: rightPara]
+            )
+            (String(format: "%%%.1f", pct) as NSString).draw(
+                in: CGRect(x: legX + legW - 36, y: ry + 2, width: 36, height: 12),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5), .foregroundColor: palette.accent, .paragraphStyle: rightPara]
+            )
+
+            if idx < positive.count - 1 {
+                palette.border.setStroke()
+                let sep = UIBezierPath()
+                sep.move(to: CGPoint(x: legX, y: ry + rowH - 3))
+                sep.addLine(to: CGPoint(x: legX + legW, y: ry + rowH - 3))
+                sep.lineWidth = 0.5
+                sep.stroke()
+            }
+        }
+    }
+
+    // Chart #4: Waterfall
+    private func drawWaterfallChart(
+        in rect: CGRect,
+        steps: [(label: String, value: Double, isTotal: Bool)],
+        palette: SwissAuditPalette
+    ) {
+        let list = Array(steps.filter { !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.prefix(8))
+        guard !list.isEmpty else {
+            drawEmptyChartPlaceholder("Akış verisi yok", in: rect, palette: palette)
+            return
+        }
+
+        var bars: [(label: String, start: Double, end: Double, delta: Double, isTotal: Bool)] = []
+        var running = 0.0
+        for item in list {
+            if item.isTotal {
+                let totalVal = abs(item.value) > 0.0001 ? item.value : running
+                bars.append((item.label, 0, totalVal, totalVal, true))
+                running = totalVal
+            } else {
+                let next = running + item.value
+                bars.append((item.label, running, next, item.value, false))
+                running = next
+            }
+        }
+
+        var rawMax = max(0.0, bars.map { max($0.start, $0.end) }.max() ?? 0.0)
+        let rawMin = min(0.0, bars.map { min($0.start, $0.end) }.min() ?? 0.0)
+        if rawMax <= rawMin { rawMax = rawMin + 100.0 }
+        let maxVal = rawMax * 1.15
+        let minVal = rawMin * (rawMin < 0 ? 1.15 : 1.0)
+        let span = max(1e-6, maxVal - minVal)
+
+        let padL: CGFloat = 46, padR: CGFloat = 12, padT: CGFloat = 16, padB: CGFloat = 26
+        let plotW = max(rect.width - padL - padR, 20)
+        let plotH = max(rect.height - padT - padB, 20)
+        let originX = rect.minX + padL
+        let originY = rect.minY + padT
+
+        func yAt(_ v: Double) -> CGFloat {
+            originY + plotH - CGFloat((v - minVal) / span) * plotH
+        }
+
+        let rightPara = NSMutableParagraphStyle()
+        rightPara.alignment = .right
+        for t in 0...4 {
+            let frac = Double(t) / 4.0
+            let gy = originY + plotH - CGFloat(frac) * plotH
+            let val = minVal + frac * span
+            palette.border.setStroke()
+            let gLine = UIBezierPath()
+            gLine.move(to: CGPoint(x: originX, y: gy))
+            gLine.addLine(to: CGPoint(x: rect.maxX - padR, y: gy))
+            gLine.lineWidth = 0.65
+            gLine.setLineDash([2, 3], count: 2, phase: 0)
+            gLine.stroke()
+            (formatCompactValue(val) as NSString).draw(
+                in: CGRect(x: rect.minX, y: gy - 5, width: padL - 5, height: 11),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 7.2), .foregroundColor: palette.inkMuted, .paragraphStyle: rightPara]
+            )
+        }
+
+        let zeroY = yAt(0)
+        palette.ink.setStroke()
+        let zLine = UIBezierPath()
+        zLine.move(to: CGPoint(x: originX, y: zeroY))
+        zLine.addLine(to: CGPoint(x: rect.maxX - padR, y: zeroY))
+        zLine.lineWidth = 1.0
+        zLine.stroke()
+
+        let slotW = plotW / CGFloat(bars.count)
+        let barW = min(rect.width >= 420 ? 48 : 36, slotW * 0.52)
+        let maxLblChars = list.count <= 5 ? 16 : 10
+        let centerPara = NSMutableParagraphStyle()
+        centerPara.alignment = .center
+
+        for (i, b) in bars.enumerated() {
+            let cx = originX + slotW * CGFloat(i) + slotW / 2.0
+            let bx = cx - barW / 2.0
+            let yTop = min(yAt(b.start), yAt(b.end))
+            let yBot = max(yAt(b.start), yAt(b.end))
+            let bh = max(2.5, yBot - yTop)
+
+            let fill: UIColor
+            if b.isTotal {
+                fill = palette.ink
+            } else if b.delta >= 0 {
+                fill = palette.theme == .swissRed ? palette.positive : palette.accent
+            } else {
+                fill = palette.negative
+            }
+
+            fill.setFill()
+            UIBezierPath(rect: CGRect(x: bx, y: yTop, width: barW, height: bh)).fill()
+
+            if i < bars.count - 1 {
+                let nextCx = originX + slotW * CGFloat(i + 1) + slotW / 2.0
+                let nextBx = nextCx - barW / 2.0
+                let connY = yAt(b.end)
+                palette.inkMuted.setStroke()
+                let conn = UIBezierPath()
+                conn.move(to: CGPoint(x: bx + barW, y: connY))
+                conn.addLine(to: CGPoint(x: nextBx, y: connY))
+                conn.lineWidth = 0.8
+                conn.setLineDash([2, 2], count: 2, phase: 0)
+                conn.stroke()
+            }
+
+            let prefix = (!b.isTotal && b.delta > 0) ? "+" : ""
+            let lblY = (b.delta >= 0 || b.isTotal)
+                ? min(zeroY - 10, max(originY + 2, yTop - 11))
+                : min(originY + plotH - 8, yBot + 2)
+            ("\(prefix)\(formatCompactValue(b.delta))" as NSString).draw(
+                in: CGRect(x: cx - 26, y: lblY, width: 52, height: 10),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.0), .foregroundColor: palette.ink, .paragraphStyle: centerPara]
+            )
+
+            let catFont = b.isTotal ? UIFont.boldSystemFont(ofSize: 7.2) : UIFont.systemFont(ofSize: 7.2)
+            (truncateLabel(b.label, maxLen: maxLblChars) as NSString).draw(
+                in: CGRect(x: cx - slotW / 2.0, y: rect.maxY - 16, width: slotW, height: 12),
+                withAttributes: [.font: catFont, .foregroundColor: palette.inkSecondary, .paragraphStyle: centerPara]
+            )
+        }
+    }
+
+    // Chart #8: Semi-Circle Gauge
+    private func drawSemiCircleGaugeChart(
+        in rect: CGRect,
+        percentage: Double,
+        metricLabel: String,
+        actualText: String,
+        targetText: String,
+        palette: SwissAuditPalette
+    ) {
+        let clampedPct = min(max(percentage, 0.0), 100.0)
+        let cx = rect.midX
+        let radius = min(rect.width * 0.28, rect.height * 0.44, 66)
+        let cy = rect.minY + radius + 24
+        let strokeW: CGFloat = 14
+
+        // CoreGraphics UIKit coordinates: PI = left, 2*PI (0) = right, clockwise = true goes across TOP!
+        let startAngle = CGFloat.pi
+        let endAngle = CGFloat.pi * 2.0
+        let valAngle = CGFloat.pi * (1.0 + CGFloat(clampedPct / 100.0))
+
+        let bgArc = UIBezierPath(arcCenter: CGPoint(x: cx, y: cy), radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: true)
+        bgArc.lineWidth = strokeW
+        bgArc.lineCapStyle = .butt
+        palette.border.setStroke()
+        bgArc.stroke()
+
+        if clampedPct > 0.5 {
+            let activeArc = UIBezierPath(arcCenter: CGPoint(x: cx, y: cy), radius: radius, startAngle: startAngle, endAngle: valAngle, clockwise: true)
+            activeArc.lineWidth = strokeW
+            activeArc.lineCapStyle = .butt
+            (percentage >= 100.0 ? palette.positive : palette.accent).setStroke()
+            activeArc.stroke()
+        }
+
+        // Needle
+        let needleLen = radius - 10
+        let nx = cx + needleLen * cos(valAngle)
+        let ny = cy + needleLen * sin(valAngle)
+        palette.ink.setStroke()
+        let needle = UIBezierPath()
+        needle.move(to: CGPoint(x: cx, y: cy))
+        needle.addLine(to: CGPoint(x: nx, y: ny))
+        needle.lineWidth = 2.0
+        needle.lineCapStyle = .round
+        needle.stroke()
+
+        palette.ink.setFill()
+        UIBezierPath(ovalIn: CGRect(x: cx - 4, y: cy - 4, width: 8, height: 8)).fill()
+        UIColor.white.setFill()
+        UIBezierPath(ovalIn: CGRect(x: cx - 1.8, y: cy - 1.8, width: 3.6, height: 3.6)).fill()
+
+        let centerPara = NSMutableParagraphStyle()
+        centerPara.alignment = .center
+        ("%0" as NSString).draw(at: CGPoint(x: cx - radius - 12, y: cy + 6), withAttributes: [.font: UIFont.systemFont(ofSize: 7.2), .foregroundColor: palette.inkMuted])
+        ("%50" as NSString).draw(in: CGRect(x: cx - 16, y: cy - radius - 18, width: 32, height: 10), withAttributes: [.font: UIFont.systemFont(ofSize: 7.2), .foregroundColor: palette.inkMuted, .paragraphStyle: centerPara])
+        ("%100" as NSString).draw(at: CGPoint(x: cx + radius - 4, y: cy + 6), withAttributes: [.font: UIFont.systemFont(ofSize: 7.2), .foregroundColor: palette.inkMuted])
+
+        (String(format: "%%%.1f", percentage) as NSString).draw(
+            in: CGRect(x: cx - radius, y: cy - 26, width: radius * 2, height: 22),
+            withAttributes: [.font: UIFont.systemFont(ofSize: 18, weight: .heavy), .foregroundColor: palette.ink, .paragraphStyle: centerPara]
+        )
+        (metricLabel.uppercased(with: Locale(identifier: "tr_TR")) as NSString).draw(
+            in: CGRect(x: cx - 90, y: cy + 10, width: 180, height: 12),
+            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.6), .foregroundColor: palette.inkMuted, .paragraphStyle: centerPara]
+        )
+
+        // Bottom summary strip
+        let stripY = min(rect.maxY - 18, cy + 26)
+        palette.border.setStroke()
+        let div = UIBezierPath()
+        div.move(to: CGPoint(x: rect.minX + 20, y: stripY))
+        div.addLine(to: CGPoint(x: rect.maxX - 20, y: stripY))
+        div.lineWidth = 0.7
+        div.stroke()
+
+        ("Gerçekleşen: \(actualText)" as NSString).draw(
+            at: CGPoint(x: rect.minX + 22, y: stripY + 4),
+            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.6), .foregroundColor: palette.ink]
+        )
+        let rightPara = NSMutableParagraphStyle()
+        rightPara.alignment = .right
+        ("Hedef: \(targetText)" as NSString).draw(
+            in: CGRect(x: rect.midX, y: stripY + 4, width: rect.width / 2 - 22, height: 12),
+            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.6), .foregroundColor: palette.accent, .paragraphStyle: rightPara]
+        )
+    }
+
+    private func drawEmptyChartPlaceholder(_ message: String, in rect: CGRect, palette: SwissAuditPalette) {
+        palette.surfaceTint.setFill()
+        let r = rect.insetBy(dx: 2, dy: 2)
+        UIBezierPath(rect: r).fill()
+        palette.border.setStroke()
+        let border = UIBezierPath(rect: r)
+        border.lineWidth = 0.8
+        border.setLineDash([3, 3], count: 2, phase: 0)
+        border.stroke()
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        (message as NSString).draw(
+            in: CGRect(x: r.minX, y: r.midY - 6, width: r.width, height: 14),
+            withAttributes: [.font: UIFont.systemFont(ofSize: 8.5), .foregroundColor: palette.inkMuted, .paragraphStyle: para]
+        )
+    }
+
+    // MARK: - Corporate Proportional Table (PdfService.Reports.cs:295-415 Parity)
+    private func computeColumnWidths(headers: [String], totalWidth: CGFloat, compactDateColumn: Bool) -> [CGFloat] {
+        let tr = Locale(identifier: "tr_TR")
+        var fixedIndices: [Int: CGFloat] = [:]
+        var weights: [CGFloat] = []
+        var remainingWidth = totalWidth
+
+        for (idx, rawH) in headers.enumerated() {
+            let h = rawH.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(with: tr)
+            if h == "no" || h == "no." || h == "sıra" || h == "sira" || h == "sıra no" || h == "sira no" || h == "#" {
+                weights.append(1.2)
+            } else if h.contains("tarih") || h.contains("vade") {
+                if compactDateColumn && totalWidth > 420 {
+                    fixedIndices[idx] = 64
+                    remainingWidth -= 64
+                    weights.append(0)
+                } else {
+                    weights.append(3.4)
+                }
+            } else if h.contains("durum") || h.contains("tür") || h.contains("tur") || h.contains("tip") {
+                weights.append(3.8)
+            } else if h.contains("no") {
+                weights.append(4.5)
+            } else if isNumericColumnHeader(h) {
+                weights.append(4.4)
+            } else if h.contains("şehir") || h.contains("sehir") || h.contains("il") || h.contains("ilçe") || h.contains("ilce") {
+                weights.append(3.8)
+            } else {
+                weights.append(7.8)
+            }
+        }
+
+        let totalWeight = max(weights.reduce(0, +), 1.0)
+        return (0..<headers.count).map { idx in
+            if let fixed = fixedIndices[idx] { return fixed }
+            return (remainingWidth * weights[idx]) / totalWeight
+        }
+    }
+
+    private func drawAuditTableHeader(
+        x: CGFloat,
+        y: CGFloat,
+        tableWidth: CGFloat,
+        headers: [String],
+        colWidths: [CGFloat],
+        palette: SwissAuditPalette
+    ) -> CGFloat {
+        let tr = Locale(identifier: "tr_TR")
+        let headerFont = UIFont.boldSystemFont(ofSize: 7.5)
+        var maxH: CGFloat = 22
+        for (i, h) in headers.enumerated() {
+            let w = max(colWidths[i] - 10, 12)
+            let rect = (h.uppercased(with: tr) as NSString).boundingRect(
+                with: CGSize(width: w, height: 40),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: headerFont],
+                context: nil
+            )
+            maxH = max(maxH, ceil(rect.height) + 12)
+        }
+
+        let headerRect = CGRect(x: x, y: y, width: tableWidth, height: maxH)
+        palette.ink.setFill()
+        UIBezierPath(rect: headerRect).fill()
+
+        palette.accent.setStroke()
+        let bottomAccent = UIBezierPath()
+        bottomAccent.move(to: CGPoint(x: x, y: y + maxH))
+        bottomAccent.addLine(to: CGPoint(x: x + tableWidth, y: y + maxH))
+        bottomAccent.lineWidth = 1.8
+        bottomAccent.stroke()
+
+        var curX = x
+        for (i, h) in headers.enumerated() {
+            let w = colWidths[i]
+            let hLower = h.lowercased(with: tr)
+            let isRight = isNumericColumnHeader(hLower)
+            let isCenter = !isRight && isCenterColumnHeader(hLower)
+            let para = NSMutableParagraphStyle()
+            para.alignment = isRight ? .right : (isCenter ? .center : .left)
+            (h.uppercased(with: tr) as NSString).draw(
+                in: CGRect(x: curX + 5, y: y + 5, width: max(w - 10, 8), height: maxH - 8),
+                withAttributes: [.font: headerFont, .foregroundColor: UIColor.white, .paragraphStyle: para]
+            )
+            curX += w
+        }
+        return y + maxH
+    }
+
+    private func drawAuditTable(
+        context: UIGraphicsPDFRendererContext,
+        pageWidth: CGFloat,
+        pageHeight: CGFloat,
+        margin: CGFloat,
+        startY: CGFloat,
+        headers: [String],
+        rows: [[String]],
+        palette: SwissAuditPalette,
+        compactDateColumn: Bool = false,
+        onNewPage: () -> CGFloat
+    ) -> CGFloat {
+        guard !headers.isEmpty else { return startY }
+        let tr = Locale(identifier: "tr_TR")
+        let tableWidth = pageWidth - margin * 2
+        let colWidths = computeColumnWidths(headers: headers, totalWidth: tableWidth, compactDateColumn: compactDateColumn)
+        var currentY = startY
+
+        if currentY + 46 > pageHeight - margin {
+            context.beginPage()
+            currentY = onNewPage()
+        }
+        currentY = drawAuditTableHeader(x: margin, y: currentY, tableWidth: tableWidth, headers: headers, colWidths: colWidths, palette: palette)
+
+        var rowIndex = 0
+        for rowData in rows {
+            if let firstCell = rowData.first, firstCell.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("---") {
+                let groupTitle = firstCell.replacingOccurrences(of: "---", with: "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased(with: tr)
+                let grpH: CGFloat = 20
+                if currentY + grpH > pageHeight - margin {
+                    context.beginPage()
+                    currentY = onNewPage()
+                    currentY = drawAuditTableHeader(x: margin, y: currentY, tableWidth: tableWidth, headers: headers, colWidths: colWidths, palette: palette)
+                }
+                let grpRect = CGRect(x: margin, y: currentY, width: tableWidth, height: grpH)
+                palette.accentFillLight.setFill()
+                UIBezierPath(rect: grpRect).fill()
+                palette.accent.setStroke()
+                let tLine = UIBezierPath()
+                tLine.move(to: CGPoint(x: margin, y: currentY))
+                tLine.addLine(to: CGPoint(x: margin + tableWidth, y: currentY))
+                tLine.lineWidth = 0.8
+                tLine.stroke()
+                let bLine = UIBezierPath()
+                bLine.move(to: CGPoint(x: margin, y: currentY + grpH))
+                bLine.addLine(to: CGPoint(x: margin + tableWidth, y: currentY + grpH))
+                bLine.lineWidth = 0.8
+                bLine.stroke()
+
+                (groupTitle as NSString).draw(
+                    in: CGRect(x: margin + 6, y: currentY + 4.5, width: tableWidth - 12, height: 12),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 7.8, weight: .heavy), .foregroundColor: palette.accentDark]
+                )
+                currentY += grpH
+                continue
+            }
+
+            let isTotalRow = isSummaryTotalRow(rowData)
+            let cellFont = isTotalRow ? UIFont.systemFont(ofSize: 7.8, weight: .heavy) : UIFont.systemFont(ofSize: 7.8)
+            var rowH: CGFloat = isTotalRow ? 22 : 19
+            for j in 0..<headers.count {
+                let cellText = j < rowData.count ? rowData[j] : ""
+                let w = max(colWidths[j] - 10, 8)
+                let rect = (cellText as NSString).boundingRect(
+                    with: CGSize(width: w, height: 80),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    attributes: [.font: cellFont],
+                    context: nil
+                )
+                rowH = max(rowH, ceil(rect.height) + 9)
+            }
+
+            if currentY + rowH > pageHeight - margin {
+                context.beginPage()
+                currentY = onNewPage()
+                currentY = drawAuditTableHeader(x: margin, y: currentY, tableWidth: tableWidth, headers: headers, colWidths: colWidths, palette: palette)
+            }
+
+            let bgColor = isTotalRow ? palette.surfaceTint : (rowIndex % 2 == 0 ? UIColor.white : palette.surfaceTint)
+            rowIndex += 1
+            bgColor.setFill()
+            UIBezierPath(rect: CGRect(x: margin, y: currentY, width: tableWidth, height: rowH)).fill()
+
+            if isTotalRow {
+                palette.ruleHeavy.setStroke()
+                let tLine = UIBezierPath()
+                tLine.move(to: CGPoint(x: margin, y: currentY))
+                tLine.addLine(to: CGPoint(x: margin + tableWidth, y: currentY))
+                tLine.lineWidth = 1.0
+                tLine.stroke()
+
+                let bLine = UIBezierPath()
+                bLine.move(to: CGPoint(x: margin, y: currentY + rowH))
+                bLine.addLine(to: CGPoint(x: margin + tableWidth, y: currentY + rowH))
+                bLine.lineWidth = 2.0
+                bLine.stroke()
+            } else {
+                palette.border.setStroke()
+                let bLine = UIBezierPath()
+                bLine.move(to: CGPoint(x: margin, y: currentY + rowH))
+                bLine.addLine(to: CGPoint(x: margin + tableWidth, y: currentY + rowH))
+                bLine.lineWidth = 0.45
+                bLine.stroke()
+            }
+
+            var curX = margin
+            for j in 0..<headers.count {
+                let cellText = j < rowData.count ? rowData[j] : ""
+                let w = colWidths[j]
+                let hLower = headers[j].lowercased(with: tr)
+                let isRight = isNumericColumnHeader(hLower)
+                let isCenter = !isRight && isCenterColumnHeader(hLower)
+                let para = NSMutableParagraphStyle()
+                para.alignment = isRight ? .right : (isCenter ? .center : .left)
+
+                var textColor = isTotalRow ? palette.ink : palette.inkSecondary
+                if isRight && cellText.trimmingCharacters(in: .whitespaces).hasPrefix("-") {
+                    textColor = palette.negative
+                }
+
+                (cellText as NSString).draw(
+                    in: CGRect(x: curX + 5, y: currentY + 4.5, width: max(w - 10, 8), height: rowH - 7),
+                    withAttributes: [.font: cellFont, .foregroundColor: textColor, .paragraphStyle: para]
+                )
+                curX += w
+            }
+            currentY += rowH
+        }
+        return currentY + 6
+    }
+
     public func generateGenericReportPDF(
         title: String,
         subtitle: String,
@@ -989,186 +2296,525 @@ public final class PDFService {
         isHeatmap: Bool = false,
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) -> Data? {
-        let pdfMetaData = [
-            kCGPDFContextCreator: "VK Ön Muhasebe Yönetim Sistemi (QuestPDF)",
-            kCGPDFContextAuthor: "VK Ön Muhasebe",
-            kCGPDFContextTitle: "\(title)"
-        ]
-        let format = UIGraphicsPDFRendererFormat()
-        format.documentInfo = pdfMetaData as [String: Any]
-        
-        let isLandscape = headers.count >= 6
+        let palette = SwissAuditPalette.from(activeReportTheme)
+        let isLandscape = getReportOrientation(title: title, headers: headers)
         let pageWidth: CGFloat = isLandscape ? 841.8 : 595.2
         let pageHeight: CGFloat = isLandscape ? 595.2 : 841.8
-        let pageRect = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
-        
-        let renderer = UIGraphicsPDFRenderer(bounds: pageRect, format: format)
-        
-        let data = renderer.pdfData { (context) in
-            let margin: CGFloat = 28.35 // 1 cm QuestPDF exact margin
-            let tableWidth = pageWidth - (margin * 2)
-            let colCount = max(headers.count, 1)
-            let colWidth = tableWidth / CGFloat(colCount)
-            
-            let isLacivert = UserDefaults.standard.bool(forKey: "pdf_theme_is_lacivert")
-            let titleColor = isLacivert
-                ? UIColor(red: 30/255, green: 58/255, blue: 138/255, alpha: 1.0) // Lacivert (#1E3A8A)
-                : UIColor(red: 185/255, green: 28/255, blue: 28/255, alpha: 1.0) // Swiss Grid / Big-4 Kırmızı (#B91C1C)
-            let lineColor = UIColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 1.0)  // Koyu Lacivert (#0F172A)
-            let subColor = UIColor(red: 71/255, green: 85/255, blue: 105/255, alpha: 1.0)   // #475569
-            let metaColor = UIColor(red: 100/255, green: 116/255, blue: 139/255, alpha: 1.0)// #64748B
-            let rowAltBg = UIColor(red: 248/255, green: 250/255, blue: 252/255, alpha: 1.0) // #F8FAFC
-            let borderColor = UIColor(red: 226/255, green: 232/255, blue: 240/255, alpha: 1.0) // #E2E8F0
-            
-            let titleFont = UIFont.boldSystemFont(ofSize: 16)
-            let subFont = UIFont.systemFont(ofSize: 9)
-            let metaFont = UIFont.systemFont(ofSize: 8)
-            let metaBoldFont = UIFont.boldSystemFont(ofSize: 8)
-            let headerFont = UIFont.boldSystemFont(ofSize: 8)
-            let cellFont = UIFont.systemFont(ofSize: 8)
-            
-            let nowFmt = DateFormatter()
-            nowFmt.dateFormat = "dd.MM.yyyy HH:mm"
-            let nowStr = nowFmt.string(from: Date())
-            
-            var pageNum = 0
-            var currentY: CGFloat = 0
-            
-            let beginNewPage = {
-                context.beginPage()
-                pageNum += 1
-                currentY = margin
-                
-                let rTitle = title.uppercased(with: Locale(identifier: "tr_TR"))
-                (rTitle as NSString).draw(at: CGPoint(x: margin, y: currentY), withAttributes: [.font: titleFont, .foregroundColor: titleColor])
-                let subText = dateFilter == "All" ? "Tüm Zamanlar" : dateFilter
-                (subText as NSString).draw(at: CGPoint(x: margin, y: currentY + 20), withAttributes: [.font: subFont, .foregroundColor: subColor])
-                
-                let meta1 = "Tarih: \(nowStr)"
-                let meta2 = "Kayıt Sayısı: \(rows.count) Satır"
-                let m1Size = (meta1 as NSString).size(withAttributes: [.font: metaFont])
-                let m2Size = (meta2 as NSString).size(withAttributes: [.font: metaBoldFont])
-                (meta1 as NSString).draw(at: CGPoint(x: pageWidth - margin - m1Size.width, y: currentY + 2), withAttributes: [.font: metaFont, .foregroundColor: metaColor])
-                (meta2 as NSString).draw(at: CGPoint(x: pageWidth - margin - m2Size.width, y: currentY + 14), withAttributes: [.font: metaBoldFont, .foregroundColor: titleColor])
-                
-                currentY += 36
-                lineColor.setStroke()
-                let accentLine = UIBezierPath()
-                accentLine.move(to: CGPoint(x: margin, y: currentY))
-                accentLine.addLine(to: CGPoint(x: pageWidth - margin, y: currentY))
-                accentLine.lineWidth = 1.5
-                accentLine.stroke()
-                
-                currentY += 10
-                
-                // Table Header (#1E3A8A background, white bold text)
-                let thRect = CGRect(x: margin, y: currentY, width: tableWidth, height: 22)
-                titleColor.setFill()
-                UIBezierPath(rect: thRect).fill()
-                for (idx, h) in headers.enumerated() {
-                    let colX = margin + (CGFloat(idx) * colWidth) + 6
-                    (h as NSString).draw(
-                        in: CGRect(x: colX, y: currentY + 6, width: colWidth - 12, height: 14),
-                        withAttributes: [.font: headerFont, .foregroundColor: UIColor.white]
-                    )
-                }
-                currentY += 22
-                
-                // Footer
-                let footerY = pageHeight - margin - 12
-                borderColor.setStroke()
-                let fLine = UIBezierPath()
-                fLine.move(to: CGPoint(x: margin, y: footerY - 4))
-                fLine.addLine(to: CGPoint(x: pageWidth - margin, y: footerY - 4))
-                fLine.lineWidth = 0.5
-                fLine.stroke()
-                ("VK Ön Muhasebe Yönetim Sistemi" as NSString).draw(at: CGPoint(x: margin, y: footerY), withAttributes: [.font: UIFont.systemFont(ofSize: 7), .foregroundColor: metaColor])
-            }
-            
-            beginNewPage()
-            
-            // Sayfa 1'de Masaüstü Swiss Grid Vektör Grafik Çizimi (Sayısal değer içeren ilk 6 satır)
-            let parseMoneyVal = { (raw: String) -> Double in
-                let cleaned = raw
-                    .replacingOccurrences(of: "₺", with: "")
-                    .replacingOccurrences(of: "$", with: "")
-                    .replacingOccurrences(of: "€", with: "")
-                    .replacingOccurrences(of: "%", with: "")
-                    .replacingOccurrences(of: " ", with: "")
-                if cleaned.contains(",") && cleaned.contains(".") {
-                    return Double(cleaned.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")) ?? 0
-                } else if cleaned.contains(",") {
-                    return Double(cleaned.replacingOccurrences(of: ",", with: ".")) ?? 0
-                }
-                return Double(cleaned) ?? 0
-            }
-            var chartBars: [(label: String, value: Double)] = []
-            for row in rows.prefix(12) {
-                guard let firstLabel = row.first, !firstLabel.isEmpty else { continue }
-                var foundVal: Double = 0
-                for cell in row.dropFirst().reversed() {
-                    let v = abs(parseMoneyVal(cell))
-                    if v > 0 { foundVal = v; break }
-                }
-                if foundVal > 0 {
-                    chartBars.append((label: String(firstLabel.prefix(24)), value: foundVal))
-                }
-                if chartBars.count >= 6 { break }
-            }
-            if !chartBars.isEmpty {
-                let maxChartVal = max(chartBars.map(\.value).max() ?? 1, 1)
-                let boxHeight: CGFloat = CGFloat(chartBars.count) * 16 + 24
-                let chartBox = CGRect(x: margin, y: currentY + 6, width: tableWidth, height: boxHeight)
-                rowAltBg.setFill()
-                UIBezierPath(roundedRect: chartBox, cornerRadius: 4).fill()
-                borderColor.setStroke()
-                let cbPath = UIBezierPath(roundedRect: chartBox, cornerRadius: 4)
-                cbPath.lineWidth = 0.75
-                cbPath.stroke()
+        let margin: CGFloat = 31.18 // 1.1 cm QuestPDF exact margin
+        let docCode = buildAuditDocumentCode(title: title)
+        let subtitleText: String? = {
+            if dateFilter == "All" { return "Tüm Zamanlar" }
+            if let c = cariName, !c.isEmpty { return "\(dateFilter) • \(c)" }
+            return dateFilter.isEmpty ? nil : dateFilter
+        }()
+        let metaLine = "Kayıt Sayısı: \(rows.count) Satır"
 
-                ("ÖZET DAĞILIM GRAFİĞİ" as NSString).draw(at: CGPoint(x: margin + 8, y: currentY + 11), withAttributes: [.font: metaBoldFont, .foregroundColor: titleColor])
-                var barY = currentY + 26
-                let barAreaX = margin + 150
-                let barMaxW = tableWidth - 230
-                for b in chartBars {
-                    (b.label as NSString).draw(in: CGRect(x: margin + 8, y: barY, width: 136, height: 13), withAttributes: [.font: cellFont, .foregroundColor: UIColor.black])
-                    let bw = max(4, barMaxW * CGFloat(b.value / maxChartVal))
-                    titleColor.setFill()
-                    UIBezierPath(roundedRect: CGRect(x: barAreaX, y: barY + 2, width: bw, height: 9), cornerRadius: 2).fill()
-                    let valText = AppFormatters.money(b.value)
-                    (valText as NSString).draw(at: CGPoint(x: barAreaX + bw + 6, y: barY), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5), .foregroundColor: lineColor])
-                    barY += 16
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [
+            kCGPDFContextCreator: "Ermay Muhasebe Denetim Raporu",
+            kCGPDFContextAuthor: firma.firmaAdi,
+            kCGPDFContextTitle: title
+        ] as [String: Any]
+
+        // Extract KPI strip from summary total row if available (PdfService.Reports.cs:425-443)
+        let tr = Locale(identifier: "tr_TR")
+        var kpis: [AuditKpiItem] = [
+            AuditKpiItem(label: "Toplam Kayıt", value: "\(rows.count)", subtext: "Satır Dökümü", highlightPositive: false, highlightNegative: false)
+        ]
+        if let totalRow = rows.last(where: { isSummaryTotalRow($0) }) {
+            for i in 0..<min(headers.count, totalRow.count) where kpis.count < 4 {
+                let val = totalRow[i].trimmingCharacters(in: .whitespacesAndNewlines)
+                if val.isEmpty || val.uppercased(with: tr).contains("TOPLAM") { continue }
+                if isNumericColumnHeader(headers[i].lowercased(with: tr)) {
+                    kpis.append(AuditKpiItem(
+                        label: headers[i],
+                        value: val,
+                        subtext: "Dönem Toplamı",
+                        highlightPositive: false,
+                        highlightNegative: val.hasPrefix("-")
+                    ))
                 }
-                currentY += boxHeight + 12
-            }
-            
-            for (rowIndex, row) in rows.enumerated() {
-                if currentY + 20 > pageHeight - margin - 24 {
-                    beginNewPage()
-                }
-                let rowRect = CGRect(x: margin, y: currentY, width: tableWidth, height: 19)
-                (rowIndex % 2 == 0 ? UIColor.white : rowAltBg).setFill()
-                UIBezierPath(rect: rowRect).fill()
-                
-                for (colIdx, val) in row.enumerated() where colIdx < colCount {
-                    let colX = margin + (CGFloat(colIdx) * colWidth) + 6
-                    (val as NSString).draw(
-                        in: CGRect(x: colX, y: currentY + 4, width: colWidth - 12, height: 14),
-                        withAttributes: [.font: cellFont, .foregroundColor: UIColor.black]
-                    )
-                }
-                
-                borderColor.setStroke()
-                let line = UIBezierPath()
-                line.move(to: CGPoint(x: margin, y: currentY + 19))
-                line.addLine(to: CGPoint(x: margin + tableWidth, y: currentY + 19))
-                line.lineWidth = 0.5
-                line.stroke()
-                
-                currentY += 19
             }
         }
-        return data
+
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight), format: format)
+        return renderer.pdfData { context in
+            let drawHeader = { () -> CGFloat in
+                self.drawSwissAuditHeader(
+                    pageWidth: pageWidth,
+                    margin: margin,
+                    title: title,
+                    subtitle: subtitleText,
+                    docCode: docCode,
+                    metaLine: metaLine,
+                    palette: palette
+                )
+            }
+
+            context.beginPage()
+            var y = drawHeader()
+            let contentW = pageWidth - margin * 2
+
+            if kpis.count > 1 {
+                y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "1.0", sectionTitle: "Özet Göstergeler", description: nil, palette: palette)
+                y = self.drawAuditKpiStrip(x: margin, y: y, width: contentW, items: kpis, palette: palette)
+                y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "2.0", sectionTitle: "Detaylı Mali Mutabakat Tablosu", description: nil, palette: palette)
+            } else {
+                y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "1.0", sectionTitle: "Detaylı Kayıt Dökümü", description: nil, palette: palette)
+            }
+
+            _ = self.drawAuditTable(
+                context: context,
+                pageWidth: pageWidth,
+                pageHeight: pageHeight,
+                margin: margin,
+                startY: y,
+                headers: headers,
+                rows: rows,
+                palette: palette,
+                compactDateColumn: false,
+                onNewPage: drawHeader
+            )
+        }
+    }
+
+    public func generateConsolidatedReportPDF(title: String, sections: [[String: Any]]) -> Data {
+        let palette = SwissAuditPalette.from(activeReportTheme)
+        let isLandscape = getReportOrientation(title: title, sections: sections)
+        let pageWidth: CGFloat = isLandscape ? 841.8 : 595.2
+        let pageHeight: CGFloat = isLandscape ? 595.2 : 841.8
+        let margin: CGFloat = 31.18
+        let docCode = buildAuditDocumentCode(title: title)
+
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [
+            kCGPDFContextCreator: "Ermay Muhasebe Denetim Raporu",
+            kCGPDFContextTitle: title
+        ] as [String: Any]
+
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight), format: format)
+        return renderer.pdfData { context in
+            let drawHeader = { () -> CGFloat in
+                self.drawSwissAuditHeader(
+                    pageWidth: pageWidth,
+                    margin: margin,
+                    title: title,
+                    subtitle: "Konsolide Mali Durum, Performans ve Bağımsız Denetim Özeti",
+                    docCode: docCode,
+                    metaLine: "Bölüm Sayısı: \(sections.count)",
+                    palette: palette
+                )
+            }
+
+            context.beginPage()
+            var y = drawHeader()
+            let contentW = pageWidth - margin * 2
+
+            for (idx, sec) in sections.enumerated() {
+                let secNum = idx + 1
+                let newPage = (sec["NewPage"] as? Bool) ?? false
+                if newPage && secNum > 1 {
+                    context.beginPage()
+                    y = drawHeader()
+                } else if y + 110 > pageHeight - margin {
+                    context.beginPage()
+                    y = drawHeader()
+                }
+
+                let secTitle = (sec["Title"] as? String) ?? "Bölüm \(secNum)"
+                y = self.drawAuditSectionHeader(
+                    x: margin,
+                    y: y,
+                    width: contentW,
+                    sectionNumber: "\(secNum).0",
+                    sectionTitle: secTitle,
+                    description: "Kurumsal performans göstergeleri, vektörel grafik analizleri ve mali mutabakat tablosu.",
+                    palette: palette
+                )
+
+                let chartData = (sec["ChartData"] as? [[String: Any]]) ?? []
+                let keyMetrics = (sec["KeyMetrics"] as? [[String: Any]]) ?? (chartData.count <= 4 ? chartData : [])
+                if !keyMetrics.isEmpty {
+                    let kpis: [AuditKpiItem] = keyMetrics.prefix(4).map { m in
+                        let rawLabel = (m["Label"] as? String) ?? ""
+                        let cleanLbl = self.stripDateParentheses(rawLabel)
+                        let actual = (m["Actual"] as? Double) ?? Double(m["Actual"] as? Int ?? 0)
+                        let target = (m["Target"] as? Double) ?? Double(m["Target"] as? Int ?? 0)
+                        let sub = target > 0 ? String(format: "%%%.0f Hedef", (actual / target) * 100.0) : nil
+                        return AuditKpiItem(
+                            label: cleanLbl,
+                            value: self.formatKpiValue(label: cleanLbl, actual: actual),
+                            subtext: sub,
+                            highlightPositive: target > 0 && actual >= target,
+                            highlightNegative: actual < 0
+                        )
+                    }
+                    if y + 60 > pageHeight - margin {
+                        context.beginPage()
+                        y = drawHeader()
+                    }
+                    y = self.drawAuditKpiStrip(x: margin, y: y, width: contentW, items: kpis, palette: palette)
+                }
+
+                let extraCharts = (sec["ExtraCharts"] as? [[String: Any]]) ?? []
+                let singleBarData = (sec["SingleBarData"] as? [[String: Any]]) ?? []
+                let horizBarData = (sec["HorizontalBarData"] as? [[String: Any]]) ?? []
+                let hasBar = !chartData.isEmpty
+                let hasSingle = !singleBarData.isEmpty
+                let hasHoriz = !horizBarData.isEmpty
+                let hasGaugeTarget = !hasHoriz && hasBar && chartData.contains { (($0["Target"] as? Double) ?? 0) > 0 }
+                let hasLeftChart = hasBar || hasSingle
+                let hasRightChart = hasHoriz || hasGaugeTarget
+
+                if !extraCharts.isEmpty {
+                    let colW = (contentW - 10) / 2.0
+                    let chartH: CGFloat = 155
+                    var cIdx = 0
+                    while cIdx < extraCharts.count {
+                        if y + chartH + 8 > pageHeight - margin {
+                            context.beginPage()
+                            y = drawHeader()
+                        }
+                        for colOffset in 0..<2 where (cIdx + colOffset) < extraCharts.count {
+                            let chart = extraCharts[cIdx + colOffset]
+                            let subIdx = cIdx + colOffset + 1
+                            let cx = margin + CGFloat(colOffset) * (colW + 10)
+                            let cTitle = (chart["Title"] as? String) ?? "Grafik"
+                            self.drawChartContainer(x: cx, y: y, width: colW, height: chartH, number: "\(secNum).\(subIdx)", title: cTitle, palette: palette) { innerRect in
+                                self.drawSectionExtraChart(chart: chart, index: subIdx, in: innerRect, palette: palette)
+                            }
+                        }
+                        y += chartH + 10
+                        cIdx += 2
+                    }
+                } else if hasLeftChart || hasRightChart {
+                    let isSingleFull = hasLeftChart != hasRightChart
+                    let chartH: CGFloat = isSingleFull ? 165 : 155
+                    if y + chartH + 8 > pageHeight - margin {
+                        context.beginPage()
+                        y = drawHeader()
+                    }
+                    let boxW = isSingleFull ? contentW : (contentW - 12) / 2.0
+                    var nextSubX = margin
+
+                    if hasLeftChart {
+                        let leftTitle = (sec["LeftChartTitle"] as? String) ?? "PERFORMANS ANALİZİ"
+                        self.drawChartContainer(x: nextSubX, y: y, width: boxW, height: chartH, number: "\(secNum).1", title: leftTitle, palette: palette) { innerRect in
+                            self.drawLeftSectionChart(sec: sec, in: innerRect, palette: palette)
+                        }
+                        nextSubX += boxW + 12
+                    }
+
+                    if hasHoriz {
+                        let rightTitle = (sec["RightChartTitle"] as? String) ?? "DAĞILIM ANALİZİ"
+                        let slices: [(String, Double)] = horizBarData.map {
+                            (($0["Label"] as? String) ?? "", ($0["Value"] as? Double) ?? ($0["Actual"] as? Double) ?? 0)
+                        }
+                        self.drawChartContainer(x: nextSubX, y: y, width: boxW, height: chartH, number: "\(secNum).\(hasLeftChart ? 2 : 1)", title: rightTitle, palette: palette) { innerRect in
+                            self.drawDonutRingChart(in: innerRect, slices: slices, palette: palette, centerSubtitle: "TOPLAM")
+                        }
+                    } else if hasGaugeTarget {
+                        let totalActual = chartData.reduce(0.0) { $0 + (($1["Actual"] as? Double) ?? 0) }
+                        let totalTarget = chartData.reduce(0.0) { $0 + (($1["Target"] as? Double) ?? 0) }
+                        let pct = totalTarget > 0 ? (totalActual / totalTarget) * 100.0 : 0.0
+                        self.drawChartContainer(x: nextSubX, y: y, width: boxW, height: chartH, number: "\(secNum).2", title: "HEDEF GERÇEKLEŞME İBRESİ", palette: palette) { innerRect in
+                            self.drawSemiCircleGaugeChart(
+                                in: innerRect,
+                                percentage: pct,
+                                metricLabel: "HEDEF GERÇEKLEŞME",
+                                actualText: self.formatCompactValue(totalActual) + " ₺",
+                                targetText: self.formatCompactValue(totalTarget) + " ₺",
+                                palette: palette
+                            )
+                        }
+                    }
+                    y += chartH + 10
+                }
+
+                let headers = (sec["Headers"] as? [String]) ?? []
+                let rows = (sec["Rows"] as? [[String]]) ?? []
+                if !headers.isEmpty {
+                    y = self.drawAuditTable(
+                        context: context,
+                        pageWidth: pageWidth,
+                        pageHeight: pageHeight,
+                        margin: margin,
+                        startY: y,
+                        headers: headers,
+                        rows: rows,
+                        palette: palette,
+                        compactDateColumn: true,
+                        onNewPage: drawHeader
+                    )
+                }
+
+                if let note = sec["FooterNote"] as? String, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if y + 26 > pageHeight - margin {
+                        context.beginPage()
+                        y = drawHeader()
+                    }
+                    palette.accent.setStroke()
+                    let bar = UIBezierPath()
+                    bar.move(to: CGPoint(x: margin, y: y))
+                    bar.addLine(to: CGPoint(x: margin, y: y + 22))
+                    bar.lineWidth = 2.0
+                    bar.stroke()
+                    (note as NSString).draw(
+                        in: CGRect(x: margin + 7, y: y + 2, width: contentW - 10, height: 24),
+                        withAttributes: [.font: UIFont.italicSystemFont(ofSize: 7.5), .foregroundColor: palette.inkSecondary]
+                    )
+                    y += 28
+                }
+                y += 6
+            }
+        }
+    }
+
+    private func drawLeftSectionChart(sec: [String: Any], in rect: CGRect, palette: SwissAuditPalette) {
+        let singleData = (sec["SingleBarData"] as? [[String: Any]]) ?? []
+        let chartData = (sec["ChartData"] as? [[String: Any]]) ?? []
+        let actualLabel = (sec["ActualLabel"] as? String) ?? "Gerçekleşen"
+        let targetLabel = sec["TargetLabel"] as? String
+
+        if !singleData.isEmpty {
+            let pairs: [(String, Double)] = singleData.map {
+                (($0["Label"] as? String) ?? "", ($0["Value"] as? Double) ?? ($0["Actual"] as? Double) ?? 0)
+            }
+            let hasNeg = pairs.contains { $0.1 < 0 }
+            if hasNeg || pairs.count <= 5 {
+                let steps = pairs.enumerated().map { idx, item in
+                    let low = item.0.lowercased(with: Locale(identifier: "tr_TR"))
+                    let isTot = idx == pairs.count - 1 && (low.contains("net") || low.contains("toplam"))
+                    return (item.0, item.1, isTot)
+                }
+                drawWaterfallChart(in: rect, steps: steps, palette: palette)
+            } else {
+                let pts = pairs.map { ($0.0, $0.1, Double?.none) }
+                drawSmoothAreaChart(in: rect, points: pts, palette: palette, actualLegend: actualLabel, targetLegend: nil)
+            }
+            return
+        }
+
+        if !chartData.isEmpty {
+            let hasTargets = chartData.contains { (($0["Target"] as? Double) ?? 0) > 0 }
+            if !hasTargets && chartData.count <= 5 {
+                let hasNeg = chartData.contains { (($0["Actual"] as? Double) ?? 0) < 0 }
+                if hasNeg {
+                    let steps = chartData.map { (($0["Label"] as? String) ?? "", ($0["Actual"] as? Double) ?? 0, false) }
+                    drawWaterfallChart(in: rect, steps: steps, palette: palette)
+                } else {
+                    let slices = chartData.map { (($0["Label"] as? String) ?? "", ($0["Actual"] as? Double) ?? 0) }
+                    drawDonutRingChart(in: rect, slices: slices, palette: palette, centerSubtitle: "TOPLAM")
+                }
+                return
+            }
+            let pts: [(String, Double, Double?)] = chartData.map { item in
+                let lbl = (item["Label"] as? String) ?? ""
+                let act = (item["Actual"] as? Double) ?? 0
+                let tgt = (item["Target"] as? Double) ?? 0
+                return (lbl, act, tgt > 0 ? tgt : nil)
+            }
+            drawSmoothAreaChart(in: rect, points: pts, palette: palette, actualLegend: actualLabel, targetLegend: targetLabel)
+            return
+        }
+
+        drawSmoothAreaChart(in: rect, points: [], palette: palette, actualLegend: actualLabel, targetLegend: targetLabel)
+    }
+
+    private func drawSectionExtraChart(chart: [String: Any], index: Int, in rect: CGRect, palette: SwissAuditPalette) {
+        let actualLabel = (chart["ActualLabel"] as? String) ?? "Gerçekleşen"
+        let targetLabel = chart["TargetLabel"] as? String
+
+        if let single = chart["SingleData"] as? [[String: Any]], !single.isEmpty {
+            let pairs: [(String, Double)] = single.map {
+                (($0["Label"] as? String) ?? "", ($0["Value"] as? Double) ?? ($0["Actual"] as? Double) ?? 0)
+            }
+            if pairs.contains(where: { $0.1 < 0 }) {
+                drawWaterfallChart(in: rect, steps: pairs.map { ($0.0, $0.1, false) }, palette: palette)
+            } else if index % 2 == 0 && pairs.count <= 6 {
+                drawDonutRingChart(in: rect, slices: pairs, palette: palette, centerSubtitle: "TOPLAM")
+            } else {
+                drawSmoothAreaChart(in: rect, points: pairs.map { ($0.0, $0.1, Double?.none) }, palette: palette, actualLegend: actualLabel, targetLegend: nil)
+            }
+            return
+        }
+
+        if let barData = chart["BarData"] as? [[String: Any]], !barData.isEmpty {
+            let pts: [(String, Double, Double?)] = barData.map { item in
+                let lbl = (item["Label"] as? String) ?? ""
+                let act = (item["Actual"] as? Double) ?? 0
+                let tgt = (item["Target"] as? Double) ?? 0
+                return (lbl, act, tgt > 0 ? tgt : nil)
+            }
+            drawSmoothAreaChart(in: rect, points: pts, palette: palette, actualLegend: actualLabel, targetLegend: targetLabel)
+            return
+        }
+
+        drawSmoothAreaChart(in: rect, points: [], palette: palette)
+    }
+
+    public func generateBudgetReportPDF(
+        title: String,
+        annual: [[String: Any]],
+        monthly: [[String: Any]],
+        weekly: [[String: Any]]
+    ) -> Data {
+        let palette = SwissAuditPalette.from(activeReportTheme)
+        let isLandscape = getReportOrientation(title: title, headers: ["Dönem", "Hedef", "Gerçekleşen", "Fark", "%"])
+        let pageWidth: CGFloat = isLandscape ? 841.8 : 595.2
+        let pageHeight: CGFloat = isLandscape ? 595.2 : 841.8
+        let margin: CGFloat = 31.18
+        let docCode = buildAuditDocumentCode(title: title)
+        let reportYear = activeReportYear
+
+        let primarySeries = !monthly.isEmpty ? monthly : (!annual.isEmpty ? annual : weekly)
+        let totalTarget = primarySeries.reduce(0.0) { $0 + (($1["Target"] as? Double) ?? 0) }
+        let totalActual = primarySeries.reduce(0.0) { $0 + (($1["Actual"] as? Double) ?? 0) }
+        let totalDiff = totalActual - totalTarget
+        let overallPct = totalTarget > 0 ? (totalActual / totalTarget) * 100.0 : 0.0
+
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [
+            kCGPDFContextCreator: "Ermay Muhasebe Bütçe Denetim Raporu",
+            kCGPDFContextTitle: title
+        ] as [String: Any]
+
+        let trFmt = NumberFormatter()
+        trFmt.locale = Locale(identifier: "tr_TR")
+        trFmt.numberStyle = .decimal
+        trFmt.maximumFractionDigits = 0
+        func tl0(_ v: Double) -> String { "₺\(trFmt.string(from: NSNumber(value: v)) ?? String(format: "%.0f", v))" }
+
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight), format: format)
+        return renderer.pdfData { context in
+            let drawHeader = { () -> CGFloat in
+                self.drawSwissAuditHeader(
+                    pageWidth: pageWidth,
+                    margin: margin,
+                    title: title,
+                    subtitle: "Yıllık, Aylık ve Haftalık Hedef Gerçekleşme Denetim Raporu (\(reportYear))",
+                    docCode: docCode,
+                    metaLine: String(format: "Genel Gerçekleşme: %%%.1f", overallPct),
+                    palette: palette
+                )
+            }
+
+            context.beginPage()
+            var y = drawHeader()
+            let contentW = pageWidth - margin * 2
+
+            y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "1.0", sectionTitle: "Genel Bütçe Gerçekleşme Özeti", description: nil, palette: palette)
+            y = self.drawAuditKpiStrip(x: margin, y: y, width: contentW, items: [
+                AuditKpiItem(label: "Toplam Hedef", value: tl0(totalTarget), subtext: "Planlanan Bütçe", highlightPositive: false, highlightNegative: false),
+                AuditKpiItem(label: "Gerçekleşen", value: tl0(totalActual), subtext: String(format: "%%%.1f Oran", overallPct), highlightPositive: overallPct >= 100, highlightNegative: false),
+                AuditKpiItem(label: "Net Sapma", value: tl0(totalDiff), subtext: totalDiff >= 0 ? "Hedef Üstü" : "Hedef Altı", highlightPositive: totalDiff >= 0, highlightNegative: totalDiff < 0),
+                AuditKpiItem(label: "Analiz Dönemi", value: "\(primarySeries.count) Periyot", subtext: "\(reportYear)", highlightPositive: false, highlightNegative: false)
+            ], palette: palette)
+
+            let halfW = (contentW - 12) / 2.0
+            let chartH: CGFloat = 155
+            self.drawChartContainer(x: margin, y: y, width: halfW, height: chartH, number: "1.1", title: "HEDEF GERÇEKLEŞME İBRESİ", palette: palette) { innerRect in
+                self.drawSemiCircleGaugeChart(
+                    in: innerRect,
+                    percentage: overallPct,
+                    metricLabel: "GENEL HEDEF GERÇEKLEŞME",
+                    actualText: self.formatCompactValue(totalActual) + " ₺",
+                    targetText: self.formatCompactValue(totalTarget) + " ₺",
+                    palette: palette
+                )
+            }
+            var wfSteps: [(String, Double, Bool)] = primarySeries.prefix(6).map { item in
+                let lbl = (item["Label"] as? String) ?? ""
+                let act = (item["Actual"] as? Double) ?? 0
+                let tgt = (item["Target"] as? Double) ?? 0
+                return (lbl, act - tgt, false)
+            }
+            if !wfSteps.isEmpty { wfSteps.append(("Net Fark", totalDiff, true)) }
+            self.drawChartContainer(x: margin + halfW + 12, y: y, width: halfW, height: chartH, number: "1.2", title: "HEDEF SAPMA ŞELALESİ (FARK AKIŞI)", palette: palette) { innerRect in
+                self.drawWaterfallChart(in: innerRect, steps: wfSteps, palette: palette)
+            }
+            y += chartH + 14
+
+            func renderPeriod(secNo: Int, secTitle: String, labelHeader: String, data: [[String: Any]]) {
+                y = self.drawAuditSectionHeader(
+                    x: margin,
+                    y: y,
+                    width: contentW,
+                    sectionNumber: "\(secNo).0",
+                    sectionTitle: secTitle,
+                    description: "Kesikli çizgi planlanan hedefi, dolgulu eğri gerçekleşen performansı gösterir.",
+                    palette: palette
+                )
+                let pts: [(String, Double, Double?)] = data.map { d in
+                    let lbl = (d["Label"] as? String) ?? ""
+                    let act = (d["Actual"] as? Double) ?? 0
+                    let tgt = (d["Target"] as? Double) ?? 0
+                    return (lbl, act, tgt > 0 ? tgt : nil)
+                }
+                let areaH: CGFloat = 160
+                if y + areaH + 12 > pageHeight - margin {
+                    context.beginPage()
+                    y = drawHeader()
+                }
+                self.drawChartContainer(x: margin, y: y, width: contentW, height: areaH, number: "\(secNo).1", title: secTitle, palette: palette) { innerRect in
+                    self.drawSmoothAreaChart(in: innerRect, points: pts, palette: palette, actualLegend: "Gerçekleşen", targetLegend: "Hedef")
+                }
+                y += areaH + 10
+
+                let headers = [labelHeader, "Hedef", "Gerçekleşen", "Fark", "Gerçekleşme %"]
+                var rows: [[String]] = data.map { d in
+                    let lbl = (d["Label"] as? String) ?? ""
+                    let act = (d["Actual"] as? Double) ?? 0
+                    let tgt = (d["Target"] as? Double) ?? 0
+                    let diff = act - tgt
+                    let pct = tgt > 0 ? (act / tgt) * 100.0 : 0.0
+                    return [lbl, tl0(tgt), tl0(act), tl0(diff), String(format: "%%%.1f", pct)]
+                }
+                let sumT = data.reduce(0.0) { $0 + (($1["Target"] as? Double) ?? 0) }
+                let sumA = data.reduce(0.0) { $0 + (($1["Actual"] as? Double) ?? 0) }
+                let sumD = sumA - sumT
+                let sumP = sumT > 0 ? (sumA / sumT) * 100.0 : 0.0
+                rows.append(["GENEL TOPLAM", tl0(sumT), tl0(sumA), tl0(sumD), String(format: "%%%.1f", sumP)])
+
+                y = self.drawAuditTable(
+                    context: context,
+                    pageWidth: pageWidth,
+                    pageHeight: pageHeight,
+                    margin: margin,
+                    startY: y,
+                    headers: headers,
+                    rows: rows,
+                    palette: palette,
+                    compactDateColumn: false,
+                    onNewPage: drawHeader
+                )
+            }
+
+            var secNo = 2
+            if !annual.isEmpty {
+                if y + 180 > pageHeight - margin {
+                    context.beginPage()
+                    y = drawHeader()
+                }
+                renderPeriod(secNo: secNo, secTitle: "Yıllık Performans Analizi", labelHeader: "Yıl", data: annual)
+                secNo += 1
+            }
+            if !monthly.isEmpty {
+                context.beginPage()
+                y = drawHeader()
+                renderPeriod(secNo: secNo, secTitle: "Aylık Performans Detayı (\(reportYear))", labelHeader: "Ay", data: monthly)
+                secNo += 1
+            }
+            if !weekly.isEmpty {
+                context.beginPage()
+                y = drawHeader()
+                let mFmt = DateFormatter()
+                mFmt.locale = Locale(identifier: "tr_TR")
+                mFmt.dateFormat = "MMMM"
+                let monthName = mFmt.string(from: Date())
+                renderPeriod(secNo: secNo, secTitle: "Haftalık Performans Detayı (\(monthName))", labelHeader: "Hafta", data: weekly)
+            }
+        }
     }
     
     public func generateCariEkstrePDF(
@@ -1429,3 +3075,18 @@ public final class PDFService {
     }
     #endif
 }
+
+#if canImport(UIKit)
+fileprivate extension UIColor {
+    static func swissHex(_ hex: String) -> UIColor {
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        var rgb: UInt64 = 0
+        Scanner(string: s).scanHexInt64(&rgb)
+        let r = CGFloat((rgb >> 16) & 0xFF) / 255.0
+        let g = CGFloat((rgb >> 8) & 0xFF) / 255.0
+        let b = CGFloat(rgb & 0xFF) / 255.0
+        return UIColor(red: r, green: g, blue: b, alpha: 1.0)
+    }
+}
+#endif

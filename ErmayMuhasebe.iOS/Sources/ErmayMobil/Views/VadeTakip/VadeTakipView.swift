@@ -1,69 +1,118 @@
 import SwiftUI
-
-public struct CariVadeAgingBreakdown: Identifiable {
-    public let id = UUID()
-    public let evrakNo: String
-    public let faturaTarihi: String
-    public let vadeTarihi: String
-    public let kalanTutar: Double
-    public let gecikmeGun: Int
-}
-
-public struct CariVadeAgingCard: Identifiable {
-    public let id: String
-    public let cari: CariKart
-    public let isAlacak: Bool
-    public let isTersBakiye: Bool
-    public let netBakiye: Double
-    public let enEskiVadeTarihi: String
-    public let gecikmeGun: Int // >0 gecikti, 0 bugün, <0 gün var
-    public let kirilimlar: [CariVadeAgingBreakdown]
-}
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public struct VadeTakipView: View {
     @ObservedObject private var themeManager = ThemeManager.shared
-    @State private var selectedTimeFilter: String = "Tümü"
+    @State private var selectedFilter: String = "Tümü"
     @State private var searchText: String = ""
-    @State private var agingCards: [CariVadeAgingCard] = []
-    @State private var expandedCariIds: Set<String> = []
+    @State private var summaries: [CariVadeSummary] = []
     @State private var isLoading: Bool = false
+    @State private var isGeneratingPDF: Bool = false
 
-    private let timeFilters = ["Tümü", "Gecikenler", "Müşteri Alacağı", "Tedarikçi Borcu"]
+    @State private var selectedBreakdownItem: CariVadeSummary? = nil
+    @State private var selectedCariForEkstre: CariKart? = nil
+    @State private var navigateToEkstre: Bool = false
+    @State private var pdfPreviewItem: PDFPreviewItem? = nil
+
+    private let filters: [String] = [
+        "Tümü",
+        "Müşteriler (Alacak)",
+        "Tedarikçiler (Borç)",
+        "Vadesi Geçmişler",
+        "Vadesi Yaklaşanlar (0-30 Gün)",
+        "Avans / Ters Bakiye"
+    ]
 
     public init() {}
 
-    public var filteredCards: [CariVadeAgingCard] {
-        agingCards.filter { card in
-            if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !card.cari.unvan.localizedCaseInsensitiveContains(q) &&
-                   !(card.cari.cariKodu ?? "").localizedCaseInsensitiveContains(q) {
-                    return false
-                }
+    public var filteredCards: [CariVadeSummary] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return summaries.filter { item in
+            if !q.isEmpty {
+                let matches = item.cariAdi.localizedCaseInsensitiveContains(q) ||
+                              item.cariKod.localizedCaseInsensitiveContains(q) ||
+                              item.tur.localizedCaseInsensitiveContains(q)
+                if !matches { return false }
             }
-            switch selectedTimeFilter {
-            case "Gecikenler":
-                return !card.isTersBakiye && card.gecikmeGun > 0
-            case "Müşteri Alacağı":
-                return card.isAlacak && !card.isTersBakiye
-            case "Tedarikçi Borcu":
-                return !card.isAlacak && !card.isTersBakiye
+
+            switch selectedFilter {
+            case "Müşteriler (Alacak)":
+                return item.badgeKind == "CustomerReceivable"
+            case "Tedarikçiler (Borç)":
+                return item.badgeKind == "SupplierDebt"
+            case "Vadesi Geçmişler":
+                return item.isOverdue
+            case "Vadesi Yaklaşanlar (0-30 Gün)":
+                return !item.isReverseBalance && item.gecikmeGunu <= 0 && item.gecikmeGunu >= -30
+            case "Avans / Ters Bakiye":
+                return item.isReverseBalance
             default:
                 return true
             }
         }
     }
 
+    private var musteriItems: [CariVadeSummary] {
+        filteredCards.filter { $0.badgeKind == "CustomerReceivable" }
+    }
+
+    private var tedarikciItems: [CariVadeSummary] {
+        filteredCards.filter { $0.badgeKind == "SupplierDebt" }
+    }
+
+    private var gecikmisItems: [CariVadeSummary] {
+        filteredCards.filter { $0.isOverdue }
+    }
+
     private var toplamAlacak: Double {
-        agingCards.filter { $0.isAlacak && !$0.isTersBakiye }.reduce(0.0) { $0 + $1.netBakiye }
+        musteriItems.reduce(0.0) { $0 + $1.acikBakiye }
     }
 
     private var toplamBorc: Double {
-        agingCards.filter { !$0.isAlacak && !$0.isTersBakiye }.reduce(0.0) { $0 + $1.netBakiye }
+        tedarikciItems.reduce(0.0) { $0 + $1.acikBakiye }
     }
 
-    private var gecikmisCariSayisi: Int {
-        agingCards.filter { !$0.isTersBakiye && $0.gecikmeGun > 0 }.count
+    private var gecikenAlacak: Double {
+        musteriItems.filter { $0.vadesiGecmisTutar > 0 }.reduce(0.0) { $0 + $1.vadesiGecmisTutar }
+    }
+
+    private var gecikenBorc: Double {
+        tedarikciItems.filter { $0.vadesiGecmisTutar > 0 }.reduce(0.0) { $0 + $1.vadesiGecmisTutar }
+    }
+
+    private var gecikmisAdet: Int {
+        gecikmisItems.count
+    }
+
+    private var maxGecikmeGunu: Int {
+        gecikmisItems.map(\.gecikmeGunu).max() ?? 0
+    }
+
+    private var alacakOzetText: String {
+        let count = musteriItems.count
+        if count == 0 { return "Borçlu müşteri yok" }
+        if gecikenAlacak > 0 {
+            return "\(count) müşteri · Vadesi Geçen: \(AppFormatters.money(gecikenAlacak))"
+        }
+        return "\(count) müşteri · Vadesi geçmiş yok"
+    }
+
+    private var borcOzetText: String {
+        let count = tedarikciItems.count
+        if count == 0 { return "Borçlu olunan tedarikçi yok" }
+        if gecikenBorc > 0 {
+            return "\(count) tedarikçi · Vadesi Geçen: \(AppFormatters.money(gecikenBorc))"
+        }
+        return "\(count) tedarikçi · Vadesi geçmiş yok"
+    }
+
+    private var gecikmeOzetText: String {
+        if gecikmisAdet > 0 {
+            return "En yüksek: \(maxGecikmeGunu) gün geride"
+        }
+        return "Vadesi geçmiş cari yok"
     }
 
     public var body: some View {
@@ -71,35 +120,106 @@ public struct VadeTakipView: View {
             LiquidGlassWallpaperView(theme: themeManager.currentTheme)
 
             VStack(spacing: 12) {
-                HStack {
+                // Header + PDF & CSV & Refresh Actions
+                HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Vade Takip (Cari FIFO)")
-                            .font(.system(size: 22, weight: .bold))
+                        Text("Cari Vade Takip")
+                            .font(.system(size: 20, weight: .bold))
                             .foregroundColor(AppTheme.textPrimary)
-                        Text("Açık bakiye, gecikme günü ve fatura vade kırılımı")
+                        Text("Müşteri alacakları, tedarikçi borçları ve FIFO açık bakiye")
                             .font(.system(size: 11))
                             .foregroundColor(AppTheme.textMuted)
+                            .lineLimit(1)
                     }
                     Spacer()
+
+                    Button {
+                        exportVadeCSV()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "tablecells.fill")
+                            Text("CSV")
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 7)
+                        .background(Color(hex: "D97706"))
+                        .cornerRadius(8)
+                    }
+                    .disabled(filteredCards.isEmpty)
+
+                    Button {
+                        exportVadePDF()
+                    } label: {
+                        HStack(spacing: 4) {
+                            if isGeneratingPDF {
+                                ProgressView().tint(.white).scaleEffect(0.75)
+                            } else {
+                                Image(systemName: "doc.text.fill")
+                            }
+                            Text("PDF")
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 7)
+                        .background(AppTheme.primary)
+                        .cornerRadius(8)
+                    }
+                    .disabled(filteredCards.isEmpty || isGeneratingPDF)
+
+                    Button {
+                        Task { await loadFifoVadeData() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(AppTheme.primary)
+                            .padding(8)
+                            .background(AppTheme.cardBackground)
+                            .cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppTheme.border, lineWidth: 1))
+                    }
                 }
                 .padding(.horizontal)
                 .padding(.top, 6)
 
-                // Özet KPI
+                // 3 Desktop Parity KPI Cards (calculated from filteredCards)
                 HStack(spacing: 8) {
-                    vadeKpi(title: "Müşteri Alacağı", value: AppFormatters.money(toplamAlacak), color: AppTheme.success)
-                    vadeKpi(title: "Tedarikçi Borcu", value: AppFormatters.money(toplamBorc), color: AppTheme.danger)
-                    vadeKpi(title: "Geciken Cari", value: "\(gecikmisCariSayisi)", color: AppTheme.warning)
+                    vadeKpi(
+                        title: "MÜŞTERİ ALACAKLARI",
+                        value: AppFormatters.money(toplamAlacak),
+                        subtitle: alacakOzetText,
+                        color: AppTheme.success
+                    )
+                    vadeKpi(
+                        title: "TEDARİKÇİ BORÇLARI",
+                        value: AppFormatters.money(toplamBorc),
+                        subtitle: borcOzetText,
+                        color: AppTheme.danger
+                    )
+                    vadeKpi(
+                        title: "VADESİ GEÇMİŞ CARİ",
+                        value: "\(gecikmisAdet) Cari",
+                        subtitle: gecikmeOzetText,
+                        color: AppTheme.warning
+                    )
                 }
                 .padding(.horizontal)
 
-                // Arama
+                // Search Bar
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundColor(AppTheme.textMuted)
-                    TextField("Cari ünvanı veya kodu ara...", text: $searchText)
+                    TextField("Cari ünvanı, kodu veya tür ara...", text: $searchText)
                         .font(.system(size: 13))
                         .foregroundColor(AppTheme.textPrimary)
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(AppTheme.textMuted)
+                        }
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
@@ -108,13 +228,14 @@ public struct VadeTakipView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppTheme.border, lineWidth: 1))
                 .padding(.horizontal)
 
-                // Filtreler
+                // 6 Desktop Parity Filters
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(timeFilters, id: \.self) { filter in
-                            let isSelected = selectedTimeFilter == filter
+                        ForEach(filters, id: \.self) { filter in
+                            let isSelected = selectedFilter == filter
                             Button {
-                                selectedTimeFilter = filter
+                                selectedFilter = filter
+                                HardwareService.shared.hapticSelection()
                             } label: {
                                 Text(filter)
                                     .font(.system(size: 12, weight: isSelected ? .bold : .medium))
@@ -135,6 +256,7 @@ public struct VadeTakipView: View {
                     .padding(.horizontal)
                 }
 
+                // Data List
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         if isLoading && filteredCards.isEmpty {
@@ -147,8 +269,8 @@ public struct VadeTakipView: View {
                                 .foregroundColor(AppTheme.textMuted)
                                 .padding(.top, 40)
                         } else {
-                            ForEach(filteredCards) { card in
-                                renderCariCard(card)
+                            ForEach(filteredCards) { item in
+                                renderCariCard(item)
                             }
                         }
                         Spacer().frame(height: 80)
@@ -158,6 +280,18 @@ public struct VadeTakipView: View {
                 .refreshable {
                     await loadFifoVadeData()
                 }
+
+                NavigationLink(
+                    destination: Group {
+                        if let cari = selectedCariForEkstre {
+                            CariDetailView(cari: cari).enableSwipeBack()
+                        }
+                    },
+                    isActive: $navigateToEkstre
+                ) {
+                    EmptyView()
+                }
+                .hidden()
             }
         }
         .navigationBarHidden(true)
@@ -169,131 +303,178 @@ public struct VadeTakipView: View {
                 await loadFifoVadeData()
             }
         }
+        .sheet(item: $selectedBreakdownItem) { item in
+            VadeBreakdownSheet(
+                item: item,
+                onGoToEkstre: {
+                    let targetCari = item.cari
+                    selectedBreakdownItem = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        selectedCariForEkstre = targetCari
+                        navigateToEkstre = true
+                    }
+                }
+            )
+        }
+        .sheet(item: $pdfPreviewItem) { item in
+            #if canImport(UIKit)
+            PDFViewerModal(title: item.title, pdfData: item.data, fileName: item.fileName)
+            #endif
+        }
     }
 
     @ViewBuilder
-    private func vadeKpi(title: String, value: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func vadeKpi(title: String, value: String, subtitle: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(AppTheme.textMuted)
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundColor(color)
                 .lineLimit(1)
             Text(value)
                 .font(.system(size: 13, weight: .heavy))
-                .foregroundColor(color)
+                .foregroundColor(AppTheme.textPrimary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.7)
+            Text(subtitle)
+                .font(.system(size: 9))
+                .foregroundColor(AppTheme.textMuted)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(AppTheme.cardBackground)
+        .padding(9)
+        .background(color.opacity(0.08))
         .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.border, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(color.opacity(0.28), lineWidth: 1))
+    }
+
+    private func badgeColor(for badgeKind: String) -> Color {
+        switch badgeKind {
+        case "CustomerReceivable": return AppTheme.success
+        case "SupplierDebt": return AppTheme.danger
+        case "SupplierPrepayment": return AppTheme.info
+        default: return AppTheme.purple
+        }
+    }
+
+    private func statusColor(for statusKind: String) -> Color {
+        switch statusKind {
+        case "Overdue": return AppTheme.danger
+        case "Today": return AppTheme.warning
+        case "Upcoming": return AppTheme.info
+        default: return AppTheme.purple
+        }
     }
 
     @ViewBuilder
-    private func renderCariCard(_ card: CariVadeAgingCard) -> some View {
-        let isExpanded = expandedCariIds.contains(card.id)
+    private func renderCariCard(_ item: CariVadeSummary) -> some View {
+        let tColor = badgeColor(for: item.badgeKind)
+        let sColor = statusColor(for: item.statusKind)
+
         GlassCard(cornerRadius: 14, padding: 14) {
             VStack(spacing: 10) {
                 HStack {
-                    if card.isTersBakiye {
-                        StatusBadge(
-                            title: card.isAlacak ? "MÜŞTERİ AVANSI" : "ÖNDEN ÖDEME",
-                            color: AppTheme.purple
-                        )
-                    } else {
-                        StatusBadge(
-                            title: card.isAlacak ? "MÜŞTERİ ALACAĞI" : "TEDARİKÇİ BORCU",
-                            color: card.isAlacak ? AppTheme.success : AppTheme.danger
-                        )
-                    }
-
+                    StatusBadge(title: item.tur, color: tColor)
                     Spacer()
-
-                    if !card.isTersBakiye {
-                        if card.gecikmeGun > 0 {
-                            StatusBadge(title: "\(card.gecikmeGun) GÜN GERİDE", color: AppTheme.danger)
-                        } else if card.gecikmeGun == 0 {
-                            StatusBadge(title: "VADESİ BUGÜN", color: AppTheme.warning)
-                        } else {
-                            StatusBadge(title: "\(abs(card.gecikmeGun)) GÜN VAR", color: AppTheme.info)
-                        }
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(sColor)
+                            .frame(width: 7, height: 7)
+                        Text(item.durumText)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(sColor)
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(sColor.opacity(0.12))
+                    .cornerRadius(6)
                 }
 
-                HStack(alignment: .bottom) {
+                HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(card.cari.unvan)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(AppTheme.textPrimary)
-                        Text("En Eski Vade: \(card.enEskiVadeTarihi) • \(card.kirilimlar.count) Açık Kalem")
-                            .font(.system(size: 11))
-                            .foregroundColor(AppTheme.textMuted)
-                    }
-                    Spacer()
-                    Text(AppFormatters.money(card.netBakiye))
-                        .font(.system(size: 16, weight: .heavy))
-                        .foregroundColor(card.isAlacak ? AppTheme.success : AppTheme.danger)
-                }
-
-                if isExpanded && !card.kirilimlar.isEmpty {
-                    Divider().background(AppTheme.border)
-                    VStack(spacing: 6) {
-                        ForEach(card.kirilimlar) { br in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(br.evrakNo)
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(AppTheme.textPrimary)
-                                    Text("Vade: \(br.vadeTarihi)")
-                                        .font(.system(size: 10))
-                                        .foregroundColor(AppTheme.textMuted)
-                                }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(AppFormatters.money(br.kalanTutar))
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(AppTheme.textPrimary)
-                                    Text(br.gecikmeGun > 0 ? "\(br.gecikmeGun) gün geride" : (br.gecikmeGun == 0 ? "Bugün" : "\(abs(br.gecikmeGun)) gün var"))
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundColor(br.gecikmeGun > 0 ? AppTheme.danger : AppTheme.info)
-                                }
-                            }
-                            .padding(.vertical, 4)
+                        Button {
+                            selectedCariForEkstre = item.cari
+                            navigateToEkstre = true
+                        } label: {
+                            Text(item.cariAdi)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(Color(hex: "60A5FA"))
+                                .multilineTextAlignment(.leading)
                         }
+
+                        if !item.kirilimOzetText.isEmpty {
+                            Text(item.kirilimOzetText)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(AppTheme.textSecondary)
+                                .lineLimit(2)
+                        }
+
+                        HStack(spacing: 8) {
+                            Text("En Eski Vade: \(AppFormatters.shortDate.string(from: item.enEskiAcikVadeTarihi))")
+                            Text("·")
+                            Text("Son İşlem: \(item.sonOdemeText)")
+                        }
+                        .font(.system(size: 10))
+                        .foregroundColor(AppTheme.textMuted)
                     }
-                    .padding(8)
-                    .background(Color.white.opacity(0.03))
-                    .cornerRadius(8)
+
+                    Spacer()
+
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(AppFormatters.money(item.acikBakiye))
+                            .font(.system(size: 16, weight: .heavy))
+                            .foregroundColor(tColor)
+                        Text(item.altBilgiText)
+                            .font(.system(size: 9.5))
+                            .foregroundColor(AppTheme.textMuted)
+                            .multilineTextAlignment(.trailing)
+                    }
                 }
 
                 Divider().background(AppTheme.border)
 
-                HStack {
+                HStack(spacing: 10) {
                     Button {
-                        if isExpanded {
-                            expandedCariIds.remove(card.id)
-                        } else {
-                            expandedCariIds.insert(card.id)
-                        }
+                        selectedBreakdownItem = item
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: isExpanded ? "chevron.up" : "list.bullet.indent")
-                            Text(isExpanded ? "Kırılımı Gizle" : "Vade Kırılımını Gör")
+                        HStack(spacing: 5) {
+                            Image(systemName: "calendar")
+                            Text("Dağılım")
                         }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(AppTheme.primary)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(AppTheme.warning)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(AppTheme.warning.opacity(0.14))
+                        .cornerRadius(8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppTheme.warning.opacity(0.35), lineWidth: 1))
+                    }
+
+                    Button {
+                        selectedCariForEkstre = item.cari
+                        navigateToEkstre = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("Ekstre")
+                            Image(systemName: "arrow.right")
+                        }
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(AppTheme.info)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(AppTheme.info.opacity(0.14))
+                        .cornerRadius(8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppTheme.info.opacity(0.35), lineWidth: 1))
                     }
 
                     Spacer()
 
                     Button {
-                        sendWhatsAppReminder(for: card)
+                        sendWhatsAppReminder(for: item)
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "message.fill")
-                            Text("WhatsApp Hatırlat")
+                            Text("WhatsApp")
                         }
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(Color(hex: "25D366"))
@@ -305,109 +486,325 @@ public struct VadeTakipView: View {
 
     private func loadFifoVadeData() async {
         await MainActor.run { isLoading = true }
-        let cariler: [CariKart] = (try? await SupabaseService.shared.fetchCariler()) ?? DataStore.shared.cariler
-        let faturalar: [Fatura] = (try? await SupabaseService.shared.fetchFaturalar()) ?? DataStore.shared.faturalar
-        let hareketler: [CariHareket] = (try? await SupabaseService.shared.fetch(from: "cari_hareketler", orderBy: "tarih.asc", limit: 10000)) ?? []
 
-        let faturaById = Dictionary(uniqueKeysWithValues: faturalar.map { ($0.id, $0) })
-        let faturaByNo = Dictionary(faturalar.map { ($0.faturaNo.uppercased(), $0) }, uniquingKeysWith: { first, _ in first })
-        let cal = Calendar.current
-        let todayStart = cal.startOfDay(for: Date())
+        async let carilerTask: [CariKart]? = try? await SupabaseService.shared.fetchCariler()
+        async let hareketlerTask: [CariHareket]? = try? await SupabaseService.shared.fetch(from: "cari_hareketler", orderBy: "tarih.asc", limit: 10000)
+        async let faturalarTask: [Fatura]? = try? await SupabaseService.shared.fetchFaturalar()
 
-        var built: [CariVadeAgingCard] = []
+        let fetchedCariler = await carilerTask
+        let fetchedHareketler = await hareketlerTask
+        let fetchedFaturalar = await faturalarTask
 
-        for cari in cariler {
-            let signedBal = cari.signedBakiye
-            if abs(signedBal) <= 0.01 { continue }
+        let cariler = fetchedCariler ?? DataStore.shared.cariler
+        let hareketler = fetchedHareketler ?? []
+        let faturalar = fetchedFaturalar ?? DataStore.shared.faturalar
 
-            let cariHars = hareketler.filter { $0.cariId == cari.id }
-            let isMusteri = !(cari.cariTuru ?? "").localizedCaseInsensitiveContains("tedarik") && !(cari.grup ?? "").localizedCaseInsensitiveContains("tedarik")
-            let isAlacakSide = signedBal > 0
-            let isTers = (isMusteri && signedBal < 0) || (!isMusteri && signedBal > 0)
-
-            var openItems: [(evrak: String, tarih: Date, vade: Date, kalan: Double)] = []
-            var totalPayments = 0.0
-
-            let sortedHars = cariHars.sorted { ($0.tarih ?? "") < ($1.tarih ?? "") }
-            for h in sortedHars {
-                let hDate = AppFormatters.parseDate(String((h.tarih ?? "").prefix(10))) ?? todayStart
-                let matchedFatura = h.faturaId.flatMap { faturaById[String($0)] }
-                    ?? (h.belgeNo.flatMap { faturaByNo[$0.uppercased()] })
-                let vadeDate = matchedFatura.flatMap { AppFormatters.parseDate(String(($0.vadeTarihi ?? $0.tarih).prefix(10))) }
-                    ?? cal.date(byAdding: .day, value: cari.vadeGunu ?? 30, to: hDate)
-                    ?? hDate
-
-                if isAlacakSide {
-                    if h.borc > 0 {
-                        openItems.append((h.belgeNo ?? matchedFatura?.faturaNo ?? "Fatura", hDate, vadeDate, h.borc))
-                    } else if h.alacak > 0 {
-                        totalPayments += h.alacak
-                    }
-                } else {
-                    if h.alacak > 0 {
-                        openItems.append((h.belgeNo ?? matchedFatura?.faturaNo ?? "Fatura", hDate, vadeDate, h.alacak))
-                    } else if h.borc > 0 {
-                        totalPayments += h.borc
-                    }
-                }
-            }
-
-            // FIFO mahsup
-            openItems.sort { $0.vade < $1.vade }
-            var remainingPayment = totalPayments
-            var kirilimlar: [CariVadeAgingBreakdown] = []
-
-            for item in openItems {
-                var kalan = item.kalan
-                if remainingPayment > 0 {
-                    let deducted = min(kalan, remainingPayment)
-                    kalan -= deducted
-                    remainingPayment -= deducted
-                }
-                if kalan > 0.01 {
-                    let vadeStart = cal.startOfDay(for: item.vade)
-                    let gecikme = cal.dateComponents([.day], from: vadeStart, to: todayStart).day ?? 0
-                    kirilimlar.append(CariVadeAgingBreakdown(
-                        evrakNo: item.evrak,
-                        faturaTarihi: AppFormatters.shortDate.string(from: item.tarih),
-                        vadeTarihi: AppFormatters.shortDate.string(from: item.vade),
-                        kalanTutar: kalan,
-                        gecikmeGun: gecikme
-                    ))
-                }
-            }
-
-            let oldest = kirilimlar.first
-            let maxGecikme = oldest?.gecikmeGun ?? 0
-            let oldestVadeStr = oldest?.vadeTarihi ?? AppFormatters.shortDate.string(from: todayStart)
-
-            built.append(CariVadeAgingCard(
-                id: cari.id,
-                cari: cari,
-                isAlacak: isAlacakSide,
-                isTersBakiye: isTers,
-                netBakiye: abs(signedBal),
-                enEskiVadeTarihi: oldestVadeStr,
-                gecikmeGun: maxGecikme,
-                kirilimlar: kirilimlar
-            ))
-        }
-
-        built.sort { $0.gecikmeGun > $1.gecikmeGun }
+        let computed = CariVadeAgingService.calculate(
+            cariler: cariler,
+            hareketler: hareketler,
+            faturalar: faturalar
+        )
 
         await MainActor.run {
-            self.agingCards = built
+            self.summaries = computed
             self.isLoading = false
         }
     }
 
-    private func sendWhatsAppReminder(for card: CariVadeAgingCard) {
-        let msg = "Sayın \(card.cari.unvan), güncel \(AppFormatters.money(card.netBakiye)) bakiyenizin en eski vadesi \(card.enEskiVadeTarihi) tarihindedir. Bilgilerinize sunar, iyi çalışmalar dileriz."
+    private func exportVadePDF() {
+        #if canImport(UIKit)
+        let targetList = filteredCards
+        guard !targetList.isEmpty else { return }
+
+        Task { @MainActor in
+            isGeneratingPDF = true
+            let headers = [
+                "Tür", "Cari Kodu", "Cari Ünvanı", "En Eski Vade",
+                "Son Tahsilat / Ödeme", "Toplam Kalan", "Vadesi Geçmiş",
+                "Vade Durumu", "Tarih Dağılımı"
+            ]
+            let rows: [[String]] = targetList.map { item in
+                [
+                    item.tur,
+                    item.cariKod.isEmpty ? "CARİ-\(item.cariId)" : item.cariKod,
+                    item.cariAdi,
+                    AppFormatters.shortDate.string(from: item.enEskiAcikVadeTarihi),
+                    item.sonOdemeText,
+                    AppFormatters.money(item.acikBakiye),
+                    AppFormatters.money(item.vadesiGecmisTutar),
+                    item.durumText,
+                    item.kirilimOzetText.isEmpty ? item.altBilgiText : item.kirilimOzetText
+                ]
+            }
+            let subtitle = "Filtre: \(selectedFilter) · \(targetList.count) Cari"
+            let data: Data
+            if let remote = await PDFService.shared.fetchRemoteGenericTablePDF(
+                title: "CARİ VADE TAKİP RAPORU",
+                headers: headers,
+                rows: rows,
+                subtitle: subtitle
+            ) {
+                data = remote
+            } else {
+                data = PDFService.shared.generateGenericReportPDF(
+                    title: "CARİ VADE TAKİP RAPORU",
+                    subtitle: subtitle,
+                    headers: headers,
+                    rows: rows
+                )
+            }
+            isGeneratingPDF = false
+            pdfPreviewItem = PDFPreviewItem(
+                title: "Cari Vade Takip Raporu",
+                data: data,
+                fileName: "CariVadeRaporu_\(AppFormatters.isoDate.string(from: Date())).pdf"
+            )
+        }
+        #endif
+    }
+
+    private func exportVadeCSV() {
+        #if canImport(UIKit)
+        let targetList = filteredCards
+        guard !targetList.isEmpty else { return }
+
+        let bom = "\u{FEFF}"
+        let header = "Tür;Cari Kodu;Cari Adı;En Eski Açık Vade;Son Ödeme/Tahsilat;Toplam Kalan;Vadesi Geçmiş Tutar;Vade Durumu;Tarih Dağılımı;Detay\n"
+        let csvRows = targetList.map { x in
+            let safeAdi = x.cariAdi.replacingOccurrences(of: ";", with: ",")
+            let safeKirilim = x.kirilimOzetText.replacingOccurrences(of: ";", with: ",")
+            let safeAlt = x.altBilgiText.replacingOccurrences(of: ";", with: ",")
+            return "\(x.tur);\(x.cariKod);\"\(safeAdi)\";\(AppFormatters.shortDate.string(from: x.enEskiAcikVadeTarihi));\(x.sonOdemeText);\(String(format: "%.2f", x.acikBakiye));\(String(format: "%.2f", x.vadesiGecmisTutar));\(x.durumText);\"\(safeKirilim)\";\"\(safeAlt)\""
+        }.joined(separator: "\n")
+
+        let fileName = "CariVadeTakip_\(AppFormatters.isoDate.string(from: Date())).csv"
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try (bom + header + csvRows).write(to: tempURL, atomically: true, encoding: .utf8)
+            let av = UIActivityViewController(activityItems: [tempURL], applicationActivities: nil)
+            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+               let rootVC = windowScene.windows.first(where: { $0.isKeyWindow })?.rootViewController ?? windowScene.windows.first?.rootViewController {
+                var topVC = rootVC
+                while let presented = topVC.presentedViewController {
+                    topVC = presented
+                }
+                if let popover = av.popoverPresentationController {
+                    popover.sourceView = topVC.view
+                    popover.sourceRect = CGRect(x: topVC.view.bounds.midX, y: topVC.view.bounds.midY, width: 0, height: 0)
+                    popover.permittedArrowDirections = []
+                }
+                topVC.present(av, animated: true)
+            }
+        } catch {
+            print("[VadeTakipView] CSV dışa aktarım hatası: \(error)")
+        }
+        #endif
+    }
+
+    private func sendWhatsAppReminder(for item: CariVadeSummary) {
+        let phone = (item.cari.gsm ?? item.cari.telefon ?? "").filter { $0.isNumber }
+        var formattedPhone = phone
+        if formattedPhone.hasPrefix("0") {
+            formattedPhone = "90" + formattedPhone.dropFirst()
+        } else if !formattedPhone.hasPrefix("90") && !formattedPhone.isEmpty {
+            formattedPhone = "90" + formattedPhone
+        }
+
+        let vadeStr = AppFormatters.shortDate.string(from: item.enEskiAcikVadeTarihi)
+        let msg = "Sayın \(item.cariAdi), güncel \(AppFormatters.money(item.acikBakiye)) bakiyenizin en eski vadesi \(vadeStr) tarihindedir (\(item.durumText)). Bilgilerinize sunar, iyi çalışmalar dileriz."
         let encoded = msg.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        if let url = URL(string: "https://wa.me/?text=\(encoded)") {
+        let urlStr = !formattedPhone.isEmpty ? "https://wa.me/\(formattedPhone)?text=\(encoded)" : "https://wa.me/?text=\(encoded)"
+        if let url = URL(string: urlStr) {
             #if canImport(UIKit)
             UIApplication.shared.open(url)
             #endif
         }
+    }
+}
+
+private struct VadeBreakdownSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let item: CariVadeSummary
+    let onGoToEkstre: () -> Void
+
+    private var badgeColor: Color {
+        switch item.badgeKind {
+        case "CustomerReceivable": return AppTheme.success
+        case "SupplierDebt": return AppTheme.danger
+        case "SupplierPrepayment": return AppTheme.info
+        default: return AppTheme.purple
+        }
+    }
+
+    private func sliceStatusColor(_ statusKind: String) -> Color {
+        switch statusKind {
+        case "Overdue": return AppTheme.danger
+        case "Today": return AppTheme.warning
+        case "Upcoming": return AppTheme.info
+        default: return AppTheme.purple
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color(hex: "09090B").ignoresSafeArea()
+
+                VStack(spacing: 14) {
+                    // Header Info
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            StatusBadge(title: item.tur, color: badgeColor)
+                            Text("FIFO Açık Bakiye Tarih Dağılımı")
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.textMuted)
+                        }
+                        Text(item.cariAdi)
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+
+                    // 3 Summary Boxes (Desktop Parity)
+                    HStack(spacing: 8) {
+                        summaryBox(
+                            title: "TOPLAM FATURA / BORÇ",
+                            value: AppFormatters.money(item.toplamOlusanTutar),
+                            accent: AppTheme.textSecondary
+                        )
+                        summaryBox(
+                            title: "ÖDENEN / TAHSİL EDİLEN",
+                            value: AppFormatters.money(item.toplamKapananTutar),
+                            accent: AppTheme.success
+                        )
+                        summaryBox(
+                            title: "AÇIK KALAN BAKİYE",
+                            value: AppFormatters.money(item.acikBakiye),
+                            accent: AppTheme.warning
+                        )
+                    }
+                    .padding(.horizontal)
+
+                    // FIFO Open Slices List
+                    ScrollView {
+                        LazyVStack(spacing: 8) {
+                            ForEach(item.acikKalemler) { slice in
+                                let sColor = sliceStatusColor(slice.statusKind)
+                                VStack(spacing: 8) {
+                                    HStack(alignment: .top) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(slice.evrakNo)
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundColor(.white)
+                                            Text("Vade: \(AppFormatters.shortDate.string(from: slice.vadeTarihi)) · İşlem: \(AppFormatters.shortDate.string(from: slice.islemTarihi))")
+                                                .font(.system(size: 10.5))
+                                                .foregroundColor(AppTheme.textMuted)
+                                        }
+                                        Spacer()
+                                        HStack(spacing: 5) {
+                                            Circle().fill(sColor).frame(width: 6, height: 6)
+                                            Text(slice.durumText)
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .foregroundColor(sColor)
+                                        }
+                                    }
+
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text("Fatura Tutarı").font(.system(size: 9)).foregroundColor(AppTheme.textMuted)
+                                            Text(AppFormatters.money(slice.orijinalTutar)).font(.system(size: 11.5, weight: .semibold)).foregroundColor(AppTheme.textSecondary)
+                                        }
+                                        Spacer()
+                                        VStack(alignment: .center, spacing: 1) {
+                                            Text("Kapanan").font(.system(size: 9)).foregroundColor(AppTheme.textMuted)
+                                            Text(AppFormatters.money(slice.kapananTutar)).font(.system(size: 11.5, weight: .semibold)).foregroundColor(AppTheme.success)
+                                        }
+                                        Spacer()
+                                        VStack(alignment: .trailing, spacing: 1) {
+                                            Text("Kalan Açık").font(.system(size: 9)).foregroundColor(AppTheme.textMuted)
+                                            Text(AppFormatters.money(slice.kalanTutar)).font(.system(size: 12.5, weight: .heavy)).foregroundColor(.white)
+                                        }
+                                    }
+                                }
+                                .padding(12)
+                                .background(Color(hex: "121216"))
+                                .cornerRadius(12)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+
+                    // Footer
+                    VStack(spacing: 10) {
+                        Text("Tahsilat ve ödemeler FIFO kuralıyla en eski vadeden başlayarak düşülür.")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(AppTheme.textMuted)
+                            .multilineTextAlignment(.center)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                onGoToEkstre()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("Carinin Ekstresine Git")
+                                    Image(systemName: "arrow.right")
+                                }
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(AppTheme.primary)
+                                .cornerRadius(10)
+                            }
+
+                            Button {
+                                dismiss()
+                            } label: {
+                                Text("Kapat")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 12)
+                                    .background(Color.white.opacity(0.1))
+                                    .cornerRadius(10)
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 12)
+                }
+                .padding(.top, 12)
+            }
+            .navigationTitle("Vade Dağılımı")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Kapat") { dismiss() }
+                        .foregroundColor(Color(hex: "60A5FA"))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func summaryBox(title: String, value: String, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundColor(accent)
+                .lineLimit(2)
+            Text(value)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(accent.opacity(0.1))
+        .cornerRadius(10)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.3), lineWidth: 1))
     }
 }

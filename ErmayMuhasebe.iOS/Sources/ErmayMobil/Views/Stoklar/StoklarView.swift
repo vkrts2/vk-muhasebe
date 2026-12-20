@@ -32,6 +32,7 @@ public struct StoklarView: View {
     
     // Filters & Paging State
     @State private var filterKod: String = ""
+    @State private var filterGrup: String = ""
     @State private var onlyWithBalance: Bool = false
     @State private var selectedStokIds: [String] = []
     @State private var selectedStok: StokKart? = nil
@@ -39,7 +40,7 @@ public struct StoklarView: View {
     // Form State (Exact to StoklarScreen.tsx)
     @State private var editStokKodu: String = ""
     @State private var editStokAdi: String = ""
-    @State private var editKategori: String = "Rulman"
+    @State private var editKategori: String = ""
     @State private var editBirim: String = "Adet"
     @State private var editOrtalamaAlisFiyati: String = "0"
     @State private var editAlisFiyati: String = "0"
@@ -58,6 +59,8 @@ public struct StoklarView: View {
     @State private var isDateFilterActive: Bool = false
     @State private var showGroupModal: Bool = false
     @State private var newGroupName: String = ""
+    @State private var groupErrorMessage: String? = nil
+    @FocusState private var isStokAdiFocused: Bool
     @State private var showManualIslemModal: Bool = false
     @State private var editingHareketId: String? = nil
     @State private var manualIslemTur: String = "GİRİŞ"
@@ -70,9 +73,19 @@ public struct StoklarView: View {
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
     @State private var isGeneratingPDF: Bool = false
     
-    // Groups & Units
-    @State private var gruplar: [String] = ["Genel", "Rulman", "Sızdırmazlık", "Madeni Yağ", "Bağlantı"]
+    // Units (Gruplar DataStore.shared.stokGruplar üzerinden senkronize edilir)
     private let birimler = ["Adet", "Kg", "Mt", "M2"]
+
+    private var pickerGruplar: [String] {
+        var list = dataStore.stokGruplar
+        let trimmed = editKategori.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trLocale = Locale(identifier: "tr_TR")
+        if !trimmed.isEmpty,
+           !list.contains(where: { $0.lowercased(with: trLocale) == trimmed.lowercased(with: trLocale) }) {
+            list.append(trimmed)
+        }
+        return list
+    }
     
     public init() {}
     
@@ -100,6 +113,12 @@ public struct StoklarView: View {
                     (s.grupAdi ?? "").localizedCaseInsensitiveContains(filterKod)
                 if !matchText { return false }
             }
+            if !filterGrup.isEmpty {
+                let grp = (s.grupAdi ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if grp.lowercased(with: Locale(identifier: "tr_TR")) != filterGrup.lowercased(with: Locale(identifier: "tr_TR")) {
+                    return false
+                }
+            }
             if onlyWithBalance && s.mevcutMiktar <= 0 { return false }
             return true
         }
@@ -113,6 +132,7 @@ public struct StoklarView: View {
         ZStack {
             LiquidGlassWallpaperView()
             
+            ScrollViewReader { scrollProxy in
             ScrollView(showsIndicators: false) {
                     VStack(spacing: 16) {
                         
@@ -178,6 +198,18 @@ public struct StoklarView: View {
                                         .padding(.vertical, 8)
                                         .background(onlyWithBalance ? Color(hex: "2563EB") : Color.white.opacity(0.05))
                                         .cornerRadius(10)
+                                }
+                            }
+
+                            // Grup Filtresi (Masaüstü FilterGrup ile senkron)
+                            if !dataStore.stokGruplar.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        grupFilterChip(title: "Tüm Gruplar", value: "")
+                                        ForEach(dataStore.stokGruplar, id: \.self) { g in
+                                            grupFilterChip(title: g, value: g)
+                                        }
+                                    }
                                 }
                             }
                             
@@ -315,7 +347,19 @@ public struct StoklarView: View {
                                 fieldRow(label: "Kodu", text: $editStokKodu, placeholder: "Stok Kodu")
                                 
                                 // Stok Adı
-                                fieldRow(label: "Stok Adı", text: $editStokAdi, placeholder: "Stok Adı")
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Stok Adı").font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "8E8E93"))
+                                    TextField("Stok Adı", text: $editStokAdi)
+                                        .focused($isStokAdiFocused)
+                                        .font(.system(size: 13))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 8)
+                                        .background(Color.white.opacity(0.05))
+                                        .cornerRadius(8)
+                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                                }
+                                .frame(maxWidth: .infinity)
                                 
                                 // Grup & Birim
                                 HStack(spacing: 10) {
@@ -328,7 +372,8 @@ public struct StoklarView: View {
                                             }
                                         }
                                         Picker("Grup", selection: $editKategori) {
-                                            ForEach(gruplar, id: \.self) { g in Text(g).tag(g) }
+                                            Text("Grup Seçiniz").tag("")
+                                            ForEach(pickerGruplar, id: \.self) { g in Text(g).tag(g) }
                                         }
                                         .pickerStyle(.menu)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -379,7 +424,15 @@ public struct StoklarView: View {
                                     desktopActionBtn(title: "Kaydet", icon: "checkmark", color: Color(hex: "10B981")) {
                                         handleSaveStok()
                                     }
-                                    desktopActionBtn(title: "Düzen", icon: "square.and.pencil", color: Color(hex: "60A5FA"), enabled: isEditMode) {}
+                                    desktopActionBtn(title: "Düzen", icon: "square.and.pencil", color: Color(hex: "60A5FA"), enabled: isEditMode) {
+                                        if let sel = selectedStok {
+                                            fillForm(from: sel)
+                                            withAnimation {
+                                                scrollProxy.scrollTo("stokFormSection", anchor: .top)
+                                            }
+                                            isStokAdiFocused = true
+                                        }
+                                    }
                                     desktopActionBtn(title: "Sil", icon: "trash.fill", color: Color(hex: "EF4444"), enabled: isEditMode) {
                                         showDeleteConfirm = true
                                     }
@@ -464,6 +517,7 @@ public struct StoklarView: View {
                                 }
                             }
                         }
+                        .id("stokFormSection")
                         .padding(16)
                         .background(Color(hex: "121216"))
                         .cornerRadius(20)
@@ -473,6 +527,7 @@ public struct StoklarView: View {
                     }
                     .padding(.horizontal, 16)
                 }
+            }
             }
             .navigationBarHidden(true)
             .sheet(isPresented: $showManualIslemModal) {
@@ -516,22 +571,40 @@ public struct StoklarView: View {
                 TextField("Grup Adı...", text: $newGroupName)
                 Button("Ekle") {
                     let trimmed = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
-                    if !gruplar.contains(trimmed) {
-                        gruplar.append(trimmed)
-                    }
-                    editKategori = trimmed
                     newGroupName = ""
+                    guard !trimmed.isEmpty else { return }
+
+                    let trLocale = Locale(identifier: "tr_TR")
+                    if let existing = dataStore.stokGruplar.first(where: { $0.lowercased(with: trLocale) == trimmed.lowercased(with: trLocale) }) {
+                        editKategori = existing
+                        NotificationCenter.default.post(
+                            name: .userToastNotification,
+                            object: nil,
+                            userInfo: ["message": "'\(existing)' grubu zaten mevcut."]
+                        )
+                        return
+                    }
+
+                    editKategori = trimmed
                     Task {
-                        let payload: [String: Any] = [
-                            "uuid": UUID().uuidString.lowercased(),
-                            "tenant_id": SupabaseService.shared.tenantId,
-                            "grup_adi": trimmed,
-                            "ad": trimmed,
-                            "is_deleted": false
-                        ]
-                        if let data = try? JSONSerialization.data(withJSONObject: payload) {
-                            try? await SupabaseService.shared.insertRaw(into: "stok_gruplar", data: data)
+                        do {
+                            try await dataStore.saveStokGrupIfNeeded(trimmed)
+                            await MainActor.run {
+                                if let canonical = dataStore.stokGruplar.first(where: { $0.lowercased(with: trLocale) == trimmed.lowercased(with: trLocale) }) {
+                                    editKategori = canonical
+                                } else {
+                                    editKategori = trimmed
+                                }
+                            }
+                        } catch {
+                            await MainActor.run {
+                                groupErrorMessage = "Stok grubu eklenemedi: \(error.localizedDescription)"
+                                NotificationCenter.default.post(
+                                    name: .userToastNotification,
+                                    object: nil,
+                                    userInfo: ["message": "Stok grubu eklenemedi: \(error.localizedDescription)"]
+                                )
+                            }
                         }
                     }
                 }
@@ -540,6 +613,14 @@ public struct StoklarView: View {
                 }
             } message: {
                 Text("Yeni stok grubu adını giriniz.")
+            }
+            .alert("Grup Hatası", isPresented: Binding(
+                get: { groupErrorMessage != nil },
+                set: { if !$0 { groupErrorMessage = nil } }
+            )) {
+                Button("Tamam", role: .cancel) { groupErrorMessage = nil }
+            } message: {
+                Text(groupErrorMessage ?? "")
             }
             .alert("Stok Kartını Sil", isPresented: $showDeleteConfirm) {
                 Button("Sil", role: .destructive) {
@@ -591,27 +672,11 @@ public struct StoklarView: View {
     
     private func loadLiveStoklar() async {
         await dataStore.loadStoklarCacheFirst(forceCloudRefresh: true)
-        self.stoklar = dataStore.stoklar
-        
-        struct StokGrupRow: Decodable {
-            let grup_adi: String?
-            let ad: String?
-        }
-        let remoteGroups: [StokGrupRow] = (try? await SupabaseService.shared.fetch(from: "stok_gruplar")) ?? []
-        var mergedGroups = Set<String>(["Genel", "Rulman", "Sızdırmazlık", "Madeni Yağ", "Bağlantı"])
-        for rg in remoteGroups {
-            if let g = (rg.grup_adi ?? rg.ad)?.trimmingCharacters(in: .whitespacesAndNewlines), !g.isEmpty {
-                mergedGroups.insert(g)
-            }
-        }
-        for s in self.stoklar {
-            if let g = s.grupAdi?.trimmingCharacters(in: .whitespacesAndNewlines), !g.isEmpty {
-                mergedGroups.insert(g)
-            }
-        }
-        let sortedGroups = Array(mergedGroups).sorted()
         await MainActor.run {
-            self.gruplar = sortedGroups
+            self.stoklar = dataStore.stoklar
+            if self.selectedStok == nil && self.editKategori.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                self.editKategori = dataStore.stokGruplar.first ?? ""
+            }
         }
     }
     
@@ -692,15 +757,26 @@ public struct StoklarView: View {
         .opacity(enabled ? 1 : 0.4)
     }
     
-    private func handleSelectStok(_ item: StokKart) {
-        if selectedStok?.id == item.id {
-            handleCreateNew()
-            return
+    private func grupFilterChip(title: String, value: String) -> some View {
+        let isSelected = filterGrup.lowercased(with: Locale(identifier: "tr_TR")) == value.lowercased(with: Locale(identifier: "tr_TR"))
+        return Button {
+            filterGrup = value
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
+                .foregroundColor(isSelected ? .white : Color(hex: "94A3B8"))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(isSelected ? Color(hex: "2563EB") : Color.white.opacity(0.05))
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? Color(hex: "60A5FA") : Color.white.opacity(0.06), lineWidth: 1))
         }
-        selectedStok = item
+    }
+
+    private func fillForm(from item: StokKart) {
         editStokKodu = item.stokKodu ?? ""
         editStokAdi = item.stokAdi
-        editKategori = item.grupAdi ?? "Genel"
+        editKategori = item.grupAdi?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         editBirim = item.birim ?? "Adet"
         editAlisFiyati = String(item.alisFiyati)
         editOrtalamaAlisFiyati = String(item.alisFiyati)
@@ -708,6 +784,15 @@ public struct StoklarView: View {
         editOrtalamaSatisFiyati = String(item.satisFiyati)
         editKdv = String(Int(item.kdvOrani))
         editAcilisBakiye = String(item.mevcutMiktar)
+    }
+
+    private func handleSelectStok(_ item: StokKart) {
+        if selectedStok?.id == item.id {
+            handleCreateNew()
+            return
+        }
+        selectedStok = item
+        fillForm(from: item)
         
         hareketler = []
         Task {
@@ -720,7 +805,7 @@ public struct StoklarView: View {
         selectedHareket = nil
         editStokKodu = "STK-\(Int.random(in: 100...999))"
         editStokAdi = ""
-        editKategori = "Genel"
+        editKategori = dataStore.stokGruplar.first ?? ""
         editBirim = "Adet"
         editAlisFiyati = "0"
         editOrtalamaAlisFiyati = "0"
@@ -732,11 +817,16 @@ public struct StoklarView: View {
     }
     
     private func handleSaveStok() {
-        guard !editStokAdi.isEmpty else { return }
+        let trimmedAdi = editStokAdi.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAdi.isEmpty else {
+            NotificationCenter.default.post(name: .userToastNotification, object: nil, userInfo: ["message": "Stok adı boş olamaz."])
+            return
+        }
+        let cleanGrup = editKategori.trimmingCharacters(in: .whitespacesAndNewlines)
         if var sel = selectedStok {
-            sel.stokAdi = editStokAdi
+            sel.stokAdi = trimmedAdi
             sel.stokKodu = editStokKodu
-            sel.grupAdi = editKategori
+            sel.grupAdi = cleanGrup.isEmpty ? nil : cleanGrup
             sel.birim = editBirim
             sel.alisFiyati = Double(editAlisFiyati.replacingOccurrences(of: ",", with: ".")) ?? 0
             sel.satisFiyati = Double(editSatisFiyati.replacingOccurrences(of: ",", with: ".")) ?? 0
@@ -747,6 +837,9 @@ public struct StoklarView: View {
             selectedStok = sel
             Task {
                 do {
+                    if !cleanGrup.isEmpty {
+                        try await dataStore.saveStokGrupIfNeeded(cleanGrup)
+                    }
                     try await DataStore.shared.saveStok(sel, isUpdate: true)
                     await loadLiveStoklar()
                 } catch {
@@ -760,8 +853,8 @@ public struct StoklarView: View {
             let newItem = StokKart(
                 id: "",
                 stokKodu: generatedKod,
-                stokAdi: editStokAdi,
-                grupAdi: editKategori,
+                stokAdi: trimmedAdi,
+                grupAdi: cleanGrup.isEmpty ? nil : cleanGrup,
                 birim: editBirim,
                 alisFiyati: Double(editAlisFiyati.replacingOccurrences(of: ",", with: ".")) ?? 0,
                 satisFiyati: Double(editSatisFiyati.replacingOccurrences(of: ",", with: ".")) ?? 0,
@@ -772,6 +865,9 @@ public struct StoklarView: View {
             selectedStok = newItem
             Task {
                 do {
+                    if !cleanGrup.isEmpty {
+                        try await dataStore.saveStokGrupIfNeeded(cleanGrup)
+                    }
                     try await DataStore.shared.saveStok(newItem, isUpdate: false)
                     await loadLiveStoklar()
                     await MainActor.run {
@@ -940,7 +1036,7 @@ public struct StoklarView: View {
                         .lineLimit(1)
                     
                     HStack(spacing: 6) {
-                        Text("\(item.stokKodu ?? "KODSUZ") • \(item.grupAdi ?? "Genel")")
+                        Text("\(item.stokKodu ?? "KODSUZ") • \((item.grupAdi?.isEmpty == false) ? item.grupAdi! : "Grupsuz")")
                             .font(.system(size: 11))
                             .foregroundColor(Color(hex: "8E8E93"))
                         

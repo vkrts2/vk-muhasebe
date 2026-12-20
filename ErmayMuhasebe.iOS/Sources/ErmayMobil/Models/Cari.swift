@@ -33,6 +33,9 @@ public struct CariKart: Identifiable, Codable, Hashable {
     public var aciklama: String?
     public var isDeleted: Bool = false
     public var deletedAt: String? = nil
+    public var devirBorc: Double?
+    public var devirAlacak: Double?
+    public var kayitTarihi: String?
     
     /// Signed balance helper: positive = Borçlu ('B'), negative = Alacaklı ('A').
     /// Handles legacy rows where bakiye > 0 and bakiyeTuru == "A".
@@ -100,6 +103,10 @@ public struct CariKart: Identifiable, Codable, Hashable {
         case syncGuid = "sync_guid"
         case uuid
         case tenantId = "tenant_id"
+        case devirBorc = "devir_borc"
+        case devirAlacak = "devir_alacak"
+        case kayitTarihi = "kayit_tarihi"
+        case olusturmaTarihi = "olusturma_tarihi"
     }
     
     public init(
@@ -134,7 +141,10 @@ public struct CariKart: Identifiable, Codable, Hashable {
         syncGuid: String? = UUID().uuidString,
         tenantId: String? = nil,
         isDeleted: Bool = false,
-        deletedAt: String? = nil
+        deletedAt: String? = nil,
+        devirBorc: Double? = nil,
+        devirAlacak: Double? = nil,
+        kayitTarihi: String? = nil
     ) {
         self.id = id
         self.cariKodu = cariKodu
@@ -168,6 +178,9 @@ public struct CariKart: Identifiable, Codable, Hashable {
         self.tenantId = tenantId
         self.isDeleted = isDeleted
         self.deletedAt = deletedAt
+        self.devirBorc = devirBorc
+        self.devirAlacak = devirAlacak
+        self.kayitTarihi = kayitTarihi ?? olusturmaTarihi
     }
     
     // Robust decoding for Supabase Int/String PK and alias tolerance
@@ -239,7 +252,28 @@ public struct CariKart: Identifiable, Codable, Hashable {
         self.iban = try? c.decode(String.self, forKey: .iban)
         self.aciklama = (try? c.decode(String.self, forKey: .aciklama)) ?? (try? c.decode(String.self, forKey: .notlar))
         self.islemTarihi = nil
-        self.olusturmaTarihi = nil
+        let decodedOlusturma = try? c.decodeIfPresent(String.self, forKey: .olusturmaTarihi)
+        let decodedKayit = try? c.decodeIfPresent(String.self, forKey: .kayitTarihi)
+        self.olusturmaTarihi = decodedOlusturma
+        self.kayitTarihi = decodedKayit ?? decodedOlusturma
+        if let dDevirB = try? c.decodeIfPresent(Double.self, forKey: .devirBorc) {
+            self.devirBorc = dDevirB
+        } else if let iDevirB = try? c.decodeIfPresent(Int.self, forKey: .devirBorc) {
+            self.devirBorc = Double(iDevirB)
+        } else if let sDevirB = try? c.decodeIfPresent(String.self, forKey: .devirBorc), let p = Double(sDevirB) {
+            self.devirBorc = p
+        } else {
+            self.devirBorc = nil
+        }
+        if let dDevirA = try? c.decodeIfPresent(Double.self, forKey: .devirAlacak) {
+            self.devirAlacak = dDevirA
+        } else if let iDevirA = try? c.decodeIfPresent(Int.self, forKey: .devirAlacak) {
+            self.devirAlacak = Double(iDevirA)
+        } else if let sDevirA = try? c.decodeIfPresent(String.self, forKey: .devirAlacak), let p = Double(sDevirA) {
+            self.devirAlacak = p
+        } else {
+            self.devirAlacak = nil
+        }
         self.aktif = (try? c.decode(Bool.self, forKey: .isActive)) ?? (try? c.decode(Bool.self, forKey: .aktif)) ?? true
         self.syncGuid = (try? c.decode(String.self, forKey: .uuid)) ?? (try? c.decode(String.self, forKey: .syncGuid))
         self.tenantId = try? c.decode(String.self, forKey: .tenantId)
@@ -292,6 +326,9 @@ public struct CariKart: Identifiable, Codable, Hashable {
         try container.encode(aktif ?? true, forKey: .aktif)
         try container.encode(isDeleted, forKey: .isDeleted)
         try container.encodeIfPresent(deletedAt, forKey: .deletedAt)
+        try container.encodeIfPresent(devirBorc, forKey: .devirBorc)
+        try container.encodeIfPresent(devirAlacak, forKey: .devirAlacak)
+        try container.encodeIfPresent(kayitTarihi, forKey: .kayitTarihi)
     }
 }
 
@@ -319,10 +356,17 @@ public struct CariHareket: Identifiable, Codable, Hashable {
     public var faturaId: String?
     public var vadeTarihi: String?
     public var syncGuid: String?
+    public var cariUuid: String?
+    public var faturaUuid: String?
+    public var refId: String?
+    public var isDeleted: Bool = false
+
+    public var evrakNo: String? { belgeNo }
     
     enum CodingKeys: String, CodingKey {
         case id
         case cariId = "cari_id"
+        case cariUuid = "cari_uuid"
         case tarih
         case belgeNo = "belge_no"
         case evrakNo = "evrak_no"
@@ -332,11 +376,15 @@ public struct CariHareket: Identifiable, Codable, Hashable {
         case alacak
         case bakiye
         case vadeTarihi = "vade_tarihi"
+        case vade
         case faturaId = "fatura_id"
+        case faturaUuid = "fatura_uuid"
+        case refId = "ref_id"
         case cariUnvan = "cari_unvan"
         case tenantId = "tenant_id"
         case syncGuid = "sync_guid"
         case uuid
+        case isDeleted = "is_deleted"
     }
     
     public init(
@@ -349,7 +397,13 @@ public struct CariHareket: Identifiable, Codable, Hashable {
         borc: Double = 0.0,
         alacak: Double = 0.0,
         bakiye: Double = 0.0,
-        syncGuid: String? = UUID().uuidString
+        syncGuid: String? = UUID().uuidString,
+        cariUuid: String? = nil,
+        faturaUuid: String? = nil,
+        refId: String? = nil,
+        faturaId: String? = nil,
+        vadeTarihi: String? = nil,
+        isDeleted: Bool = false
     ) {
         self.id = id
         self.cariId = cariId
@@ -361,6 +415,12 @@ public struct CariHareket: Identifiable, Codable, Hashable {
         self.alacak = alacak
         self.bakiye = bakiye
         self.syncGuid = syncGuid
+        self.cariUuid = cariUuid
+        self.faturaUuid = faturaUuid
+        self.refId = refId
+        self.faturaId = faturaId
+        self.vadeTarihi = vadeTarihi
+        self.isDeleted = isDeleted
     }
     
     // Robust decoding for Supabase
@@ -418,7 +478,11 @@ public struct CariHareket: Identifiable, Codable, Hashable {
         } else {
             self.faturaId = try? c.decode(String.self, forKey: .faturaId)
         }
-        self.vadeTarihi = try? c.decode(String.self, forKey: .vadeTarihi)
+        self.vadeTarihi = (try? c.decodeIfPresent(String.self, forKey: .vadeTarihi)) ?? (try? c.decodeIfPresent(String.self, forKey: .vade))
+        self.cariUuid = try? c.decodeIfPresent(String.self, forKey: .cariUuid)
+        self.faturaUuid = try? c.decodeIfPresent(String.self, forKey: .faturaUuid)
+        self.refId = try? c.decodeIfPresent(String.self, forKey: .refId)
+        self.isDeleted = (try? c.decodeIfPresent(Bool.self, forKey: .isDeleted)) ?? false
         self.syncGuid = (try? c.decode(String.self, forKey: .syncGuid)) ?? (try? c.decode(String.self, forKey: .uuid))
     }
     
@@ -435,6 +499,10 @@ public struct CariHareket: Identifiable, Codable, Hashable {
         if let cid = cariId, let intCid = Int(cid) {
             try container.encode(intCid, forKey: .cariId)
         }
+        try container.encodeIfPresent(cariUuid, forKey: .cariUuid)
+        try container.encodeIfPresent(faturaUuid, forKey: .faturaUuid)
+        try container.encodeIfPresent(refId, forKey: .refId)
+        try container.encodeIfPresent(vadeTarihi, forKey: .vadeTarihi)
         try container.encodeIfPresent(tarih, forKey: .tarih)
         try container.encodeIfPresent(belgeNo, forKey: .belgeNo)
         try container.encodeIfPresent(belgeNo, forKey: .evrakNo)

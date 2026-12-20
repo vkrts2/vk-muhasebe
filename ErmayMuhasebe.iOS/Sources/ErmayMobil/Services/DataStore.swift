@@ -10,6 +10,7 @@ public final class DataStore: ObservableObject {
     // Published State for SwiftUI Direct Binding (Pure In-Memory, Backed by Direct PostgreSQL)
     @Published public var cariler: [CariKart] = []
     @Published public var stoklar: [StokKart] = []
+    @Published public var stokGruplar: [String] = []
     @Published public var faturalar: [Fatura] = []
 
     // Loading Indicators
@@ -59,6 +60,7 @@ public final class DataStore: ObservableObject {
     public func clearMemoryCache() {
         self.cariler = []
         self.stoklar = []
+        self.stokGruplar = []
         self.faturalar = []
         self.lastSyncDate = nil
         self.syncErrorMessage = nil
@@ -71,8 +73,10 @@ public final class DataStore: ObservableObject {
             break
         case "cariler", "cari_hareketler":
             await loadCarilerCacheFirst(forceCloudRefresh: true)
-        case "stoklar", "stok_hareketler", "stok_gruplar":
+        case "stoklar", "stok_hareketler":
             await loadStoklarCacheFirst(forceCloudRefresh: true)
+        case "stok_gruplar":
+            await loadStokGruplar()
         case "faturalar", "fatura_detaylar":
             await loadFaturalarCacheFirst(forceCloudRefresh: true)
             await loadCarilerCacheFirst(forceCloudRefresh: true)
@@ -138,10 +142,72 @@ public final class DataStore: ObservableObject {
             self.stoklar = cloudStoklar
             self.lastSyncDate = Date()
             self.syncErrorMessage = nil
+            await loadStokGruplar()
         } catch {
             self.syncErrorMessage = error.localizedDescription
             print("[DataStore] Supabase stoklar fetch error: \(error)")
         }
+    }
+
+    public func loadStokGruplar() async {
+        var remoteGroups: [StokGrup] = []
+        if SupabaseService.shared.isConfigured {
+            do {
+                remoteGroups = try await SupabaseService.shared.fetch(from: "stok_gruplar", orderBy: "grup_adi.asc", limit: 2000)
+            } catch {
+                print("[DataStore] Supabase stok_gruplar fetch error: \(error)")
+            }
+        }
+
+        let trLocale = Locale(identifier: "tr_TR")
+        var seenLower = Set<String>()
+        var merged: [String] = []
+
+        func addIfUnique(_ raw: String?) {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return }
+            let key = trimmed.lowercased(with: trLocale)
+            if !seenLower.contains(key) {
+                seenLower.insert(key)
+                merged.append(trimmed)
+            }
+        }
+
+        for grp in remoteGroups where !grp.isDeleted {
+            addIfUnique(grp.grupAdi)
+        }
+        for stok in self.stoklar where !stok.isDeleted {
+            addIfUnique(stok.grupAdi ?? stok.kategori)
+        }
+
+        self.stokGruplar = merged.sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+    }
+
+    public func saveStokGrupIfNeeded(_ rawName: String) async throws {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let trLocale = Locale(identifier: "tr_TR")
+        let targetKey = trimmed.lowercased(with: trLocale)
+
+        let existingRemote: [StokGrup] = try await SupabaseService.shared.fetch(from: "stok_gruplar", orderBy: "grup_adi.asc", limit: 2000)
+        if existingRemote.contains(where: { !$0.isDeleted && $0.grupAdi.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(with: trLocale) == targetKey }) {
+            await loadStokGruplar()
+            return
+        }
+
+        let nowIso = ISO8601DateFormatter().string(from: Date())
+        let payload: [String: Any] = [
+            "uuid": UUID().uuidString.lowercased(),
+            "tenant_id": SupabaseService.shared.tenantId,
+            "grup_adi": trimmed,
+            "is_deleted": false,
+            "updated_at": nowIso
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        try await SupabaseService.shared.insertRaw(into: "stok_gruplar", data: data)
+        await loadStokGruplar()
     }
 
     // MARK: - Direct PostgreSQL Faturalar

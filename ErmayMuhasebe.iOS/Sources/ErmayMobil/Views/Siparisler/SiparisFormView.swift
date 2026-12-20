@@ -35,6 +35,8 @@ private struct SiparisDetayStrictInsertPayload: Encodable {
 
 public struct SiparisFormView: View {
     @Environment(\.dismiss) private var dismiss
+    public var editingSiparis: Siparis?
+    public var initialKalemler: [SiparisKalem]?
     public var onSave: ((Siparis) -> Void)?
     
     @State private var siparisNo: String = "MB-SIP-\(Int.random(in: 100000...999999))"
@@ -54,6 +56,8 @@ public struct SiparisFormView: View {
     
     // Items
     @State private var kalemler: [SiparisKalem] = []
+    @State private var didPrefill: Bool = false
+    @State private var isLoadingKalemler: Bool = false
     
     // Overlays & Pickers
     @State private var showCariPicker: Bool = false
@@ -76,7 +80,13 @@ public struct SiparisFormView: View {
         siparisTuruSelection.localizedCaseInsensitiveContains("alış") || siparisTuruSelection.localizedCaseInsensitiveContains("alis") || siparisTuruSelection == "VERILEN" ? "VERILEN" : "ALINAN"
     }
     
-    public init(onSave: ((Siparis) -> Void)? = nil) {
+    public init(
+        editingSiparis: Siparis? = nil,
+        initialKalemler: [SiparisKalem]? = nil,
+        onSave: ((Siparis) -> Void)? = nil
+    ) {
+        self.editingSiparis = editingSiparis
+        self.initialKalemler = initialKalemler
         self.onSave = onSave
     }
     
@@ -124,11 +134,23 @@ public struct SiparisFormView: View {
             .keyboardDismissToolbar(buttonTitle: "Bitti")
             .hideKeyboardOnTap()
             .onAppear {
-                let formatter = DateFormatter()
-                formatter.dateFormat = "yyyy-MM-dd"
-                tarihStr = formatter.string(from: Date())
-                let deliveryDate = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
-                teslimatTarihiStr = formatter.string(from: deliveryDate)
+                prefillIfNeeded()
+            }
+            .task {
+                if let s = editingSiparis, kalemler.isEmpty {
+                    isLoadingKalemler = true
+                    let fetched: [SiparisKalem] = (try? await SupabaseService.shared.fetch(
+                        from: "siparis_detaylar",
+                        filters: ["siparis_id": "eq.\(s.id)"],
+                        applyTenantFilter: true
+                    )) ?? []
+                    await MainActor.run {
+                        if self.kalemler.isEmpty && !fetched.isEmpty {
+                            self.kalemler = fetched
+                        }
+                        self.isLoadingKalemler = false
+                    }
+                }
             }
             .sheet(isPresented: $showCariPicker) {
                 CariPickerSheet { c in
@@ -141,6 +163,7 @@ public struct SiparisFormView: View {
                 StokPickerSheet { s in
                     let newKalem = SiparisKalem(
                         stokId: s.id,
+                        stokKodu: s.stokKodu,
                         stokAdi: s.stokAdi,
                         miktar: 1.0,
                         birim: s.birim,
@@ -158,7 +181,7 @@ public struct SiparisFormView: View {
     @ViewBuilder
     private var headerSection: some View {
         HStack {
-            Text("Yeni Sipariş Oluştur")
+            Text(editingSiparis != nil ? "Siparişi Düzenle" : "Yeni Sipariş Oluştur")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(.white)
             Spacer()
@@ -259,16 +282,20 @@ public struct SiparisFormView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(Color(hex: "94A3B8"))
                 HStack(spacing: 4) {
-                    ForEach(["Bekliyor", "İptal"], id: \.self) { st in
+                    ForEach(["Bekliyor", "Tamamlandı", "İptal"], id: \.self) { st in
+                        let isSel = durum.caseInsensitiveCompare(st) == .orderedSame ||
+                            (st == "Bekliyor" && durum.uppercased() == "BEKLIYOR") ||
+                            (st == "Tamamlandı" && durum.uppercased() == "TAMAMLANDI") ||
+                            (st == "İptal" && (durum.uppercased() == "IPTAL" || durum.uppercased() == "İPTAL"))
                         Button {
                             durum = st
                         } label: {
                             Text(st)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(durum == st ? .white : Color(hex: "94A3B8"))
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(isSel ? .white : Color(hex: "94A3B8"))
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 42)
-                                .background(durum == st ? Color(hex: "0061FF") : Color.white.opacity(0.04))
+                                .background(isSel ? Color(hex: "0061FF") : Color.white.opacity(0.04))
                                 .cornerRadius(8)
                         }
                     }
@@ -404,7 +431,12 @@ public struct SiparisFormView: View {
                 }
             }
             
-            if kalemler.isEmpty {
+            if isLoadingKalemler && kalemler.isEmpty {
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+            } else if kalemler.isEmpty {
                 Text("Henüz kalem eklenmedi.")
                     .font(.system(size: 13))
                     .foregroundColor(Color(hex: "64748B"))
@@ -629,7 +661,7 @@ public struct SiparisFormView: View {
                     ProgressView().tint(.white)
                 } else {
                     Image(systemName: "square.and.arrow.down.fill")
-                    Text("Siparişi Kaydet")
+                    Text(editingSiparis != nil ? "Değişiklikleri Kaydet" : "Siparişi Kaydet")
                 }
             }
             .font(.system(size: 15, weight: .bold))
@@ -644,6 +676,37 @@ public struct SiparisFormView: View {
         .padding(.bottom, 30)
     }
     
+    private func prefillIfNeeded() {
+        guard !didPrefill else { return }
+        didPrefill = true
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        if let s = editingSiparis {
+            siparisNo = s.siparisNo
+            let isAlis = s.siparisTuru.uppercased() == "VERILEN" ||
+                s.siparisTuru.localizedCaseInsensitiveContains("alış") ||
+                s.siparisTuru.localizedCaseInsensitiveContains("alis")
+            siparisTuruSelection = isAlis ? "Alış Siparişi" : "Satış Siparişi"
+            durum = s.durum
+            oncelik = (s.oncelik?.isEmpty == false ? s.oncelik! : "Orta")
+            odemeBilgisi = s.odemeBilgisi ?? ""
+            baglantiEvrakNo = s.baglantiEvrakNo ?? ""
+            pdfNotlar = s.pdfNotlar ?? ""
+            tarihStr = String(s.tarih.prefix(10))
+            teslimatTarihiStr = String((s.teslimTarihi ?? s.tarih).prefix(10))
+            aciklama = s.aciklama ?? ""
+            cariId = s.cariId
+            cariUnvan = s.cariUnvan ?? ""
+            if let initK = initialKalemler ?? s.kalemler, !initK.isEmpty {
+                kalemler = initK
+            }
+        } else {
+            tarihStr = formatter.string(from: Date())
+            let deliveryDate = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
+            teslimatTarihiStr = formatter.string(from: deliveryDate)
+        }
+    }
+
     private func handleSave() {
         if cariUnvan.isEmpty {
             errorMessage = "Lütfen bir cari kart seçiniz."
@@ -657,27 +720,50 @@ public struct SiparisFormView: View {
         isSaving = true
         errorMessage = nil
         
-        let sipUuid = UUID().uuidString.lowercased()
+        let isEditing = editingSiparis != nil
+        let existingUuid = editingSiparis?.syncGuid?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sipUuid: String
+        if let ex = existingUuid, !ex.isEmpty {
+            sipUuid = ex
+        } else if let s = editingSiparis, Int(s.id) == nil, !s.id.isEmpty {
+            sipUuid = s.id
+        } else {
+            sipUuid = UUID().uuidString.lowercased()
+        }
         let tenantId = SupabaseService.shared.tenantId
         let cIdInt = cariId != nil ? Int(cariId!) : nil
         let activeYearInt = Int(SupabaseService.shared.activeFiscalYear) ?? Calendar.current.component(.year, from: Date())
-        let finalSiparisNo = siparisNo.hasPrefix("MB-") ? siparisNo : "MB-\(siparisNo)"
+        let targetMaliYil = editingSiparis?.maliYil ?? activeYearInt
+        let trimmedNo = siparisNo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalSiparisNo: String
+        if isEditing {
+            finalSiparisNo = trimmedNo
+        } else {
+            finalSiparisNo = trimmedNo.hasPrefix("MB-") ? trimmedNo : "MB-\(trimmedNo)"
+        }
         let turCode = resolvedSiparisTuruCode
+        let iskontoToplamVal = editingSiparis?.iskontoToplami ?? 0.0
 
         let newSip = Siparis(
-            id: sipUuid,
+            id: editingSiparis?.id ?? sipUuid,
             siparisNo: finalSiparisNo,
             siparisTuru: turCode,
-            cariId: cIdInt != nil ? cariId : nil,
+            cariId: cIdInt != nil ? cariId : editingSiparis?.cariId,
             cariUnvan: cariUnvan,
             tarih: tarihStr,
             teslimTarihi: teslimatTarihiStr,
             araToplam: araToplam,
             kdvToplami: kdvToplami,
-            iskontoToplami: 0,
+            iskontoToplami: iskontoToplamVal,
+            iskontoOrani: editingSiparis?.iskontoOrani,
             genelToplam: genelToplam,
             durum: durum,
             aciklama: aciklama,
+            oncelik: oncelik,
+            odemeBilgisi: odemeBilgisi,
+            baglantiEvrakNo: baglantiEvrakNo,
+            pdfNotlar: pdfNotlar,
+            maliYil: targetMaliYil,
             kalemler: kalemler,
             syncGuid: sipUuid,
             tenantId: tenantId
@@ -686,6 +772,7 @@ public struct SiparisFormView: View {
         var rpcPayload: [String: Any] = [
             "uuid": sipUuid,
             "tenant_id": tenantId,
+            "idempotency_key": "swift-sip-\(UUID().uuidString.lowercased())",
             "siparis_no": finalSiparisNo,
             "siparis_turu": turCode,
             "tur": siparisTuruSelection,
@@ -697,25 +784,35 @@ public struct SiparisFormView: View {
             "baglanti_evrak_no": baglantiEvrakNo,
             "pdf_notlar": pdfNotlar,
             "ara_toplam": araToplam,
+            "iskonto_toplam": iskontoToplamVal,
+            "iskonto_toplami": iskontoToplamVal,
             "kdv_toplam": kdvToplami,
             "genel_toplam": genelToplam,
             "durum": durum,
             "aciklama": aciklama,
-            "mali_yil": activeYearInt,
+            "mali_yil": targetMaliYil,
             "detaylar": kalemler.map { it -> [String: Any] in
                 var d: [String: Any] = [
                     "uuid": UUID().uuidString.lowercased(),
+                    "stok_kodu": it.stokKodu ?? "",
                     "stok_adi": it.stokAdi,
                     "miktar": it.miktar,
                     "birim": it.birim ?? "Adet",
                     "birim_fiyat": it.birimFiyat,
                     "kdv_orani": it.kdvOrani,
-                    "toplam_tutar": it.tutar
+                    "iskonto_orani": it.iskontoOrani ?? 0.0,
+                    "iskonto_tutari": it.iskontoTutari ?? 0.0,
+                    "tutar": it.tutar,
+                    "toplam_tutar": it.tutar,
+                    "aciklama": it.aciklama ?? ""
                 ]
                 if let intStok = it.stokId.flatMap({ Int($0) }) { d["stok_id"] = intStok }
                 return d
             }
         ]
+        if let existingId = editingSiparis.flatMap({ Int($0.id) }), existingId > 0 {
+            rpcPayload["id"] = existingId
+        }
         if let cid = cIdInt { rpcPayload["cari_id"] = cid }
 
         Task {

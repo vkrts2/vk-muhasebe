@@ -17,7 +17,24 @@ public struct CariDetailView: View {
     @State private var activeTransactionType: String = "Tahsilat"
     @State private var selectedHareketForAction: CariHareket? = nil
     @State private var showHareketActionDialog: Bool = false
+    @State private var showShareOptionsDialog: Bool = false
+    @State private var showSingleDeleteConfirm: Bool = false
     @State private var editingHareket: CariHareket? = nil
+    @State private var previewingHareket: CariHareket? = nil
+    @State private var editingFatura: Fatura? = nil
+    @State private var editingFaturaKalemler: [FaturaKalem] = []
+    @State private var showFaturaEditSheet: Bool = false
+    
+    // Çoklu Seçim Modu (Hareketler)
+    @State private var isSelectionMode: Bool = false
+    @State private var selectedHareketIds: Set<String> = []
+    @State private var showMultiDeleteConfirm: Bool = false
+    @State private var isDeletingHareketler: Bool = false
+    
+    // Paylaşım
+    @State private var shareActivityItems: [Any] = []
+    @State private var showActivityShareSheet: Bool = false
+    @State private var actionErrorMessage: String? = nil
     
     @State private var showYaslandirma: Bool = false
     @State private var showEditForm: Bool = false
@@ -97,7 +114,9 @@ public struct CariDetailView: View {
             FaturaFormView(initialTur: "Alış", initialCari: currentCari)
         }
         // Masaüstü Birebir: Tahsilat, Ödeme, Düzenleme Formu
-        .sheet(isPresented: $showTransactionModal) {
+        .sheet(isPresented: $showTransactionModal, onDismiss: {
+            editingHareket = nil
+        }) {
             CariTransactionDialogView(
                 initialCari: currentCari,
                 transactionType: activeTransactionType,
@@ -109,24 +128,128 @@ public struct CariDetailView: View {
                 Task { await loadAllCariDetails() }
             }
         }
-        .confirmationDialog("Hareket İşlemi", isPresented: $showHareketActionDialog, titleVisibility: .visible) {
-            Button("Düzenle") {
-                if let h = selectedHareketForAction {
-                    let t = (h.islemTuru ?? "").lowercased()
-                    activeTransactionType = (h.borc > 0 || t.contains("ödeme") || t.contains("odeme")) ? "Ödeme" : "Tahsilat"
-                    editingHareket = h
-                    showTransactionModal = true
-                }
-            }
-            Button("Sil", role: .destructive) {
-                if let h = selectedHareketForAction {
+        .sheet(isPresented: $showFaturaEditSheet, onDismiss: {
+            editingFatura = nil
+            editingFaturaKalemler = []
+        }) {
+            if let fat = editingFatura {
+                FaturaFormView(
+                    initialTur: fat.faturaTuru,
+                    initialCari: currentCari,
+                    faturaToEdit: fat,
+                    initialKalemler: editingFaturaKalemler
+                ) { _ in
+                    editingFatura = nil
+                    editingFaturaKalemler = []
                     Task {
-                        try? await TransactionService.shared.deleteFinancialHareket(h)
+                        await DataStore.shared.loadCariler(force: true)
+                        if let refreshed = DataStore.shared.cariler.first(where: { $0.id == currentCari.id }) {
+                            currentCari = refreshed
+                            onUpdate?(refreshed)
+                        }
                         await loadAllCariDetails()
                     }
                 }
             }
+        }
+        .sheet(item: $previewingHareket) { h in
+            CariHareketPreviewSheet(
+                cari: currentCari,
+                hareket: h,
+                isInvoiceLinked: isInvoiceMovement(h),
+                paymentMethodText: resolvedPaymentMethod(for: h),
+                onEdit: {
+                    beginEditHareket(h)
+                },
+                onViewPDF: {
+                    await generateHareketPDFData(h)
+                },
+                onSharePDF: {
+                    await shareHareketPDF(h)
+                },
+                onShareWhatsApp: {
+                    shareHareketWhatsApp(h)
+                },
+                onShareText: {
+                    shareHareketText(h)
+                }
+            )
+        }
+        #if canImport(UIKit)
+        .sheet(isPresented: $showActivityShareSheet) {
+            ShareSheet(activityItems: shareActivityItems)
+        }
+        #endif
+        .confirmationDialog("Hareket İşlemi", isPresented: $showHareketActionDialog, titleVisibility: .visible) {
+            Button("Görüntüle") {
+                if let h = selectedHareketForAction {
+                    previewingHareket = h
+                }
+            }
+            Button("Düzenle") {
+                if let h = selectedHareketForAction {
+                    beginEditHareket(h)
+                }
+            }
+            Button("Paylaş") {
+                if selectedHareketForAction != nil {
+                    showShareOptionsDialog = true
+                }
+            }
+            Button("Sil", role: .destructive) {
+                if selectedHareketForAction != nil {
+                    showSingleDeleteConfirm = true
+                }
+            }
             Button("Vazgeç", role: .cancel) {}
+        }
+        .confirmationDialog("Hareketi Paylaş", isPresented: $showShareOptionsDialog, titleVisibility: .visible) {
+            Button("PDF / Makbuz Paylaş") {
+                if let h = selectedHareketForAction {
+                    Task { await shareHareketPDF(h) }
+                }
+            }
+            Button("WhatsApp ile Paylaş") {
+                if let h = selectedHareketForAction {
+                    shareHareketWhatsApp(h)
+                }
+            }
+            Button("Metin / E-posta ile Paylaş") {
+                if let h = selectedHareketForAction {
+                    shareHareketText(h)
+                }
+            }
+            Button("Vazgeç", role: .cancel) {}
+        }
+        .alert("Hareketi Sil", isPresented: $showSingleDeleteConfirm) {
+            Button("Sil", role: .destructive) {
+                if let h = selectedHareketForAction {
+                    Task { await deleteSingleHareket(h) }
+                }
+            }
+            Button("Vazgeç", role: .cancel) {}
+        } message: {
+            if let h = selectedHareketForAction, isInvoiceMovement(h) {
+                Text("Bu hareket bir faturaya bağlıdır. Bağlı fatura, stok ve finansal hareketler de silinecektir. Onaylıyor musunuz?")
+            } else {
+                Text("Seçili cari hareketi ve bağlı kasa/banka/evrak kayıtlarını silmek istediğinize emin misiniz?")
+            }
+        }
+        .alert("Seçilenleri Sil", isPresented: $showMultiDeleteConfirm) {
+            Button("Seçilenleri Sil (\(selectedHareketIds.count))", role: .destructive) {
+                Task { await deleteSelectedHareketler() }
+            }
+            Button("Vazgeç", role: .cancel) {}
+        } message: {
+            Text("\(selectedHareketIds.count) adet hareket silinecektir. Fatura içeren hareketler bağlı faturası ve stok hareketleriyle birlikte silinir. Devam etmek istiyor musunuz?")
+        }
+        .alert("İşlem Hatası", isPresented: Binding<Bool>(
+            get: { actionErrorMessage != nil },
+            set: { if !$0 { actionErrorMessage = nil } }
+        )) {
+            Button("Tamam", role: .cancel) { actionErrorMessage = nil }
+        } message: {
+            Text(actionErrorMessage ?? "")
         }
         // Yaşlandırma Analizi Sayfası
         .sheet(isPresented: $showYaslandirma) {
@@ -321,11 +444,13 @@ public struct CariDetailView: View {
                 }
                 // TAHSİLAT (Masaüstü Birebir Form)
                 actionGridBtn(title: "TAHSİLAT", iconName: "arrow.down.left", color: Color(hex: "10B981")) {
+                    editingHareket = nil
                     activeTransactionType = "Tahsilat"
                     showTransactionModal = true
                 }
                 // ÖDEME (Masaüstü Birebir Form)
                 actionGridBtn(title: "ÖDEME", iconName: "arrow.up.right", color: Color(hex: "EF4444")) {
+                    editingHareket = nil
                     activeTransactionType = "Ödeme"
                     showTransactionModal = true
                 }
@@ -398,7 +523,88 @@ public struct CariDetailView: View {
     
     @ViewBuilder
     private func renderHareketlerContent() -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
+            if !hareketler.isEmpty {
+                HStack(spacing: 8) {
+                    if isSelectionMode {
+                        let allSelected = selectedHareketIds.count == hareketler.count
+                        Button {
+                            if allSelected {
+                                selectedHareketIds.removeAll()
+                            } else {
+                                selectedHareketIds = Set(hareketler.map(\.id))
+                            }
+                            HardwareService.shared.hapticSelection()
+                        } label: {
+                            Text(allSelected ? "Temizle" : "Tümünü Seç")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(Color(hex: "60A5FA"))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color(hex: "2563EB").opacity(0.15))
+                                .cornerRadius(8)
+                        }
+                        
+                        Spacer()
+                        
+                        Button {
+                            showMultiDeleteConfirm = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isDeletingHareketler {
+                                    ProgressView().tint(.white).scaleEffect(0.75)
+                                } else {
+                                    Image(systemName: "trash.fill")
+                                }
+                                Text("Seçilenleri Sil (\(selectedHareketIds.count))")
+                            }
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(selectedHareketIds.isEmpty ? Color.white.opacity(0.12) : Color(hex: "EF4444"))
+                            .cornerRadius(8)
+                        }
+                        .disabled(selectedHareketIds.isEmpty || isDeletingHareketler)
+                        
+                        Button {
+                            isSelectionMode = false
+                            selectedHareketIds.removeAll()
+                        } label: {
+                            Text("Vazgeç")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Color(hex: "94A3B8"))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                        }
+                    } else {
+                        Text("İşlemler (\(hareketler.count))")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Color(hex: "8E8E93"))
+                        
+                        Spacer()
+                        
+                        Button {
+                            isSelectionMode = true
+                            selectedHareketIds.removeAll()
+                            HardwareService.shared.hapticSelection()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "checklist")
+                                Text("Çoklu Seç")
+                            }
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(Color(hex: "60A5FA"))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color(hex: "2563EB").opacity(0.14))
+                            .cornerRadius(8)
+                        }
+                    }
+                }
+                .padding(.bottom, 4)
+            }
+            
             if hareketler.isEmpty && !isLoadingHareketler {
                 Text("Henüz hareket kaydı bulunmuyor.")
                     .font(.system(size: 12))
@@ -407,11 +613,27 @@ public struct CariDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             } else {
                 ForEach(Array(hareketler.enumerated()), id: \.element.id) { idx, h in
+                    let isSelected = selectedHareketIds.contains(h.id)
                     Button {
-                        selectedHareketForAction = h
-                        showHareketActionDialog = true
+                        if isSelectionMode {
+                            if isSelected {
+                                selectedHareketIds.remove(h.id)
+                            } else {
+                                selectedHareketIds.insert(h.id)
+                            }
+                            HardwareService.shared.hapticSelection()
+                        } else {
+                            selectedHareketForAction = h
+                            showHareketActionDialog = true
+                        }
                     } label: {
-                        HStack {
+                        HStack(spacing: 10) {
+                            if isSelectionMode {
+                                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                                    .font(.system(size: 18))
+                                    .foregroundColor(isSelected ? Color(hex: "3B82F6") : Color(hex: "64748B"))
+                            }
+                            
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(h.islemTuru ?? "İşlem") • \(h.aciklama ?? "")")
                                     .font(.system(size: 12, weight: .semibold))
@@ -431,6 +653,46 @@ public struct CariDetailView: View {
                                 .foregroundColor(isBorc ? Color(hex: "EF4444") : Color(hex: "10B981"))
                         }
                         .padding(.vertical, 10)
+                        .padding(.horizontal, isSelectionMode ? 6 : 0)
+                        .background(isSelectionMode && isSelected ? Color(hex: "2563EB").opacity(0.12) : Color.clear)
+                        .cornerRadius(8)
+                    }
+                    .contextMenu {
+                        Button {
+                            previewingHareket = h
+                        } label: {
+                            Label("Görüntüle", systemImage: "eye")
+                        }
+                        Button {
+                            beginEditHareket(h)
+                        } label: {
+                            Label("Düzenle", systemImage: "square.and.pencil")
+                        }
+                        Menu {
+                            Button {
+                                Task { await shareHareketPDF(h) }
+                            } label: {
+                                Label("PDF / Makbuz Paylaş", systemImage: "doc.fill")
+                            }
+                            Button {
+                                shareHareketWhatsApp(h)
+                            } label: {
+                                Label("WhatsApp ile Paylaş", systemImage: "message.fill")
+                            }
+                            Button {
+                                shareHareketText(h)
+                            } label: {
+                                Label("Metin / E-posta ile Paylaş", systemImage: "envelope.fill")
+                            }
+                        } label: {
+                            Label("Paylaş", systemImage: "square.and.arrow.up")
+                        }
+                        Button(role: .destructive) {
+                            selectedHareketForAction = h
+                            showSingleDeleteConfirm = true
+                        } label: {
+                            Label("Sil", systemImage: "trash")
+                        }
                     }
                     
                     if idx < hareketler.count - 1 {
@@ -900,6 +1162,505 @@ public struct CariDetailView: View {
                     deleteErrorMessage = "Cari silinemedi: \(error.localizedDescription)"
                 }
             }
+        }
+    }
+    
+    // MARK: - Hareket İşlemleri (Görüntüle, Düzenle, Paylaş, Tekli & Çoklu Sil)
+    private func isInvoiceMovement(_ h: CariHareket) -> Bool {
+        let tur = (h.islemTuru ?? "").lowercased(with: Locale(identifier: "tr_TR"))
+        if tur.contains("fatura") || tur == "satış" || tur == "satis" || tur == "alış" || tur == "alis" {
+            return true
+        }
+        if let fid = h.faturaId, let intFid = Int(fid), intFid > 0 {
+            return true
+        }
+        let doc = (h.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if doc.hasPrefix("KPL-") || doc.hasPrefix("FTR") || doc.hasPrefix("FAT") || doc.hasPrefix("MB-FTR") {
+            return true
+        }
+        let ack = h.aciklama ?? ""
+        if ack.localizedCaseInsensitiveContains("FTR-") || ack.localizedCaseInsensitiveContains("Fatura No") {
+            return true
+        }
+        return false
+    }
+    
+    private func resolvedPaymentMethod(for h: CariHareket) -> String {
+        let combined = "\(h.islemTuru ?? "") \(h.aciklama ?? "") \(h.belgeNo ?? "")".lowercased(with: Locale(identifier: "tr_TR"))
+        if combined.contains("kredi") || combined.contains("kk-") { return "Kredi Kartı" }
+        if combined.contains("eft") || combined.contains("havale") { return "Havale / EFT" }
+        if combined.contains("çek") || combined.contains("cek") || combined.contains("senet") || combined.contains("ck-") { return "Çek / Senet" }
+        if combined.contains("dekont") || combined.contains("dkt-") { return "Dekont" }
+        if combined.contains("nakit") || combined.contains("kasa") { return "Nakit" }
+        if isInvoiceMovement(h) { return "Fatura" }
+        return "Nakit"
+    }
+    
+    private func findLinkedFatura(for h: CariHareket) async -> Fatura? {
+        let cached = await MainActor.run { DataStore.shared.faturalar }
+        if let fid = h.faturaId, !fid.isEmpty, (Int(fid) ?? 0) > 0 {
+            if let match = cached.first(where: { !$0.isDeleted && $0.id == fid }) {
+                return match
+            }
+            if let fetched: [Fatura] = try? await SupabaseService.shared.fetch(from: "faturalar", filters: ["id": "eq.\(fid)"], limit: 1),
+               let first = fetched.first {
+                return first
+            }
+        }
+        
+        var cleanNo = (h.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanNo.uppercased().hasPrefix("KPL-") {
+            cleanNo = String(cleanNo.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        
+        var extractedNo = ""
+        if let ack = h.aciklama, !ack.isEmpty,
+           let regex = try? NSRegularExpression(pattern: "((?:EV-|IS-|MB-)?(?:FTR|FAT|SF|AF)-[\\w\\d\\-]+)", options: .caseInsensitive),
+           let match = regex.firstMatch(in: ack, range: NSRange(ack.startIndex..., in: ack)),
+           let range = Range(match.range(at: 1), in: ack) {
+            extractedNo = String(ack[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        
+        if !cleanNo.isEmpty || !extractedNo.isEmpty {
+            if let match = cached.first(where: { f in
+                let fNo = f.faturaNo.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !f.isDeleted && !fNo.isEmpty else { return false }
+                if !cleanNo.isEmpty && (fNo.caseInsensitiveCompare(cleanNo) == .orderedSame || fNo.lowercased().hasPrefix(cleanNo.lowercased()) || cleanNo.lowercased().hasPrefix(fNo.lowercased())) {
+                    return true
+                }
+                if !extractedNo.isEmpty && (fNo.caseInsensitiveCompare(extractedNo) == .orderedSame || fNo.lowercased().hasPrefix(extractedNo.lowercased())) {
+                    return true
+                }
+                return false
+            }) {
+                return match
+            }
+            let searchNo = !cleanNo.isEmpty ? cleanNo : extractedNo
+            if let encoded = searchNo.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let fetched: [Fatura] = try? await SupabaseService.shared.fetch(from: "faturalar", filters: ["fatura_no": "eq.\(encoded)"], limit: 1),
+               let first = fetched.first {
+                return first
+            }
+        }
+        
+        if isInvoiceMovement(h) {
+            let hDate = String((h.tarih ?? "").prefix(10))
+            let hAmount = h.borc > 0 ? h.borc : h.alacak
+            if let matchByAmt = cached.first(where: { f in
+                !f.isDeleted &&
+                f.cariId == h.cariId &&
+                String(f.tarih.prefix(10)) == hDate &&
+                abs(f.genelToplam - hAmount) < 0.01
+            }) {
+                return matchByAmt
+            }
+        }
+        return nil
+    }
+    
+    private func loadFaturaKalemler(for fatura: Fatura) async -> [FaturaKalem] {
+        if let k = fatura.kalemler, !k.isEmpty { return k }
+        let fetched: [FaturaKalem] = (try? await SupabaseService.shared.fetch(
+            from: "fatura_detaylar",
+            filters: ["fatura_id": "eq.\(fatura.id)"],
+            applyTenantFilter: true
+        )) ?? []
+        return fetched
+    }
+    
+    private func beginEditHareket(_ h: CariHareket) {
+        if isInvoiceMovement(h) {
+            Task {
+                if let fatura = await findLinkedFatura(for: h) {
+                    let kalemler = await loadFaturaKalemler(for: fatura)
+                    await MainActor.run {
+                        self.editingFatura = fatura
+                        self.editingFaturaKalemler = kalemler
+                        self.showFaturaEditSheet = true
+                    }
+                } else {
+                    await MainActor.run {
+                        self.actionErrorMessage = "Bu harekete bağlı fatura kaydı bulunamadı."
+                    }
+                }
+            }
+        } else {
+            let t = (h.islemTuru ?? "").lowercased(with: Locale(identifier: "tr_TR"))
+            if t.contains("borç dekont") || t.contains("borc dekont") {
+                activeTransactionType = "Borç Dekontu"
+            } else if t.contains("alacak dekont") {
+                activeTransactionType = "Alacak Dekontu"
+            } else if h.borc > 0 || t.contains("ödeme") || t.contains("odeme") || t.contains("tediye") {
+                activeTransactionType = "Ödeme"
+            } else {
+                activeTransactionType = "Tahsilat"
+            }
+            editingHareket = h
+            showTransactionModal = true
+        }
+    }
+    
+    private func generateHareketPDFData(_ h: CariHareket) async -> (Data, String)? {
+        #if canImport(UIKit)
+        if isInvoiceMovement(h), let fatura = await findLinkedFatura(for: h) {
+            let kalemler = await loadFaturaKalemler(for: fatura)
+            if let data = await PDFService.shared.fetchOrGenerateFaturaPDF(fatura: fatura, kalemler: kalemler, firma: .varsayilan) {
+                return (data, "Fatura_\(fatura.faturaNo).pdf")
+            }
+        }
+        let tutar = h.borc > 0 ? h.borc : h.alacak
+        if let data = await PDFService.shared.fetchOrGenerateMakbuzPDF(
+            makbuzTipi: h.islemTuru ?? "Tahsilat",
+            cariUnvan: currentCari.unvan,
+            tarih: h.tarih ?? AppFormatters.isoDate.string(from: Date()),
+            tutar: tutar,
+            aciklama: h.aciklama,
+            firma: .varsayilan
+        ) {
+            let safeDoc = (h.belgeNo ?? h.id).replacingOccurrences(of: "/", with: "_")
+            return (data, "Makbuz_\(safeDoc).pdf")
+        }
+        #endif
+        return nil
+    }
+    
+    private func shareHareketPDF(_ h: CariHareket) async {
+        #if canImport(UIKit)
+        await MainActor.run { self.isGeneratingPDF = true }
+        let generated = await generateHareketPDFData(h)
+        await MainActor.run {
+            self.isGeneratingPDF = false
+            if let (data, fileName) = generated {
+                PDFService.shared.sharePDF(data: data, fileName: fileName)
+            } else {
+                self.actionErrorMessage = "İşlem PDF belgesi oluşturulamadı."
+            }
+        }
+        #endif
+    }
+    
+    private func formattedHareketSummary(_ h: CariHareket) -> String {
+        let tarih = String((h.tarih ?? "-").prefix(10))
+        let tur = h.islemTuru ?? "Cari Hareket"
+        let doc = h.belgeNo ?? "-"
+        let tutar = h.borc > 0 ? h.borc : h.alacak
+        let yon = h.borc > 0 ? "Borç" : "Alacak"
+        let netBakiye = currentCari.signedBakiye
+        let bakiyeYon = netBakiye < 0 ? "Alacak" : "Borç"
+        var lines = [
+            "Sayın \(currentCari.unvan),",
+            "Tarih: \(tarih)",
+            "Belge No: \(doc)",
+            "İşlem: \(tur)",
+            "Tutar: \(AppFormatters.money(tutar)) (\(yon))"
+        ]
+        if let ack = h.aciklama, !ack.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append("Açıklama: \(ack)")
+        }
+        lines.append("Güncel Bakiye: \(AppFormatters.money(abs(netBakiye))) (\(bakiyeYon))")
+        lines.append("İyi çalışmalar dileriz.")
+        return lines.joined(separator: "\n")
+    }
+    
+    private func shareHareketWhatsApp(_ h: CariHareket) {
+        let phone = (currentCari.gsm ?? currentCari.telefon ?? "").filter { $0.isNumber }
+        var formattedPhone = phone
+        if formattedPhone.hasPrefix("0") {
+            formattedPhone = "90" + formattedPhone.dropFirst()
+        } else if !formattedPhone.hasPrefix("90") && !formattedPhone.isEmpty {
+            formattedPhone = "90" + formattedPhone
+        }
+        let msg = formattedHareketSummary(h)
+        let encodedMsg = msg.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let urlStr = !formattedPhone.isEmpty ? "whatsapp://send?phone=\(formattedPhone)&text=\(encodedMsg)" : "whatsapp://send?text=\(encodedMsg)"
+        
+        #if canImport(UIKit)
+        if let url = URL(string: urlStr), UIApplication.shared.canOpenURL(url) {
+            UIApplication.shared.open(url)
+        } else if let webUrl = URL(string: "https://wa.me/\(formattedPhone)?text=\(encodedMsg)") {
+            UIApplication.shared.open(webUrl)
+        } else {
+            shareHareketText(h)
+        }
+        #endif
+    }
+    
+    private func shareHareketText(_ h: CariHareket) {
+        #if canImport(UIKit)
+        let summary = formattedHareketSummary(h)
+        Task { @MainActor in
+            var items: [Any] = [summary]
+            if let (data, fileName) = await generateHareketPDFData(h) {
+                let safeName = fileName.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: " ", with: "_")
+                let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+                if (try? data.write(to: tempURL, options: .atomic)) != nil {
+                    items.append(tempURL)
+                }
+            }
+            self.shareActivityItems = items
+            self.showActivityShareSheet = true
+        }
+        #endif
+    }
+    
+    private func deleteSingleHareket(_ h: CariHareket) async {
+        await MainActor.run { isDeletingHareketler = true }
+        do {
+            if isInvoiceMovement(h), let fatura = await findLinkedFatura(for: h) {
+                try await TransactionService.shared.deleteInvoiceAtomic(fatura: fatura)
+            } else {
+                try await TransactionService.shared.deleteFinancialHareket(h)
+            }
+            await MainActor.run {
+                if let refreshed = DataStore.shared.cariler.first(where: { $0.id == currentCari.id }) {
+                    currentCari = refreshed
+                    onUpdate?(refreshed)
+                }
+                HardwareService.shared.hapticSuccess()
+                isDeletingHareketler = false
+            }
+            await loadAllCariDetails()
+        } catch {
+            await MainActor.run {
+                isDeletingHareketler = false
+                actionErrorMessage = "Hareket silinemedi: \(error.localizedDescription)"
+            }
+        }
+    }
+    
+    private func deleteSelectedHareketler() async {
+        let targets = hareketler.filter { selectedHareketIds.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        await MainActor.run { isDeletingHareketler = true }
+        do {
+            var processedFaturaIds = Set<String>()
+            var financialTargets: [CariHareket] = []
+            for h in targets {
+                if isInvoiceMovement(h), let fatura = await findLinkedFatura(for: h) {
+                    if processedFaturaIds.insert(fatura.id).inserted {
+                        try await TransactionService.shared.deleteInvoiceAtomic(fatura: fatura)
+                    }
+                } else {
+                    financialTargets.append(h)
+                }
+            }
+            if !financialTargets.isEmpty {
+                try await TransactionService.shared.deleteFinancialHareketler(financialTargets)
+            }
+            await MainActor.run {
+                if let refreshed = DataStore.shared.cariler.first(where: { $0.id == currentCari.id }) {
+                    currentCari = refreshed
+                    onUpdate?(refreshed)
+                }
+                selectedHareketIds.removeAll()
+                isSelectionMode = false
+                isDeletingHareketler = false
+                HardwareService.shared.hapticSuccess()
+            }
+            await loadAllCariDetails()
+        } catch {
+            await MainActor.run {
+                isDeletingHareketler = false
+                actionErrorMessage = "Seçilen hareketler silinemedi: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+// MARK: - Hareket Önizleme Sayfası (Görüntüle)
+private struct CariHareketPreviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let cari: CariKart
+    let hareket: CariHareket
+    let isInvoiceLinked: Bool
+    let paymentMethodText: String
+    let onEdit: () -> Void
+    let onViewPDF: () async -> (Data, String)?
+    let onSharePDF: () async -> Void
+    let onShareWhatsApp: () -> Void
+    let onShareText: () -> Void
+    
+    @State private var isLoadingPDF: Bool = false
+    @State private var localPDFItem: PDFPreviewItem? = nil
+    
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color(hex: "080A0C").ignoresSafeArea()
+                
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        let isBorc = hareket.borc > 0
+                        let tutar = isBorc ? hareket.borc : hareket.alacak
+                        
+                        VStack(spacing: 8) {
+                            Text(hareket.islemTuru ?? "Cari Hareket")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(Color(hex: "94A3B8"))
+                            
+                            Text("\(isBorc ? "-" : "+")\(AppFormatters.money(tutar))")
+                                .font(.system(size: 28, weight: .black))
+                                .foregroundColor(isBorc ? Color(hex: "EF4444") : Color(hex: "10B981"))
+                            
+                            Text(cari.unvan)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(18)
+                        .background(Color(hex: "121216"))
+                        .cornerRadius(16)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                        
+                        VStack(spacing: 10) {
+                            previewRow(label: "Tarih", value: String((hareket.tarih ?? "-").prefix(10)))
+                            Divider().background(Color.white.opacity(0.06))
+                            previewRow(label: "Evrak / Belge No", value: hareket.belgeNo ?? "-")
+                            Divider().background(Color.white.opacity(0.06))
+                            previewRow(label: "İşlem Türü", value: hareket.islemTuru ?? "-")
+                            Divider().background(Color.white.opacity(0.06))
+                            previewRow(label: "Ödeme Şekli", value: paymentMethodText)
+                            Divider().background(Color.white.opacity(0.06))
+                            previewRow(label: "Borç", value: AppFormatters.money(hareket.borc), color: hareket.borc > 0 ? Color(hex: "EF4444") : .white)
+                            Divider().background(Color.white.opacity(0.06))
+                            previewRow(label: "Alacak", value: AppFormatters.money(hareket.alacak), color: hareket.alacak > 0 ? Color(hex: "10B981") : .white)
+                            Divider().background(Color.white.opacity(0.06))
+                            previewRow(label: "Vade Tarihi", value: hareket.vadeTarihi.map { String($0.prefix(10)) } ?? "-")
+                            Divider().background(Color.white.opacity(0.06))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Açıklama")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(Color(hex: "8E8E93"))
+                                Text((hareket.aciklama ?? "").isEmpty ? "-" : (hareket.aciklama ?? "-"))
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(16)
+                        .background(Color(hex: "121216"))
+                        .cornerRadius(16)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                        
+                        #if canImport(UIKit)
+                        Button {
+                            Task { @MainActor in
+                                isLoadingPDF = true
+                                let res = await onViewPDF()
+                                isLoadingPDF = false
+                                if let (data, fileName) = res {
+                                    localPDFItem = PDFPreviewItem(title: fileName, data: data, fileName: fileName)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isLoadingPDF {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: "doc.text.fill")
+                                }
+                                Text(isInvoiceLinked ? "Fatura PDF Görüntüle" : "Makbuz / Belge PDF Görüntüle")
+                            }
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color(hex: "2563EB"))
+                            .cornerRadius(12)
+                        }
+                        .disabled(isLoadingPDF)
+                        #endif
+                        
+                        HStack(spacing: 8) {
+                            #if canImport(UIKit)
+                            Button {
+                                Task { await onSharePDF() }
+                            } label: {
+                                Label("PDF", systemImage: "doc.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(Color(hex: "1E293B"))
+                                    .cornerRadius(10)
+                            }
+                            #endif
+                            
+                            Button {
+                                onShareWhatsApp()
+                            } label: {
+                                Label("WhatsApp", systemImage: "message.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(Color(hex: "25D366"))
+                                    .cornerRadius(10)
+                            }
+                            
+                            #if canImport(UIKit)
+                            Button {
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                    onShareText()
+                                }
+                            } label: {
+                                Label("Metin", systemImage: "envelope.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(Color(hex: "1E293B"))
+                                    .cornerRadius(10)
+                            }
+                            #endif
+                        }
+                        
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                onEdit()
+                            }
+                        } label: {
+                            Label("Hareketi Düzenle", systemImage: "square.and.pencil")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(Color(hex: "D97706"))
+                                .cornerRadius(12)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("Hareket Detayı")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Kapat") { dismiss() }
+                        .foregroundColor(Color(hex: "94A3B8"))
+                }
+            }
+            #if canImport(UIKit)
+            .sheet(item: $localPDFItem) { item in
+                PDFViewerModal(title: item.title, pdfData: item.data, fileName: item.fileName)
+            }
+            #endif
+        }
+    }
+    
+    private func previewRow(label: String, value: String, color: Color = .white) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundColor(Color(hex: "8E8E93"))
+            Spacer()
+            Text(value)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(color)
+                .multilineTextAlignment(.trailing)
         }
     }
 }
