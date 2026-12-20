@@ -324,7 +324,7 @@ public struct FinansView: View {
             }
         }
         .navigationBarHidden(true)
-        .enableSwipeBack {
+        .enableSwipeBack(useNativePop: activeTab == "dashboard") {
             if activeTab != "dashboard" {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     activeTab = "dashboard"

@@ -489,7 +489,7 @@ public struct AraclarView: View {
             }
         }
         .navigationBarHidden(true)
-        .enableSwipeBack {
+        .enableSwipeBack(useNativePop: activeTab == nil) {
             if activeTab != nil {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     activeTab = nil

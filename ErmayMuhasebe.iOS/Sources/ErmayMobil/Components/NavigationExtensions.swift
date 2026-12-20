@@ -65,17 +65,24 @@ private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
 // MARK: - Universal SwiftUI Edge Swipe-Back Modifier (Native Interactive Pop + Smooth Finger-Tracking Fallback)
 public struct SwipeBackModifier: ViewModifier {
     @Environment(\.dismiss) private var dismiss
+    private let useNativePop: Bool
     private let onBack: (() -> Void)?
 
     @State private var dragOffset: CGFloat = 0
     @State private var isEdgeDragging: Bool = false
 
-    public init(onBack: (() -> Void)? = nil) {
+    public init(useNativePop: Bool = false, onBack: (() -> Void)? = nil) {
+        self.useNativePop = useNativePop
         self.onBack = onBack
     }
 
     public func body(content: Content) -> some View {
-        if let onBack = onBack {
+        if onBack == nil || useNativePop {
+            content
+                #if canImport(UIKit)
+                .background(InteractivePopGestureEnabler(isEnabled: true))
+                #endif
+        } else if let onBack = onBack {
             content
                 .offset(x: dragOffset)
                 .shadow(color: Color.black.opacity(dragOffset > 2 ? 0.32 : 0), radius: 14, x: -6, y: 0)
@@ -123,17 +130,12 @@ public struct SwipeBackModifier: ViewModifier {
                             }
                         }
                 )
-        } else {
-            content
-                #if canImport(UIKit)
-                .background(InteractivePopGestureEnabler(isEnabled: true))
-                #endif
         }
     }
 }
 
 extension View {
-    public func enableSwipeBack(onBack: (() -> Void)? = nil) -> some View {
-        self.modifier(SwipeBackModifier(onBack: onBack))
+    public func enableSwipeBack(useNativePop: Bool = false, onBack: (() -> Void)? = nil) -> some View {
+        self.modifier(SwipeBackModifier(useNativePop: useNativePop, onBack: onBack))
     }
 }

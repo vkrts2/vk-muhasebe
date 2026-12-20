@@ -127,7 +127,7 @@ public struct AyarlarView: View {
             }
         }
         .navigationBarHidden(true)
-        .enableSwipeBack {
+        .enableSwipeBack(useNativePop: currentCategory == nil) {
             if currentCategory != nil {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     currentCategory = nil
