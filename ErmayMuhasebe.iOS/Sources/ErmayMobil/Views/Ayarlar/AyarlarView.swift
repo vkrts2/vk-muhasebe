@@ -685,7 +685,7 @@ public struct AyarlarView: View {
                 HStack {
                     Text("Son Eşitleme:").font(.system(size: 12)).foregroundColor(Color(hex: "94A3B8"))
                     Spacer()
-                    Text(DataStore.shared.lastSyncDate.map { AppFormatters.dateTimeShort.string(from: $0) } ?? "Şimdi / Canlı")
+                    Text(DataStore.shared.lastSyncDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Şimdi / Canlı")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(Color(hex: "10B981"))
                 }
