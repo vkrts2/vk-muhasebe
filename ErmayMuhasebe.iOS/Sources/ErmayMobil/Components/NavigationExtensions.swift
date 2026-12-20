@@ -70,7 +70,7 @@ private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
 }
 #endif
 
-// MARK: - Universal SwiftUI Edge Swipe-Back Modifier (Native Interactive Pop + Smooth Finger-Tracking Fallback)
+// MARK: - Universal SwiftUI Edge Swipe-Back Modifier (Single View Tree, Native Pop + Zero-Hitch Subview Swipe)
 public struct SwipeBackModifier: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     private let useNativePop: Bool
@@ -84,61 +84,62 @@ public struct SwipeBackModifier: ViewModifier {
         self.onBack = onBack
     }
 
+    private var nativePopActive: Bool {
+        onBack == nil || useNativePop
+    }
+
     public func body(content: Content) -> some View {
-        if onBack == nil || useNativePop {
-            content
-                #if canImport(UIKit)
-                .background(InteractivePopGestureEnabler(isEnabled: true))
-                #endif
-        } else if let onBack = onBack {
-            content
-                .offset(x: dragOffset)
-                .shadow(color: Color.black.opacity(dragOffset > 2 ? 0.32 : 0), radius: 14, x: -6, y: 0)
-                #if canImport(UIKit)
-                .background(InteractivePopGestureEnabler(isEnabled: false))
-                #endif
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 12, coordinateSpace: .global)
-                        .onChanged { value in
-                            if !isEdgeDragging {
-                                guard value.startLocation.x < 45,
-                                      value.translation.width > 8,
-                                      value.translation.width > abs(value.translation.height) * 1.2 else {
-                                    return
-                                }
-                                isEdgeDragging = true
+        content
+            .offset(x: nativePopActive ? 0 : dragOffset)
+            .shadow(color: Color.black.opacity(!nativePopActive && dragOffset > 2 ? 0.32 : 0), radius: 14, x: -6, y: 0)
+            #if canImport(UIKit)
+            .background(InteractivePopGestureEnabler(isEnabled: nativePopActive))
+            #endif
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                    .onChanged { value in
+                        guard !nativePopActive, onBack != nil else { return }
+                        if !isEdgeDragging {
+                            guard value.startLocation.x < 45,
+                                  value.translation.width > 8,
+                                  value.translation.width > abs(value.translation.height) * 1.2 else {
+                                return
                             }
-                            dragOffset = max(0, value.translation.width)
+                            isEdgeDragging = true
                         }
-                        .onEnded { value in
-                            guard isEdgeDragging else { return }
+                        dragOffset = max(0, value.translation.width)
+                    }
+                    .onEnded { value in
+                        guard !nativePopActive, let onBack = onBack, isEdgeDragging else {
                             isEdgeDragging = false
-                            let shouldPop = value.translation.width > 85 || value.predictedEndTranslation.width > 170
-                            if shouldPop {
-                                #if canImport(UIKit)
-                                let targetX = UIScreen.main.bounds.width
-                                #else
-                                let targetX: CGFloat = 420
-                                #endif
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    dragOffset = targetX
-                                }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                    var t = Transaction()
-                                    t.disablesAnimations = true
-                                    withTransaction(t) {
-                                        dragOffset = 0
-                                    }
+                            return
+                        }
+                        isEdgeDragging = false
+                        let shouldPop = value.translation.width > 85 || value.predictedEndTranslation.width > 170
+                        if shouldPop {
+                            #if canImport(UIKit)
+                            let targetX = UIScreen.main.bounds.width
+                            #else
+                            let targetX: CGFloat = 420
+                            #endif
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                dragOffset = targetX
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                                var t = Transaction()
+                                t.disablesAnimations = true
+                                withTransaction(t) {
+                                    dragOffset = 0
                                     onBack()
                                 }
-                            } else {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                    dragOffset = 0
-                                }
+                            }
+                        } else {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                dragOffset = 0
                             }
                         }
-                )
-        }
+                    }
+            )
     }
 }
 
