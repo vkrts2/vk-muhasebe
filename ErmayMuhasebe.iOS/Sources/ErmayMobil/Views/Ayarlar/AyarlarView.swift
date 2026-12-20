@@ -86,24 +86,25 @@ public struct AyarlarView: View {
     @State private var devirStokSecili: Bool = true
     @State private var devirYukleniyor: Bool = false
     
-    // 7. Geri Dönüşüm Kutusu
+    // 7. Geri Dönüşüm Kutusu & Ekran Ölçeği
     @State private var deletedItems: [(table: String, id: String, title: String, subtitle: String)] = []
     @State private var isLoadingDeleted: Bool = false
+    @AppStorage("ui_scale_factor") private var uiScaleFactor: Double = 1.0
     
     public init(initialCategory: String? = nil) {
         _currentCategory = State(initialValue: initialCategory)
     }
     
     private let categories: [SettingCategory] = [
-        SettingCategory(id: "themes", title: "Liquid Glass Temaları", description: "8 farklı Apple iOS 26 Liquid Glass arayüz tasarımını seçin.", icon: "sparkles.rectangle.stack.fill", color: Color(red: 0.22, green: 0.74, blue: 0.97)),
-        SettingCategory(id: "cloud", title: "Bulut ve API", description: "Supabase, Firebase ve PDF servis bağlantılarını yönetin.", icon: "globe", color: Color(red: 0.96, green: 0.62, blue: 0.04)),
-        SettingCategory(id: "ota", title: "Uygulama Güncelleme", description: "Kablo olmadan iPhone uygulamasını kablosuz güncelleyin.", icon: "arrow.down.app.fill", color: Color(red: 0.06, green: 0.73, blue: 0.51)),
-        SettingCategory(id: "profile", title: "Firma Profili", description: "Firma ünvanı, iletişim ve logo ayarları.", icon: "building.2.fill", color: Color(red: 0.55, green: 0.36, blue: 0.96)),
-        SettingCategory(id: "security", title: "Güvenlik ve Kilit", description: "Oturum kilidi ve PIN ayarları.", icon: "lock.fill", color: Color(red: 0.94, green: 0.27, blue: 0.27)),
-        SettingCategory(id: "backup", title: "Yedekleme ve Bakım", description: "Tüm veritabanını yedekleyin veya geri yükleyin.", icon: "internaldrive.fill", color: Color(red: 0.06, green: 0.73, blue: 0.51)),
-        SettingCategory(id: "devir", title: "Mali Yıl & Devir Sihirbazı", description: "Aktif çalışma yılı ve bakiyeleri yeni yıla devretme.", icon: "calendar", color: Color(red: 0.23, green: 0.51, blue: 0.96)),
-        SettingCategory(id: "recycle", title: "Geri Dönüşüm Kutusu", description: "Silinen cari, stok ve faturaları inceleyip geri yükleyin.", icon: "arrow.uturn.backward.circle.fill", color: Color(red: 0.55, green: 0.36, blue: 0.96)),
-        SettingCategory(id: "cleanup", title: "Veri Temizlik", description: "Silinmiş çöp kayıtları ve yerel önbelleği temizleyin.", icon: "trash.fill", color: Color(red: 0.39, green: 0.45, blue: 0.55))
+        SettingCategory(id: "system", title: "Sistem ve Yedekleme", description: "Veritabanı konumunu yönetin ve yedek alın.", icon: "externaldrive.fill", color: Color(hex: "60A5FA")),
+        SettingCategory(id: "rollover", title: "Mali Yıl ve Devir İşlemleri", description: "Yeni yıla devir, bakiye senkronizasyonu ve devir parametrelerini yönetin.", icon: "calendar", color: Color(hex: "10B981")),
+        SettingCategory(id: "appearance", title: "Logo ve Belgeler", description: "Logo, yazıcı ve sayfa boyutlarını ayarlayın.", icon: "photo.fill", color: Color(hex: "EC4899")),
+        SettingCategory(id: "security", title: "Kullanıcılar ve Güvenlik", description: "Şifre değiştirin ve kullanıcıları yönetin.", icon: "lock.shield.fill", color: Color(hex: "F43F5E")),
+        SettingCategory(id: "cloud", title: "Bulut ve API", description: "Firebase ve dış servis bağlantılarını yönetin.", icon: "cloud.fill", color: Color(hex: "F59E0B")),
+        SettingCategory(id: "theme", title: "Arayüz Teması", description: "Uygulama tasarımını ve renk paletini değiştirin.", icon: "paintpalette.fill", color: Color(hex: "3B82F6")),
+        SettingCategory(id: "display", title: "Ekran Ölçeklendirme", description: "Arayüz boyutunu cihazınıza göre ayarlayın.", icon: "iphone", color: Color(hex: "10B981")),
+        SettingCategory(id: "notifications", title: "Bildirim Ayarları", description: "Bildirimlerin görünürlüğünü ve alarmları yapılandırın.", icon: "bell.badge.fill", color: Color(hex: "F59E0B")),
+        SettingCategory(id: "advanced", title: "Gelişmiş Ayarlar", description: "Sistem sıfırlama ve bakım işlemleri.", icon: "wrench.and.screwdriver.fill", color: Color(hex: "EF4444"))
     ]
     
     public var body: some View {
@@ -301,20 +302,29 @@ public struct AyarlarView: View {
     private func renderCategoryDetail(categoryId: String) -> some View {
         VStack(spacing: 16) {
             switch categoryId {
-            case "themes":
-                renderThemesCategory()
-            case "cloud":
-                renderCloudCategory()
-            case "ota":
-                renderOtaCategory()
-            case "profile":
+            case "system":
+                renderSystemCategory()
+            case "rollover", "devir":
+                renderDevirCategory()
+            case "appearance", "profile":
                 renderProfileCategory()
             case "security":
                 renderSecurityCategory()
+            case "cloud":
+                renderCloudCategory()
+            case "theme", "themes":
+                renderThemesCategory()
+            case "display":
+                renderDisplayCategory()
+            case "notifications":
+                renderNotificationsCategory()
+            case "advanced":
+                renderRecycleCategory()
+                renderCleanupCategory()
+            case "ota":
+                renderOtaCategory()
             case "backup":
                 renderBackupCategory()
-            case "devir":
-                renderDevirCategory()
             case "recycle":
                 renderRecycleCategory()
             case "cleanup":
@@ -339,6 +349,87 @@ public struct AyarlarView: View {
         }
     }
     
+    // MARK: - 1. Sistem ve Yedekleme (Masaüstü Birebir)
+    @ViewBuilder
+    private func renderSystemCategory() -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingCard(title: "Sistem Bilgileri ve Veritabanı", icon: "info.circle.fill", color: Color(hex: "60A5FA")) {
+                HStack {
+                    Text("Program Sürümü").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
+                    Spacer()
+                    Text("v\(updateService.currentVersion)").font(.system(size: 13, weight: .bold)).foregroundColor(.white)
+                }
+                HStack {
+                    Text("Veritabanı Modu").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
+                    Spacer()
+                    Text("Doğrudan Supabase Bulut").font(.system(size: 13, weight: .bold)).foregroundColor(Color(hex: "10B981"))
+                }
+                HStack {
+                    Text("Aktif Mali Yıl").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
+                    Spacer()
+                    Text(activeYear).font(.system(size: 13, weight: .bold)).foregroundColor(.white)
+                }
+            }
+            renderOtaCategory()
+            renderBackupCategory()
+        }
+    }
+
+    // MARK: - 7. Ekran Ölçeklendirme (Masaüstü Birebir)
+    @ViewBuilder
+    private func renderDisplayCategory() -> some View {
+        let presets: [(title: String, desc: String, val: Double)] = [
+            ("%85 Kompakt", "Daha fazla satır ve veri sığdırır.", 0.85),
+            ("%100 Varsayılan", "Standart iPhone ekran ölçeği.", 1.0),
+            ("%110 Büyük", "Daha rahat okuma için büyütülmüş yazı.", 1.10),
+            ("%120 Çok Büyük", "Maksimum okunabilirlik.", 1.20)
+        ]
+        VStack(alignment: .leading, spacing: 16) {
+            settingCard(title: "Ekran Ölçeklendirme", icon: "iphone", color: Color(hex: "10B981")) {
+                Text("Arayüz boyutunu cihazınıza göre ayarlayın.")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color(hex: "94A3B8"))
+                ForEach(presets, id: \.val) { p in
+                    let isSelected = abs(uiScaleFactor - p.val) < 0.02
+                    Button {
+                        uiScaleFactor = p.val
+                        HardwareService.shared.hapticSelection()
+                        alertMessage = "Ekran ölçeği \(p.title) olarak kaydedildi."
+                        showAlert = true
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.title).font(.system(size: 13, weight: .bold)).foregroundColor(.white)
+                                Text(p.desc).font(.system(size: 11)).foregroundColor(Color(hex: "94A3B8"))
+                            }
+                            Spacer()
+                            if isSelected {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(Color(hex: "10B981"))
+                            }
+                        }
+                        .padding(10)
+                        .background(isSelected ? Color(hex: "10B981").opacity(0.14) : Color.white.opacity(0.04))
+                        .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? Color(hex: "10B981") : Color.white.opacity(0.08), lineWidth: 1))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 8. Bildirim Ayarları (Masaüstü Birebir)
+    @ViewBuilder
+    private func renderNotificationsCategory() -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            settingCard(title: "Bildirim Ayarları", icon: "bell.badge.fill", color: Color(hex: "F59E0B")) {
+                toggleRow(label: "Kritik Stok Seviyesi Uyarıları", isOn: $enableLowStockAlert)
+                toggleRow(label: "Vadesi Geçen Alacak/Borç Uyarıları", isOn: $enableOverdueAlert)
+                toggleRow(label: "Bulut Senkronizasyon Bildirimleri", isOn: $enableCloudSyncAlert)
+            }
+        }
+    }
+
     // MARK: - 0. Liquid Glass Temaları (8 Apple iOS 26 Tasarımı)
     @ViewBuilder
     private func renderThemesCategory() -> some View {
@@ -658,6 +749,23 @@ public struct AyarlarView: View {
     private func renderSecurityCategory() -> some View {
         let pinConfigured = !(lockService.pinCode?.isEmpty ?? true)
         VStack(alignment: .leading, spacing: 16) {
+            settingCard(title: "Hesap ve Güvenlik Yönetimi", icon: "person.badge.shield.checkmark.fill", color: Color(hex: "F43F5E")) {
+                HStack {
+                    Text("Aktif Kullanıcı:").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
+                    Spacer()
+                    Text(AuthService.shared.currentUser?.kullaniciAdi ?? AuthService.shared.currentUser?.adSoyad ?? "admin")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                HStack {
+                    Text("Yetki / Rol:").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
+                    Spacer()
+                    Text(AuthService.shared.currentUser?.rol ?? "Yönetici")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Color(hex: "10B981"))
+                }
+            }
+
             settingCard(title: "Oturum Kilidi PIN Ayarları", icon: "lock.shield.fill", color: Color(hex: "EF4444")) {
                 HStack {
                     Text("Durum:").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
@@ -706,12 +814,6 @@ public struct AyarlarView: View {
                             .cornerRadius(10)
                     }
                 }
-            }
-            
-            settingCard(title: "Kritik Uyarılar & Bildirim Kalkanı (Masaüstü Eşitliği)", icon: "bell.badge.fill", color: Color(hex: "F59E0B")) {
-                toggleRow(label: "Kritik Stok Seviyesi Uyarıları", isOn: $enableLowStockAlert)
-                toggleRow(label: "Vadesi Geçen Alacak/Borç Uyarıları", isOn: $enableOverdueAlert)
-                toggleRow(label: "Bulut Senkronizasyon Bildirimleri", isOn: $enableCloudSyncAlert)
             }
         }
     }
