@@ -487,17 +487,17 @@ public struct AraclarView: View {
                     .padding(.horizontal, 16)
                 }
             }
-        }
-        .navigationBarHidden(true)
-        .enableSwipeBack(useNativePop: activeTab == nil) {
-            if activeTab != nil {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    activeTab = nil
+            .enableSwipeBack(useNativePop: activeTab == nil) {
+                if activeTab != nil {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        activeTab = nil
+                    }
+                } else {
+                    dismiss()
                 }
-            } else {
-                dismiss()
             }
         }
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             await loadAllToolsData()
         }

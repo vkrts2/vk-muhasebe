@@ -125,17 +125,17 @@ public struct AyarlarView: View {
                     .padding(.top, 16)
                 }
             }
-        }
-        .navigationBarHidden(true)
-        .enableSwipeBack(useNativePop: currentCategory == nil) {
-            if currentCategory != nil {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    currentCategory = nil
+            .enableSwipeBack(useNativePop: currentCategory == nil) {
+                if currentCategory != nil {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        currentCategory = nil
+                    }
+                } else {
+                    dismiss()
                 }
-            } else {
-                dismiss()
             }
         }
+        .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             self.dbUrl = SupabaseService.shared.baseUrl
             self.secretKey = SupabaseService.shared.anonKey

@@ -3,7 +3,6 @@ import SwiftUI
 import UIKit
 
 private final class InteractivePopGestureDelegate: NSObject, UIGestureRecognizerDelegate {
-    static let shared = InteractivePopGestureDelegate()
     weak var navigationController: UINavigationController?
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -32,6 +31,7 @@ private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
 
     private final class PopEnablerController: UIViewController {
         var isPopEnabled: Bool
+        private let popDelegate = InteractivePopGestureDelegate()
 
         init(isEnabled: Bool) {
             self.isPopEnabled = isEnabled
@@ -50,12 +50,20 @@ private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
             applyPopConfiguration()
         }
 
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            applyPopConfiguration()
+            DispatchQueue.main.async { [weak self] in
+                self?.applyPopConfiguration()
+            }
+        }
+
         func applyPopConfiguration() {
             guard let nav = navigationController else { return }
             nav.interactivePopGestureRecognizer?.isEnabled = isPopEnabled
             if isPopEnabled {
-                InteractivePopGestureDelegate.shared.navigationController = nav
-                nav.interactivePopGestureRecognizer?.delegate = InteractivePopGestureDelegate.shared
+                popDelegate.navigationController = nav
+                nav.interactivePopGestureRecognizer?.delegate = popDelegate
             }
         }
     }

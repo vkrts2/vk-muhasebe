@@ -322,17 +322,17 @@ public struct FinansView: View {
                     await loadFinansData()
                 }
             }
-        }
-        .navigationBarHidden(true)
-        .enableSwipeBack(useNativePop: activeTab == "dashboard") {
-            if activeTab != "dashboard" {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    activeTab = "dashboard"
+            .enableSwipeBack(useNativePop: activeTab == "dashboard") {
+                if activeTab != "dashboard" {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        activeTab = "dashboard"
+                    }
+                } else {
+                    dismiss()
                 }
-            } else {
-                dismiss()
             }
         }
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             await loadFinansData()
         }
