@@ -6,6 +6,14 @@ public struct RootView: View {
     @ObservedObject var authService = AuthService.shared
     @ObservedObject var lockService = BiometricLockService.shared
     @ObservedObject var updateService = AppUpdateService.shared
+    @AppStorage("ui_scale_factor") private var uiScaleFactor: Double = 1.0
+
+    private var mappedDynamicTypeSize: DynamicTypeSize {
+        if uiScaleFactor <= 0.88 { return .small }
+        if uiScaleFactor >= 1.18 { return .xxLarge }
+        if uiScaleFactor >= 1.08 { return .large }
+        return .medium
+    }
     
     @State private var toastMessage: String? = nil
     @State private var toastWorkItem: DispatchWorkItem? = nil
@@ -25,6 +33,7 @@ public struct RootView: View {
                     MainTabView()
                 }
             }
+            .dynamicTypeSize(mappedDynamicTypeSize)
             
             // App Switcher Privacy Blur Overlay (OWASP MASVS-STORAGE / Privacy Protection)
             if scenePhase == .inactive || scenePhase == .background {

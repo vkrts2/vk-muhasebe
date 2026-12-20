@@ -65,9 +65,47 @@ public struct AyarlarView: View {
     @State private var enableCloudSyncAlert: Bool = true
     @AppStorage("ermay_ios_offline_mode") private var isOfflineMode: Bool = false
     
-    // 3. Güvenlik ve Kilit
+    // 3. Güvenlik, Kullanıcı Yönetimi ve Kilit
+    private struct SecurityUserRow: Codable, Identifiable {
+        let id: String
+        let kullaniciAdi: String
+        let rol: String
+        let eposta: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case kullaniciAdi = "kullanici_adi"
+            case username
+            case rol
+            case role
+            case eposta
+            case email
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            if let i = try? c.decode(Int.self, forKey: .id) { self.id = String(i) }
+            else { self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString }
+            self.kullaniciAdi = (try? c.decode(String.self, forKey: .kullaniciAdi)) ?? (try? c.decode(String.self, forKey: .username)) ?? "Kullanıcı"
+            self.rol = (try? c.decode(String.self, forKey: .rol)) ?? (try? c.decode(String.self, forKey: .role)) ?? "Kullanıcı"
+            self.eposta = (try? c.decode(String.self, forKey: .eposta)) ?? (try? c.decode(String.self, forKey: .email))
+        }
+
+        func encode(to encoder: Encoder) throws {}
+    }
+
     @State private var lockTimeout: String = "30"
     @State private var newPin: String = ""
+    @State private var usersList: [SecurityUserRow] = []
+    @State private var selectedUserId: String = ""
+    @State private var changeUsernameInput: String = ""
+    @State private var changePasswordInput: String = ""
+    @State private var newUserUsername: String = ""
+    @State private var newUserPassword: String = ""
+    @State private var newUserEmail: String = ""
+    @State private var newUserRole: String = "Operatör"
+    @State private var isManagingUsers: Bool = false
+    @AppStorage("ermay_maintenance_mode") private var isMaintenanceMode: Bool = false
     
     // 4. Yedekleme & Geri Yükleme
     @State private var backupJsonInput: String = ""
@@ -369,6 +407,7 @@ public struct AyarlarView: View {
                     Spacer()
                     Text(activeYear).font(.system(size: 13, weight: .bold)).foregroundColor(.white)
                 }
+                toggleRow(label: "Bakım Modu (Sadece Yönetici)", isOn: $isMaintenanceMode)
             }
             renderOtaCategory()
             renderBackupCategory()
@@ -763,6 +802,104 @@ public struct AyarlarView: View {
                     Text(AuthService.shared.currentUser?.role ?? "Admin")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(Color(hex: "10B981"))
+                }
+            }
+
+            settingCard(title: "Kullanıcı Adı ve Şifre Güncelleme", icon: "key.fill", color: Color(hex: "3B82F6")) {
+                if !usersList.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("İşlem Yapılacak Hesap")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Color(hex: "94A3B8"))
+                        Picker("Hesap", selection: $selectedUserId) {
+                            ForEach(usersList) { u in
+                                Text("\(u.kullaniciAdi) (\(u.rol))").tag(u.id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(.white)
+                    }
+                }
+                inputField(label: "Yeni Kullanıcı Adı", text: $changeUsernameInput, placeholder: "Yeni kullanıcı adı...")
+                Button {
+                    Task { await updateSelectedUsername() }
+                } label: {
+                    Text("Kullanıcı Adını Güncelle")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(Color(hex: "3B82F6"))
+                        .cornerRadius(10)
+                }
+                .disabled(isManagingUsers)
+
+                inputField(label: "Yeni Şifre", text: $changePasswordInput, placeholder: "Yeni şifre...", isSecure: true)
+                Button {
+                    Task { await updateSelectedPassword() }
+                } label: {
+                    Text("Şifreyi Güncelle")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(Color(hex: "F43F5E"))
+                        .cornerRadius(10)
+                }
+                .disabled(isManagingUsers)
+            }
+
+            settingCard(title: "Sistem Kullanıcıları (Yönetici Paneli)", icon: "person.2.fill", color: Color(hex: "8B5CF6")) {
+                inputField(label: "Yeni Kullanıcı Adı", text: $newUserUsername, placeholder: "Örn: muhasebe1")
+                inputField(label: "Şifre", text: $newUserPassword, placeholder: "Şifre belirleyin", isSecure: true)
+                inputField(label: "E-posta", text: $newUserEmail, placeholder: "kullanici@eposta.com")
+                Picker("Yetki Rolü", selection: $newUserRole) {
+                    Text("Yönetici").tag("Yönetici")
+                    Text("Operatör").tag("Operatör")
+                }
+                .pickerStyle(.segmented)
+
+                Button {
+                    Task { await addNewUser() }
+                } label: {
+                    Text("Yeni Kullanıcı Ekle")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(Color(hex: "10B981"))
+                        .cornerRadius(10)
+                }
+                .disabled(isManagingUsers)
+
+                ForEach(usersList) { u in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(u.kullaniciAdi).font(.system(size: 13, weight: .bold)).foregroundColor(.white)
+                            Text(u.rol).font(.system(size: 11)).foregroundColor(Color(hex: "94A3B8"))
+                        }
+                        Spacer()
+                        if u.kullaniciAdi.lowercased() != (AuthService.shared.currentUser?.username.lowercased() ?? "") {
+                            Button {
+                                Task { await deleteSecurityUser(id: u.id) }
+                            } label: {
+                                Image(systemName: "trash.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(Color(hex: "EF4444"))
+                                    .padding(8)
+                                    .background(Color.white.opacity(0.05))
+                                    .cornerRadius(8)
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .background(Color.white.opacity(0.04))
+                    .cornerRadius(10)
+                }
+            }
+            .task {
+                if usersList.isEmpty {
+                    await loadSecurityUsers()
                 }
             }
 
@@ -1244,6 +1381,103 @@ public struct AyarlarView: View {
             .padding(.vertical, 14)
             .background(Color(hex: "10B981"))
             .cornerRadius(12)
+        }
+    }
+
+    private func loadSecurityUsers() async {
+        let fetched: [SecurityUserRow] = (try? await SupabaseService.shared.fetch(from: "kullanicilar", limit: 50)) ?? []
+        await MainActor.run {
+            self.usersList = fetched
+            if self.selectedUserId.isEmpty, let first = fetched.first {
+                self.selectedUserId = first.id
+            }
+        }
+    }
+
+    private func updateSelectedUsername() async {
+        let clean = changeUsernameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !selectedUserId.isEmpty else {
+            await MainActor.run { alertMessage = "Lütfen yeni kullanıcı adını giriniz."; showAlert = true }
+            return
+        }
+        await MainActor.run { isManagingUsers = true }
+        let payload: [String: Any] = ["kullanici_adi": clean, "updated_at": ISO8601DateFormatter().string(from: Date())]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? await SupabaseService.shared.updateRaw(table: "kullanicilar", id: selectedUserId, data: data)
+        }
+        await loadSecurityUsers()
+        await MainActor.run {
+            isManagingUsers = false
+            changeUsernameInput = ""
+            alertMessage = "Kullanıcı adı '\(clean)' olarak güncellendi."
+            showAlert = true
+        }
+    }
+
+    private func updateSelectedPassword() async {
+        let clean = changePasswordInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 4, !selectedUserId.isEmpty else {
+            await MainActor.run { alertMessage = "Lütfen en az 4 karakterli bir şifre giriniz."; showAlert = true }
+            return
+        }
+        await MainActor.run { isManagingUsers = true }
+        let hashed = AuthService.shared.makePasswordHash(plain: clean)
+        let payload: [String: Any] = [
+            "sifre_hash": hashed.hash,
+            "sifre_tuzu": hashed.saltBase64,
+            "updated_at": ISO8601DateFormatter().string(from: Date())
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? await SupabaseService.shared.updateRaw(table: "kullanicilar", id: selectedUserId, data: data)
+        }
+        await MainActor.run {
+            isManagingUsers = false
+            changePasswordInput = ""
+            alertMessage = "Kullanıcı şifresi PBKDF2 güvenliği ile güncellendi."
+            showAlert = true
+        }
+    }
+
+    private func addNewUser() async {
+        let uname = newUserUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        let upass = newUserPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !uname.isEmpty, upass.count >= 4 else {
+            await MainActor.run { alertMessage = "Kullanıcı adı ve en az 4 karakterli şifre zorunludur."; showAlert = true }
+            return
+        }
+        await MainActor.run { isManagingUsers = true }
+        let hashed = AuthService.shared.makePasswordHash(plain: upass)
+        let payload: [String: Any] = [
+            "uuid": UUID().uuidString,
+            "tenant_id": SupabaseService.shared.tenantId,
+            "kullanici_adi": uname,
+            "sifre_hash": hashed.hash,
+            "sifre_tuzu": hashed.saltBase64,
+            "rol": newUserRole,
+            "eposta": newUserEmail.trimmingCharacters(in: .whitespacesAndNewlines),
+            "is_active": true,
+            "is_deleted": false
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? await SupabaseService.shared.insertRaw(into: "kullanicilar", data: data)
+        }
+        await loadSecurityUsers()
+        await MainActor.run {
+            isManagingUsers = false
+            newUserUsername = ""
+            newUserPassword = ""
+            newUserEmail = ""
+            alertMessage = "Yeni kullanıcı '\(uname)' Supabase'e eklendi."
+            showAlert = true
+        }
+    }
+
+    private func deleteSecurityUser(id: String) async {
+        try? await SupabaseService.shared.delete(table: "kullanicilar", id: id)
+        await loadSecurityUsers()
+        await MainActor.run {
+            alertMessage = "Kullanıcı silindi."
+            showAlert = true
         }
     }
 }

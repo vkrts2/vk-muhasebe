@@ -166,6 +166,14 @@ public final class AuthService: ObservableObject {
         return digest.base64EncodedString()
     }
 
+    public func makePasswordHash(plain: String) -> (hash: String, saltBase64: String) {
+        var saltBytes = [UInt8](repeating: 0, count: 16)
+        _ = SecRandomCopyBytes(kSecRandomDefault, saltBytes.count, &saltBytes)
+        let saltBase64 = Data(saltBytes).base64EncodedString()
+        let hash = derivePasswordHash(plain: plain, saltBase64: saltBase64, isPbkdf2: true)
+        return (hash, saltBase64)
+    }
+
     public func login(username: String, pass: String, tenantId: String = "") async -> Bool {
         isLoading = true
         errorMessage = nil
