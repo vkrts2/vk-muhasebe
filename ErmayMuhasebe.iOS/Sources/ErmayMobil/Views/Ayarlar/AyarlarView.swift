@@ -122,7 +122,20 @@ public struct AyarlarView: View {
     @State private var devirKasaSecili: Bool = true
     @State private var devirBankaSecili: Bool = true
     @State private var devirStokSecili: Bool = true
+    @State private var devirCekSenetSecili: Bool = true
+    @State private var devirSifirHaric: Bool = false
+    @State private var devirSablon: String = "{0} Yılı Devir Bakiyesi"
+    @AppStorage("ermay_starting_year") private var startingYearInput: String = "2026"
     @State private var devirYukleniyor: Bool = false
+
+    // 8. Bildirimler (Masaüstü 9 Anahtar + Eşik Gün)
+    @AppStorage("notif_vade_yaklasma_gun") private var vadeYaklasmaGun: String = "3"
+    @AppStorage("notif_cek_senet") private var notifCekSenet: Bool = true
+    @AppStorage("notif_risk_limiti") private var notifRiskLimiti: Bool = true
+    @AppStorage("notif_yaslandirma") private var notifYaslandirma: Bool = true
+    @AppStorage("notif_gunluk_ozet") private var notifGunlukOzet: Bool = true
+    @AppStorage("notif_negatif_stok") private var notifNegatifStok: Bool = true
+    @AppStorage("notif_yedekleme") private var notifYedekleme: Bool = true
     
     // 7. Geri Dönüşüm Kutusu & Ekran Ölçeği
     @State private var deletedItems: [(table: String, id: String, title: String, subtitle: String)] = []
@@ -461,10 +474,21 @@ public struct AyarlarView: View {
     @ViewBuilder
     private func renderNotificationsCategory() -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            settingCard(title: "Bildirim Ayarları", icon: "bell.badge.fill", color: Color(hex: "F59E0B")) {
-                toggleRow(label: "Kritik Stok Seviyesi Uyarıları", isOn: $enableLowStockAlert)
+            settingCard(title: "Finans ve Vade Bildirimleri", icon: "bell.badge.fill", color: Color(hex: "F59E0B")) {
                 toggleRow(label: "Vadesi Geçen Alacak/Borç Uyarıları", isOn: $enableOverdueAlert)
-                toggleRow(label: "Bulut Senkronizasyon Bildirimleri", isOn: $enableCloudSyncAlert)
+                inputField(label: "Vade Yaklaşma Uyarısı Eşik Günü", text: $vadeYaklasmaGun, placeholder: "3")
+                toggleRow(label: "Çek ve Senet Vade Hatırlatıcısı", isOn: $notifCekSenet)
+                toggleRow(label: "Cari Risk Limiti Aşım Uyarıları", isOn: $notifRiskLimiti)
+                toggleRow(label: "Bakiye Yaşlandırma Bildirimleri (30/60/90+)", isOn: $notifYaslandirma)
+                toggleRow(label: "Günlük Finansal Durum Özeti", isOn: $notifGunlukOzet)
+            }
+            settingCard(title: "Stok ve Envanter Uyarıları", icon: "shippingbox.fill", color: Color(hex: "10B981")) {
+                toggleRow(label: "Düşük Stok Bildirimlerini Göster", isOn: $enableLowStockAlert)
+                toggleRow(label: "Negatif Stok (Eksi Bakiye) Uyarıları", isOn: $notifNegatifStok)
+            }
+            settingCard(title: "Sistem ve Entegrasyon Uyarıları", icon: "cloud.fill", color: Color(hex: "3B82F6")) {
+                toggleRow(label: "Yedekleme Durumlarını Bildir", isOn: $notifYedekleme)
+                toggleRow(label: "Bulut Veritabanı & Senkronizasyon Bildirimleri", isOn: $enableCloudSyncAlert)
             }
         }
     }
@@ -1126,7 +1150,11 @@ public struct AyarlarView: View {
                     toggleRow(label: "Kasa Nakit Bakiyesi (Devir Fişi)", isOn: $devirKasaSecili)
                     toggleRow(label: "Banka Hesap Bakiyeleri (Devir Fişi)", isOn: $devirBankaSecili)
                     toggleRow(label: "Stok Depo Sayım Miktarları (Devir Fişi)", isOn: $devirStokSecili)
+                    toggleRow(label: "Açık ve Portföydeki Çek / Senetler", isOn: $devirCekSenetSecili)
+                    toggleRow(label: "Sıfır Bakiyeleri Devir Dışı Bırak", isOn: $devirSifirHaric)
                 }
+                inputField(label: "Devir Fişi Açıklama Şablonu", text: $devirSablon, placeholder: "{0} Yılı Devir Bakiyesi")
+                inputField(label: "Başlangıç Mali Yılı", text: $startingYearInput, placeholder: "2026")
                 
                 Button {
                     devirYukleniyor = true
