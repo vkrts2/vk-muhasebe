@@ -753,14 +753,14 @@ public struct AyarlarView: View {
                 HStack {
                     Text("Aktif Kullanıcı:").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
                     Spacer()
-                    Text(AuthService.shared.currentUser?.kullaniciAdi ?? AuthService.shared.currentUser?.adSoyad ?? "admin")
+                    Text(AuthService.shared.currentUser?.username ?? AuthService.shared.currentUser?.fullName ?? "admin")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.white)
                 }
                 HStack {
                     Text("Yetki / Rol:").font(.system(size: 13)).foregroundColor(Color(hex: "94A3B8"))
                     Spacer()
-                    Text(AuthService.shared.currentUser?.rol ?? "Yönetici")
+                    Text(AuthService.shared.currentUser?.role ?? "Admin")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(Color(hex: "10B981"))
                 }
