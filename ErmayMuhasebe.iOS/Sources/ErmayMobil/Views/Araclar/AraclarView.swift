@@ -1764,8 +1764,6 @@ public struct AraclarView: View {
     @ViewBuilder
     private func renderDovizDonusturucu() -> some View {
         let amt = Double(donusturucuTutar.replacingOccurrences(of: ",", with: ".")) ?? 0.0
-        let usdRate = Double(usdStr.replacingOccurrences(of: ",", with: ".")) ?? 35.5
-        let eurRate = Double(eurStr.replacingOccurrences(of: ",", with: ".")) ?? 38.2
         let tlAmount: Double = donusturucuKaynak == "TL" ? amt : (donusturucuKaynak == "USD" ? amt * usdRate : amt * eurRate)
         VStack(alignment: .leading, spacing: 14) {
             toolInput("Tutar", text: $donusturucuTutar)
@@ -1777,9 +1775,9 @@ public struct AraclarView: View {
             .pickerStyle(.segmented)
             HStack(spacing: 10) {
                 sysCard(title: "TL KARŞILIĞI", val: AppFormatters.money(tlAmount), sub: "Türk Lirası", color: Color(hex: "10B981"))
-                sysCard(title: "USD KARŞILIĞI", val: String(format: "$%.2f", usdRate > 0 ? tlAmount / usdRate : 0), sub: "Kur: \(usdStr)", color: Color(hex: "3B82F6"))
+                sysCard(title: "USD KARŞILIĞI", val: String(format: "$%.2f", usdRate > 0 ? tlAmount / usdRate : 0), sub: String(format: "Kur: ₺%.4f", usdRate), color: Color(hex: "3B82F6"))
             }
-            sysCard(title: "EUR KARŞILIĞI", val: String(format: "€%.2f", eurRate > 0 ? tlAmount / eurRate : 0), sub: "Kur: \(eurStr)", color: Color(hex: "F59E0B"))
+            sysCard(title: "EUR KARŞILIĞI", val: String(format: "€%.2f", eurRate > 0 ? tlAmount / eurRate : 0), sub: String(format: "Kur: ₺%.4f", eurRate), color: Color(hex: "F59E0B"))
         }
     }
 

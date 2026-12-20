@@ -316,6 +316,8 @@ public struct CariHareket: Identifiable, Codable, Hashable {
     public var borc: Double
     public var alacak: Double
     public var bakiye: Double
+    public var faturaId: String?
+    public var vadeTarihi: String?
     public var syncGuid: String?
     
     enum CodingKeys: String, CodingKey {
@@ -411,6 +413,12 @@ public struct CariHareket: Identifiable, Codable, Hashable {
             self.bakiye = 0.0
         }
         
+        if let intFatId = try? c.decode(Int.self, forKey: .faturaId) {
+            self.faturaId = String(intFatId)
+        } else {
+            self.faturaId = try? c.decode(String.self, forKey: .faturaId)
+        }
+        self.vadeTarihi = try? c.decode(String.self, forKey: .vadeTarihi)
         self.syncGuid = (try? c.decode(String.self, forKey: .syncGuid)) ?? (try? c.decode(String.self, forKey: .uuid))
     }
     

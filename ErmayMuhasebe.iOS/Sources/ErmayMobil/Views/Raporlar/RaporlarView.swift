@@ -763,6 +763,7 @@ public struct RaporlarView: View {
 // MARK: - Interactive Report Detail View (Masaüstü RaporListViewModel & QuestPDF Birebir Eşleşme)
 public struct RaporDetayInteractiveView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var themeManager = LiquidGlassThemeManager.shared
     public let report: ReportItemInfo
     public let dateFilter: String
     public let cariName: String?
