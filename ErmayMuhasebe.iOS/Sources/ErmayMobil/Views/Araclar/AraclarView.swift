@@ -409,7 +409,9 @@ public struct AraclarView: View {
         ToolMenuInfo(id: "veriTemizlik", title: "Veri Temizlik & Onarım", subtitle: "Veritabanı bütünlük onarımı ve önbellek temizliği", icon: "wrench.and.screwdriver.fill", colorHex: "64748B")
     ]
     
-    public init() {}
+    public init(initialTab: String? = nil) {
+        _activeTab = State(initialValue: initialTab)
+    }
     
     public var body: some View {
         ZStack {
@@ -419,13 +421,7 @@ public struct AraclarView: View {
                 // Header Bar
                 HStack {
                     Button {
-                        if activeTab != nil {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                activeTab = nil
-                            }
-                        } else {
-                            dismiss()
-                        }
+                        dismiss()
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 18, weight: .bold))
@@ -487,16 +483,8 @@ public struct AraclarView: View {
                     .padding(.horizontal, 16)
                 }
             }
-            .enableSwipeBack(useNativePop: activeTab == nil) {
-                if activeTab != nil {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        activeTab = nil
-                    }
-                } else {
-                    dismiss()
-                }
-            }
         }
+        .enableSwipeBack()
         .toolbar(.hidden, for: .navigationBar)
         .task {
             await loadAllToolsData()
@@ -572,12 +560,7 @@ public struct AraclarView: View {
     @ViewBuilder
     private func renderToolsMenuGrid() -> some View {
         ForEach(tools) { tool in
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    activeTab = tool.id
-                }
-                HardwareService.shared.hapticSelection()
-            } label: {
+            NavigationLink(destination: AraclarView(initialTab: tool.id)) {
                 HStack(spacing: 14) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 12)

@@ -90,7 +90,9 @@ public struct AyarlarView: View {
     @State private var deletedItems: [(table: String, id: String, title: String, subtitle: String)] = []
     @State private var isLoadingDeleted: Bool = false
     
-    public init() {}
+    public init(initialCategory: String? = nil) {
+        _currentCategory = State(initialValue: initialCategory)
+    }
     
     private let categories: [SettingCategory] = [
         SettingCategory(id: "themes", title: "Liquid Glass Temaları", description: "8 farklı Apple iOS 26 Liquid Glass arayüz tasarımını seçin.", icon: "sparkles.rectangle.stack.fill", color: Color(red: 0.22, green: 0.74, blue: 0.97)),
@@ -125,16 +127,8 @@ public struct AyarlarView: View {
                     .padding(.top, 16)
                 }
             }
-            .enableSwipeBack(useNativePop: currentCategory == nil) {
-                if currentCategory != nil {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        currentCategory = nil
-                    }
-                } else {
-                    dismiss()
-                }
-            }
         }
+        .enableSwipeBack()
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             self.dbUrl = SupabaseService.shared.baseUrl
@@ -185,11 +179,7 @@ public struct AyarlarView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 12) {
                 Button {
-                    if currentCategory != nil {
-                        currentCategory = nil
-                    } else {
-                        dismiss()
-                    }
+                    dismiss()
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 18, weight: .bold))
@@ -226,9 +216,7 @@ public struct AyarlarView: View {
         VStack(spacing: 14) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(categories) { cat in
-                    Button {
-                        currentCategory = cat.id
-                    } label: {
+                    NavigationLink(destination: AyarlarView(initialCategory: cat.id)) {
                         VStack(alignment: .leading, spacing: 10) {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 12)
@@ -336,7 +324,7 @@ public struct AyarlarView: View {
             }
             
             Button {
-                currentCategory = nil
+                dismiss()
             } label: {
                 Text("Kategorilere Dön")
                     .font(.system(size: 14, weight: .semibold))
