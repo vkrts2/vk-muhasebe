@@ -7,6 +7,9 @@ on:
       - main
       - master
 
+permissions:
+  contents: write
+
 jobs:
   build-ios:
     name: Build iOS IPA (ARM64 Unsigned)
@@ -18,62 +21,72 @@ jobs:
       - name: ⬇️ Checkout Repository
         uses: actions/checkout@v4
 
-      - name: 🟢 Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: ermaymuhasebe-mobil/package-lock.json
-
-      - name: 📦 Install Dependencies
-        working-directory: ermaymuhasebe-mobil
+      - name: 🛠️ Select Xcode Version
         run: |
-          npm ci || npm install --legacy-peer-deps
-
-      - name: ⚙️ Setup CocoaPods & Fastlane
-        working-directory: ermaymuhasebe-mobil
-        run: |
-          npx expo prebuild --platform ios --clean
-
-      - name: 🔨 Build iOS App (ARM64 Generic Device)
-        working-directory: ermaymuhasebe-mobil/ios
-        run: |
-          WORKSPACE=$(ls -d *.xcworkspace 2>/dev/null | head -n 1)
-          if [ -z "$WORKSPACE" ]; then
-            WORKSPACE="VK.xcworkspace"
-            SCHEME="VK"
-          else
-            SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          if [ -d "/Applications/Xcode_16.0.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.0.app/Contents/Developer
+          elif [ -d "/Applications/Xcode_15.4.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
           fi
-          echo "Building workspace: $WORKSPACE with scheme: $SCHEME"
-          xcodebuild -workspace "$WORKSPACE" \
-            -scheme "$SCHEME" \
+          xcodebuild -version
+
+      - name: 📦 Install XcodeGen
+        run: brew install xcodegen
+
+      - name: ⚙️ Generate Xcode Project
+        working-directory: ErmayMuhasebe.iOS
+        run: |
+          xcodegen generate
+          sed -i '' 's/objectVersion = [0-9]*/objectVersion = 56/g' ErmayMobil.xcodeproj/project.pbxproj || true
+
+      - name: 📥 Resolve Swift Package Dependencies
+        working-directory: ErmayMuhasebe.iOS
+        run: |
+          xcodebuild -resolvePackageDependencies -project ErmayMobil.xcodeproj -scheme ErmayMobil
+
+      - name: 🔨 Archive iOS App (ARM64 Generic Device)
+        working-directory: ErmayMuhasebe.iOS
+        run: |
+          set -o pipefail
+          xcodebuild -project ErmayMobil.xcodeproj \
+            -scheme ErmayMobil \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
+            -archivePath build/ErmayMobil.xcarchive \
+            archive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            PROVISIONING_PROFILE="" \
-            clean build
+            CODE_SIGN_IDENTITY="" 2>&1 | tee xcodebuild.log || (echo "=== XCODEBUILD FAILED - COMPILER ERRORS ===" && grep -E "error:" xcodebuild.log -B 2 -A 4 | head -n 100 && exit 1)
+
+      - name: 📄 Upload Build Log on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-failure-log
+          path: ErmayMuhasebe.iOS/xcodebuild.log
 
       - name: 📦 Package into IPA (Payload format)
-        working-directory: ermaymuhasebe-mobil/ios
+        working-directory: ErmayMuhasebe.iOS
         run: |
-          mkdir -p Payload
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -name "*.app" -maxdepth 1 | head -n 1)
-          echo "Packaging App: $APP_PATH"
-          cp -R "$APP_PATH" Payload/
-          zip -r -y VK.ipa Payload
+          mkdir -p build/Payload
+          cp -r build/ErmayMobil.xcarchive/Products/Applications/ErmayMobil.app build/Payload/
+          cp Sources/ErmayMobil/Resources/Assets.xcassets/AppIcon.appiconset/*.png build/Payload/ErmayMobil.app/ || true
+          cd build
+          zip -qr ErmayMobil.ipa Payload
+          cp ErmayMobil.ipa VK.ipa
           mkdir -p ../../output
+          cp ErmayMobil.ipa ../../output/
           cp VK.ipa ../../output/
+          ls -lh ErmayMobil.ipa VK.ipa
 
-      - name: 🚀 Upload VK.ipa Artifact
+      - name: 🚀 Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: VK-iOS-IPA
-          path: output/VK.ipa
-          retention-days: 7
+          path: |
+            output/ErmayMobil.ipa
+            output/VK.ipa
+          retention-days: 14
 
       - name: 📢 Release VK.ipa (Public Direct Download)
         uses: softprops/action-gh-release@v2
@@ -81,7 +94,9 @@ jobs:
         with:
           tag_name: latest-ios
           name: "VK Mobile iOS IPA (Latest Build)"
-          body: "GitHub Actions tarafından derlenen en güncel VK iOS (.ipa) paketi."
-          files: output/VK.ipa
+          body: "GitHub Actions tarafından derlenen en güncel VK / ErmayMobil iOS (.ipa) paketi."
+          files: |
+            output/ErmayMobil.ipa
+            output/VK.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
