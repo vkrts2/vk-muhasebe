@@ -308,7 +308,7 @@ public final class ReportCalculationService {
             for monthStart in sortedMonths {
                 let nextMonth = cal.date(byAdding: .month, value: 1, to: monthStart) ?? monthStart
                 let inMonth: (String?) -> Bool = { raw in
-                    guard let d = parseDate(raw) else { return false }
+                    guard let d = self.parseDate(raw) else { return false }
                     return d >= monthStart && d < nextMonth
                 }
 
