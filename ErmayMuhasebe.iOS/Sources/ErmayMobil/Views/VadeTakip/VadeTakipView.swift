@@ -14,6 +14,7 @@ public struct VadeTakipView: View {
     @State private var selectedBreakdownItem: CariVadeSummary? = nil
     @State private var selectedCariForEkstre: CariKart? = nil
     @State private var navigateToEkstre: Bool = false
+    @State private var isResolvingCari: Bool = false
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
     @State private var selectedCariIds: Set<String> = []
 
@@ -281,21 +282,22 @@ public struct VadeTakipView: View {
                 .refreshable {
                     await loadFifoVadeData()
                 }
-
-                NavigationLink(
-                    destination: Group {
-                        if let cari = selectedCariForEkstre {
-                            CariDetailView(cari: cari).enableSwipeBack()
-                        }
-                    },
-                    isActive: $navigateToEkstre
-                ) {
-                    EmptyView()
-                }
-                .hidden()
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $navigateToEkstre) {
+            if let cari = selectedCariForEkstre {
+                CariDetailView(
+                    cari: cari,
+                    onUpdate: { _ in
+                        Task { await loadFifoVadeData() }
+                    },
+                    onDelete: { _ in
+                        Task { await loadFifoVadeData() }
+                    }
+                )
+            }
+        }
         .task {
             await loadFifoVadeData()
         }
@@ -313,11 +315,9 @@ public struct VadeTakipView: View {
             VadeBreakdownSheet(
                 item: item,
                 onGoToEkstre: {
-                    let targetCari = item.cari
                     selectedBreakdownItem = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        selectedCariForEkstre = targetCari
-                        navigateToEkstre = true
+                        openCariEkstre(for: item)
                     }
                 }
             )
@@ -407,8 +407,7 @@ public struct VadeTakipView: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
                         Button {
-                            selectedCariForEkstre = item.cari
-                            navigateToEkstre = true
+                            openCariEkstre(for: item)
                         } label: {
                             Text(item.cariAdi)
                                 .font(.system(size: 14, weight: .bold))
@@ -465,8 +464,7 @@ public struct VadeTakipView: View {
                     }
 
                     Button {
-                        selectedCariForEkstre = item.cari
-                        navigateToEkstre = true
+                        openCariEkstre(for: item)
                     } label: {
                         HStack(spacing: 5) {
                             Text("Ekstre")
@@ -494,6 +492,54 @@ public struct VadeTakipView: View {
                         .foregroundColor(Color(hex: "25D366"))
                     }
                 }
+            }
+        }
+    }
+
+    private func openCariEkstre(for item: CariVadeSummary) {
+        guard !isResolvingCari else { return }
+        let baseCari = item.cari
+        if let storeMatch = DataStore.shared.cariler.first(where: {
+            $0.id == baseCari.id ||
+            (!(baseCari.syncGuid ?? "").isEmpty && $0.syncGuid == baseCari.syncGuid)
+        }) {
+            let needsRemote = storeMatch.riskLimiti == nil &&
+                storeMatch.telefon == nil &&
+                storeMatch.email == nil &&
+                storeMatch.vergiNo == nil &&
+                storeMatch.adres == nil
+            if !needsRemote {
+                selectedCariForEkstre = storeMatch
+                navigateToEkstre = true
+                return
+            }
+        }
+
+        let hasLocalDetails = baseCari.riskLimiti != nil ||
+            baseCari.telefon != nil ||
+            baseCari.email != nil ||
+            baseCari.vergiNo != nil ||
+            baseCari.vergiDairesi != nil ||
+            baseCari.adres != nil
+
+        if hasLocalDetails {
+            selectedCariForEkstre = baseCari
+            navigateToEkstre = true
+            return
+        }
+
+        isResolvingCari = true
+        Task {
+            let filterKey = Int(baseCari.id) != nil ? "id" : "uuid"
+            let fetched: [CariKart]? = try? await SupabaseService.shared.fetch(
+                from: "cariler",
+                filters: [filterKey: "eq.\(baseCari.id)"],
+                limit: 1
+            )
+            await MainActor.run {
+                self.isResolvingCari = false
+                self.selectedCariForEkstre = fetched?.first ?? baseCari
+                self.navigateToEkstre = true
             }
         }
     }

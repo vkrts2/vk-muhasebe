@@ -56,8 +56,10 @@ public struct FirmaProfili: Codable {
         case adres
         case sehir
         case logoData = "logo_base64"
+        case logoBase64Upper = "LogoBase64"
         case cloudPdfApiUrl = "cloud_pdf_api_url"
         case cloudPdfApiKey = "cloud_pdf_api_key"
+        case settingsJson = "settings_json"
     }
     
     public init(
@@ -102,9 +104,121 @@ public struct FirmaProfili: Codable {
         self.web = try? c.decode(String.self, forKey: .web)
         self.adres = try? c.decode(String.self, forKey: .adres)
         self.sehir = try? c.decode(String.self, forKey: .sehir)
-        self.logoData = try? c.decode(String.self, forKey: .logoData)
-        self.cloudPdfApiUrl = try? c.decode(String.self, forKey: .cloudPdfApiUrl)
-        self.cloudPdfApiKey = try? c.decode(String.self, forKey: .cloudPdfApiKey)
+
+        let topLogo = Self.nonEmptyString((try? c.decode(String.self, forKey: .logoData)) ?? (try? c.decode(String.self, forKey: .logoBase64Upper)))
+        let topUrl = Self.nonEmptyString(try? c.decode(String.self, forKey: .cloudPdfApiUrl))
+        let topKey = Self.nonEmptyString(try? c.decode(String.self, forKey: .cloudPdfApiKey))
+
+        let settingsDict = Self.decodeSettingsDictionary(from: c)
+
+        self.logoData = topLogo ?? Self.extractSettingsLogo(from: settingsDict)
+        self.cloudPdfApiUrl = topUrl ?? Self.extractSettingsString(
+            from: settingsDict,
+            keys: ["CloudPdfApiUrl", "cloud_pdf_api_url", "cloudPdfApiUrl"]
+        )
+        self.cloudPdfApiKey = topKey ?? Self.extractSettingsString(
+            from: settingsDict,
+            keys: ["CloudPdfApiKey", "cloud_pdf_api_key", "cloudPdfApiKey"]
+        )
+    }
+
+    private static func nonEmptyString(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private static func decodeSettingsDictionary(from container: KeyedDecodingContainer<CodingKeys>) -> [String: Any]? {
+        if let rawStr = try? container.decode(String.self, forKey: .settingsJson),
+           let data = rawStr.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            return obj
+        }
+        if let anyVal = try? container.decode(SettingsJSONValue.self, forKey: .settingsJson),
+           let dict = anyVal.rawObject as? [String: Any] {
+            return dict
+        }
+        return nil
+    }
+
+    private static func extractSettingsString(from dict: [String: Any]?, keys: [String]) -> String? {
+        guard let dict else { return nil }
+        for key in keys {
+            if let str = dict[key] as? String, let clean = nonEmptyString(str) {
+                return clean
+            }
+        }
+        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let str = lowerMap[key.lowercased()] as? String, let clean = nonEmptyString(str) {
+                return clean
+            }
+        }
+        return nil
+    }
+
+    private static func extractSettingsLogo(from dict: [String: Any]?) -> String? {
+        guard let raw = extractSettingsString(
+            from: dict,
+            keys: ["LogoRaporlar", "logo_base64", "LogoBase64", "logoBase64", "LogoData", "logo_data"]
+        ) else {
+            return nil
+        }
+        let low = raw.lowercased()
+        if low == "true" || low == "false" || raw.count < 12 {
+            return nil
+        }
+        if let commaIdx = raw.firstIndex(of: ","), low.contains("base64,") {
+            let pure = String(raw[raw.index(after: commaIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return pure.isEmpty ? nil : pure
+        }
+        return raw
+    }
+
+    private enum SettingsJSONValue: Decodable {
+        case object([String: SettingsJSONValue])
+        case array([SettingsJSONValue])
+        case string(String)
+        case number(Double)
+        case bool(Bool)
+        case null
+
+        var rawObject: Any {
+            switch self {
+            case .object(let dict):
+                return dict.mapValues { $0.rawObject }
+            case .array(let arr):
+                return arr.map { $0.rawObject }
+            case .string(let s):
+                return s
+            case .number(let n):
+                return n
+            case .bool(let b):
+                return b
+            case .null:
+                return NSNull()
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            let single = try decoder.singleValueContainer()
+            if single.decodeNil() {
+                self = .null
+            } else if let b = try? single.decode(Bool.self) {
+                self = .bool(b)
+            } else if let n = try? single.decode(Double.self) {
+                self = .number(n)
+            } else if let s = try? single.decode(String.self) {
+                self = .string(s)
+            } else if let arr = try? single.decode([SettingsJSONValue].self) {
+                self = .array(arr)
+            } else if let dict = try? single.decode([String: SettingsJSONValue].self) {
+                self = .object(dict)
+            } else {
+                self = .null
+            }
+        }
     }
     
     public func encode(to encoder: Encoder) throws {

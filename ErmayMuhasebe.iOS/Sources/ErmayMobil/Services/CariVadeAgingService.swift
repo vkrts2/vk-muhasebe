@@ -320,7 +320,8 @@ public enum CariVadeAgingService {
                 let closedAmount = max(0.0, remainingOffset)
                 let openAmount = slice.originalAmount - closedAmount
                 remainingOffset = 0.0
-                if openAmount > 0.001 {
+                let roundedOpen = round2(openAmount)
+                if roundedOpen >= 0.01 {
                     let sliceDelay = cal.dateComponents([.day], from: slice.dueDate, to: today).day ?? 0
                     let sliceStatus: String
                     let sliceDurumText: String
@@ -345,7 +346,7 @@ public enum CariVadeAgingService {
                         vadeTarihi: slice.dueDate,
                         orijinalTutar: round2(slice.originalAmount),
                         kapananTutar: round2(closedAmount),
-                        kalanTutar: round2(openAmount),
+                        kalanTutar: roundedOpen,
                         gecikmeGunu: sliceDelay,
                         statusKind: sliceStatus,
                         durumText: sliceDurumText
@@ -530,5 +531,465 @@ public enum CariVadeAgingService {
 
     private static func round2(_ value: Double) -> Double {
         (value * 100.0).rounded() / 100.0
+    }
+}
+
+public struct CariAgingBucket: Identifiable, Hashable {
+    public let id: String
+    public let title: String
+    public let rangeText: String
+    public let amount: Double
+    public let ratio: Double
+    public let maxDelayDays: Int
+    public let itemCount: Int
+    public let colorHex: String
+
+    public var displayTitle: String {
+        maxDelayDays > 0 ? "\(title) (\(maxDelayDays) gün)" : title
+    }
+}
+
+public struct CariFutureTimelineBin: Identifiable, Hashable {
+    public let id: String
+    public let label: String
+    public let incoming: Double
+    public let outgoing: Double
+}
+
+public struct CariEvrakDisplayItem: Identifiable, Hashable {
+    public let id: String
+    public let type: String // "Çek" | "Senet"
+    public let yon: String // "Alınan" | "Verilen"
+    public let no: String
+    public let vadeDate: Date
+    public let vadeText: String
+    public let banka: String
+    public let durum: String
+    public let tutar: Double
+    public let kalanGunText: String
+    public let isOverdue: Bool
+}
+
+public struct CariDetailAgingResult {
+    public let toplamBorc: Double
+    public let toplamAlacak: Double
+    public let netBakiye: Double
+    public let gecikenToplam: Double
+    public let maksimumGecikmeGunu: Int
+    public let overdueBuckets: [CariAgingBucket]
+    public let futureTimelineBins: [CariFutureTimelineBin]
+    public let openSlices: [CariVadeOpenSlice]
+}
+
+public extension CariVadeAgingService {
+    static func isSettledEvrak(_ durum: String) -> Bool {
+        let d = durum.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(with: trLocale)
+        return d == "tahsil edildi" ||
+               d == "tahsil_edildi" ||
+               d == "ödendi" ||
+               d == "odendi" ||
+               d == "iptal"
+    }
+
+    static func buildActiveEvrakList(
+        cekler: [Cek],
+        senetler: [Senet],
+        referenceDate: Date? = nil
+    ) -> [CariEvrakDisplayItem] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: referenceDate ?? Date())
+        var items: [CariEvrakDisplayItem] = []
+
+        func makeEvrakItem(
+            id: String,
+            type: String,
+            rawYon: String?,
+            no: String,
+            rawVade: String,
+            banka: String?,
+            durum: String,
+            tutar: Double
+        ) -> CariEvrakDisplayItem {
+            let vDate = parseValidDate(rawVade, calendar: cal) ?? today
+            let days = cal.dateComponents([.day], from: today, to: vDate).day ?? 0
+            let isOverdue = days < 0
+            let kalanText: String
+            if days < 0 {
+                kalanText = "\(abs(days)) GÜN GECİKTİ"
+            } else if days == 0 {
+                kalanText = "BUGÜN"
+            } else {
+                kalanText = "\(days) Gün Kaldı"
+            }
+            let lowerYon = (rawYon ?? "").lowercased(with: trLocale)
+            let yon = (lowerYon.contains("verilen") || lowerYon.contains("firma")) ? "Verilen" : "Alınan"
+            let cleanBanka = (banka ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return CariEvrakDisplayItem(
+                id: id,
+                type: type,
+                yon: yon,
+                no: no.isEmpty ? "-" : no,
+                vadeDate: vDate,
+                vadeText: AppFormatters.shortDate.string(from: vDate),
+                banka: cleanBanka.isEmpty ? "-" : cleanBanka,
+                durum: durum.isEmpty ? "PORTFOYDE" : durum,
+                tutar: tutar,
+                kalanGunText: kalanText,
+                isOverdue: isOverdue
+            )
+        }
+
+        for c in cekler where !isSettledEvrak(c.durum) {
+            items.append(makeEvrakItem(
+                id: "cek-\(c.id)",
+                type: "Çek",
+                rawYon: c.cekTuru,
+                no: c.cekSenetNo,
+                rawVade: c.vadeTarihi,
+                banka: c.banka ?? c.borclu,
+                durum: c.durum,
+                tutar: c.tutar
+            ))
+        }
+
+        for s in senetler where !isSettledEvrak(s.durum) {
+            items.append(makeEvrakItem(
+                id: "senet-\(s.id)",
+                type: "Senet",
+                rawYon: s.aciklama,
+                no: s.cekSenetNo,
+                rawVade: s.vadeTarihi,
+                banka: s.borclu,
+                durum: s.durum,
+                tutar: s.tutar
+            ))
+        }
+
+        return items.sorted { lhs, rhs in
+            if lhs.vadeDate != rhs.vadeDate { return lhs.vadeDate < rhs.vadeDate }
+            return lhs.id < rhs.id
+        }
+    }
+
+    static func calculateDetailAging(
+        cari: CariKart,
+        hareketler: [CariHareket],
+        faturalar: [Fatura],
+        cekler: [Cek] = [],
+        senetler: [Senet] = [],
+        referenceDate: Date? = nil
+    ) -> CariDetailAgingResult {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: referenceDate ?? Date())
+        let activeMoves = hareketler.filter { !$0.isDeleted }
+
+        let moveBorc = activeMoves.reduce(0.0) { $0 + $1.borc }
+        let moveAlacak = activeMoves.reduce(0.0) { $0 + $1.alacak }
+        let hasDevirMove = activeMoves.contains(where: isDevir)
+
+        let rawDevirBorc = cari.devirBorc ?? 0.0
+        let rawDevirAlacak = cari.devirAlacak ?? 0.0
+        let devirBorc = (!hasDevirMove && rawDevirBorc > 0) ? rawDevirBorc : 0.0
+        let devirAlacak = (!hasDevirMove && rawDevirAlacak > 0) ? rawDevirAlacak : 0.0
+
+        let toplamBorc: Double
+        let toplamAlacak: Double
+        var netBakiye: Double
+        var usedSyntheticBalance = false
+
+        if activeMoves.isEmpty && devirBorc == 0.0 && devirAlacak == 0.0 {
+            let signed = cari.signedBakiye
+            toplamBorc = round2(signed > 0 ? signed : 0.0)
+            toplamAlacak = round2(signed < 0 ? abs(signed) : 0.0)
+            netBakiye = round2(signed)
+            if abs(netBakiye) >= 0.01 {
+                usedSyntheticBalance = true
+            }
+        } else {
+            toplamBorc = round2(moveBorc + devirBorc)
+            toplamAlacak = round2(moveAlacak + devirAlacak)
+            netBakiye = round2((moveBorc + devirBorc) - (moveAlacak + devirAlacak))
+        }
+
+        let activeFaturalar = faturalar.filter { f in
+            guard !f.isDeleted, !f.iptalMi else { return false }
+            let d = f.durum.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(with: trLocale)
+            return d != "IPTAL" && d != "İPTAL"
+        }
+
+        var faturaById: [String: Fatura] = [:]
+        var faturaByUuid: [String: Fatura] = [:]
+        var faturaByNo: [String: Fatura] = [:]
+
+        for f in activeFaturalar {
+            let fIdClean = f.id.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !fIdClean.isEmpty && faturaById[fIdClean] == nil { faturaById[fIdClean] = f }
+            let fUuidClean = (f.syncGuid ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !fUuidClean.isEmpty && faturaByUuid[fUuidClean] == nil { faturaByUuid[fUuidClean] = f }
+            let fNoClean = f.faturaNo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !fNoClean.isEmpty && faturaByNo[fNoClean] == nil { faturaByNo[fNoClean] = f }
+        }
+
+        var openSlices: [CariVadeOpenSlice] = []
+        var b0 = 0.0, b31 = 0.0, b60 = 0.0
+        var c0 = 0, c31 = 0, c60 = 0
+        var m0 = 0, m31 = 0, m60 = 0
+
+        if abs(netBakiye) >= 0.01 {
+            let (_, _, _, isReverseBalance) = classifyCari(cari, netBakiye: netBakiye)
+            let acikBakiye = abs(netBakiye)
+            var candidateSlices: [DebtSlice] = []
+            var remainingOffset = 0.0
+            let cariKayitDate = parseValidDate(cari.kayitTarihi ?? cari.olusturmaTarihi, calendar: cal) ?? today
+
+            if usedSyntheticBalance {
+                candidateSlices.append(DebtSlice(
+                    evrakNo: "DEVIR",
+                    islemTuru: "Açılış / Devir",
+                    dueDate: cariKayitDate,
+                    txDate: cariKayitDate,
+                    id: 0,
+                    originalAmount: acikBakiye
+                ))
+            } else if netBakiye > 0 {
+                for m in activeMoves where m.borc > 0 {
+                    let txDate = parseValidDate(m.tarih, calendar: cal) ?? today
+                    let evrak = !(m.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? m.belgeNo!.trimmingCharacters(in: .whitespacesAndNewlines)
+                        : "H-\(m.id)"
+                    let tur = !(m.islemTuru ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? m.islemTuru!.trimmingCharacters(in: .whitespacesAndNewlines)
+                        : "Borç"
+                    let dueDate = resolveDueDate(
+                        m,
+                        fallbackToday: today,
+                        calendar: cal,
+                        faturaById: faturaById,
+                        faturaByUuid: faturaByUuid,
+                        faturaByNo: faturaByNo
+                    )
+                    candidateSlices.append(DebtSlice(
+                        evrakNo: evrak,
+                        islemTuru: tur,
+                        dueDate: dueDate,
+                        txDate: txDate,
+                        id: Int(m.id) ?? 0,
+                        originalAmount: m.borc
+                    ))
+                }
+                if devirBorc > 0 {
+                    candidateSlices.append(DebtSlice(
+                        evrakNo: "DEVIR",
+                        islemTuru: "Devir Borç",
+                        dueDate: cariKayitDate,
+                        txDate: cariKayitDate,
+                        id: 0,
+                        originalAmount: devirBorc
+                    ))
+                }
+                remainingOffset = moveAlacak + devirAlacak
+            } else {
+                for m in activeMoves where m.alacak > 0 {
+                    let txDate = parseValidDate(m.tarih, calendar: cal) ?? today
+                    let evrak = !(m.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? m.belgeNo!.trimmingCharacters(in: .whitespacesAndNewlines)
+                        : "H-\(m.id)"
+                    let tur = !(m.islemTuru ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? m.islemTuru!.trimmingCharacters(in: .whitespacesAndNewlines)
+                        : "Alacak"
+                    let dueDate = resolveDueDate(
+                        m,
+                        fallbackToday: today,
+                        calendar: cal,
+                        faturaById: faturaById,
+                        faturaByUuid: faturaByUuid,
+                        faturaByNo: faturaByNo
+                    )
+                    candidateSlices.append(DebtSlice(
+                        evrakNo: evrak,
+                        islemTuru: tur,
+                        dueDate: dueDate,
+                        txDate: txDate,
+                        id: Int(m.id) ?? 0,
+                        originalAmount: m.alacak
+                    ))
+                }
+                if devirAlacak > 0 {
+                    candidateSlices.append(DebtSlice(
+                        evrakNo: "DEVIR",
+                        islemTuru: "Devir Alacak",
+                        dueDate: cariKayitDate,
+                        txDate: cariKayitDate,
+                        id: 0,
+                        originalAmount: devirAlacak
+                    ))
+                }
+                remainingOffset = moveBorc + devirBorc
+            }
+
+            let orderedSlices = candidateSlices.sorted { lhs, rhs in
+                if lhs.dueDate != rhs.dueDate { return lhs.dueDate < rhs.dueDate }
+                if lhs.txDate != rhs.txDate { return lhs.txDate < rhs.txDate }
+                return lhs.id < rhs.id
+            }
+
+            for slice in orderedSlices {
+                if remainingOffset >= slice.originalAmount {
+                    remainingOffset -= slice.originalAmount
+                    continue
+                }
+                let closedAmount = max(0.0, remainingOffset)
+                let openAmount = slice.originalAmount - closedAmount
+                remainingOffset = 0.0
+                let roundedOpen = round2(openAmount)
+                if roundedOpen >= 0.01 {
+                    let sliceDelay = cal.dateComponents([.day], from: slice.dueDate, to: today).day ?? 0
+                    let sliceStatus: String
+                    let sliceDurumText: String
+                    if isReverseBalance {
+                        sliceStatus = "Reverse"
+                        sliceDurumText = sliceDelay <= 0 ? "Avans (Bugün)" : "Avans (\(sliceDelay) Gün)"
+                    } else if sliceDelay > 0 {
+                        sliceStatus = "Overdue"
+                        sliceDurumText = "\(sliceDelay) GÜN GERİDE"
+                    } else if sliceDelay == 0 {
+                        sliceStatus = "Today"
+                        sliceDurumText = "VADESİ BUGÜN"
+                    } else {
+                        sliceStatus = "Upcoming"
+                        sliceDurumText = "\(abs(sliceDelay)) Gün Var"
+                    }
+
+                    openSlices.append(CariVadeOpenSlice(
+                        evrakNo: slice.evrakNo,
+                        islemTuru: slice.islemTuru,
+                        islemTarihi: slice.txDate,
+                        vadeTarihi: slice.dueDate,
+                        orijinalTutar: round2(slice.originalAmount),
+                        kapananTutar: round2(closedAmount),
+                        kalanTutar: roundedOpen,
+                        gecikmeGunu: sliceDelay,
+                        statusKind: sliceStatus,
+                        durumText: sliceDurumText
+                    ))
+
+                    if !isReverseBalance && slice.dueDate < today && sliceDelay > 0 {
+                        if sliceDelay <= 30 {
+                            b0 += roundedOpen
+                            c0 += 1
+                            m0 = max(m0, sliceDelay)
+                        } else if sliceDelay <= 60 {
+                            b31 += roundedOpen
+                            c31 += 1
+                            m31 = max(m31, sliceDelay)
+                        } else {
+                            b60 += roundedOpen
+                            c60 += 1
+                            m60 = max(m60, sliceDelay)
+                        }
+                    }
+                }
+            }
+        }
+
+        b0 = round2(b0)
+        b31 = round2(b31)
+        b60 = round2(b60)
+        let gecikenToplam = round2(b0 + b31 + b60)
+        let maxDelay = max(m0, max(m31, m60))
+        let ratioBase = gecikenToplam > 0 ? gecikenToplam : 1.0
+
+        let overdueBuckets: [CariAgingBucket] = [
+            CariAgingBucket(
+                id: "0-30",
+                title: "0-30 Gün",
+                rangeText: "1 - 30 Gün Gecikme",
+                amount: b0,
+                ratio: gecikenToplam > 0 ? (b0 / ratioBase) : 0.0,
+                maxDelayDays: m0,
+                itemCount: c0,
+                colorHex: "F59E0B"
+            ),
+            CariAgingBucket(
+                id: "31-60",
+                title: "31-60 Gün",
+                rangeText: "31 - 60 Gün Gecikme",
+                amount: b31,
+                ratio: gecikenToplam > 0 ? (b31 / ratioBase) : 0.0,
+                maxDelayDays: m31,
+                itemCount: c31,
+                colorHex: "F97316"
+            ),
+            CariAgingBucket(
+                id: "60+",
+                title: "60+ Gün",
+                rangeText: "60+ Gün Gecikme",
+                amount: b60,
+                ratio: gecikenToplam > 0 ? (b60 / ratioBase) : 0.0,
+                maxDelayDays: m60,
+                itemCount: c60,
+                colorHex: "EF4444"
+            )
+        ]
+
+        // 5-bin Future Payment / Collection Schedule (Desktop CariDetayViewModel.cs:62-150)
+        let binLabels = ["0-7 Gün", "8-14 Gün", "15-21 Gün", "22-30 Gün", "30+ Gün"]
+        var incoming = [Double](repeating: 0.0, count: 5)
+        var outgoing = [Double](repeating: 0.0, count: 5)
+
+        func futureBinIndex(_ days: Int) -> Int {
+            if days <= 7 { return 0 }
+            if days <= 14 { return 1 }
+            if days <= 21 { return 2 }
+            if days <= 30 { return 3 }
+            return 4
+        }
+
+        for f in activeFaturalar where f.kalanTutar > 0.01 {
+            guard let vDate = parseValidDate(f.vadeTarihi, calendar: cal) ?? parseValidDate(f.tarih, calendar: cal),
+                  vDate >= today else { continue }
+            let days = cal.dateComponents([.day], from: today, to: vDate).day ?? 0
+            let idx = futureBinIndex(days)
+            let turLower = f.faturaTuru.lowercased(with: trLocale)
+            let isAlis = turLower.contains("alış") || turLower.contains("alis")
+            let isIade = turLower.contains("iade")
+            let isIncoming = (!isAlis && !isIade) || (isAlis && isIade)
+            if isIncoming {
+                incoming[idx] += f.kalanTutar
+            } else {
+                outgoing[idx] += f.kalanTutar
+            }
+        }
+
+        let activeEvraklar = buildActiveEvrakList(cekler: cekler, senetler: senetler, referenceDate: today)
+        for ev in activeEvraklar where ev.vadeDate >= today {
+            let days = cal.dateComponents([.day], from: today, to: ev.vadeDate).day ?? 0
+            let idx = futureBinIndex(days)
+            if ev.yon == "Alınan" {
+                incoming[idx] += ev.tutar
+            } else {
+                outgoing[idx] += ev.tutar
+            }
+        }
+
+        let futureTimelineBins = (0..<5).map { idx in
+            CariFutureTimelineBin(
+                id: binLabels[idx],
+                label: binLabels[idx],
+                incoming: round2(incoming[idx]),
+                outgoing: round2(outgoing[idx])
+            )
+        }
+
+        return CariDetailAgingResult(
+            toplamBorc: toplamBorc,
+            toplamAlacak: toplamAlacak,
+            netBakiye: netBakiye,
+            gecikenToplam: gecikenToplam,
+            maksimumGecikmeGunu: maxDelay,
+            overdueBuckets: overdueBuckets,
+            futureTimelineBins: futureTimelineBins,
+            openSlices: openSlices
+        )
     }
 }

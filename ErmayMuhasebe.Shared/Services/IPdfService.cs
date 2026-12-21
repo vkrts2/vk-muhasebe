@@ -105,6 +105,10 @@ public interface IPdfService
     string TeklifOrientation { get; set; }
     string SiparisSize { get; set; }
     string SiparisOrientation { get; set; }
+
+    // Raporlar PDF renk teması (İsviçre Kırmızı & Siyah veya Denetim Lacivert & Antrasit)
+    ReportPdfTheme ActiveReportTheme { get; set; }
+    int ActiveReportYear { get; set; }
 }
 
 

@@ -13,6 +13,8 @@ public struct Fatura: Identifiable, Codable, Hashable {
     public var iskontoToplami: Double
     public var genelToplam: Double
     public var tevkifatTutari: Double?
+    public var odenen: Double?
+    public var isKapaliFlag: Bool?
     public var odemeDurumu: String? // "ODENDI", "BEKLIYOR", "PARCIAL"
     public var aciklama: String?
     public var kalemler: [FaturaKalem]?
@@ -34,6 +36,7 @@ public struct Fatura: Identifiable, Codable, Hashable {
     }
     
     public var isKapali: Bool {
+        if isKapaliFlag == true { return true }
         let d = durum.trimmingCharacters(in: .whitespacesAndNewlines)
         let u = d.uppercased(with: Locale(identifier: "tr_TR"))
         let l = d.lowercased(with: Locale(identifier: "tr_TR"))
@@ -41,7 +44,32 @@ public struct Fatura: Identifiable, Codable, Hashable {
     }
     
     public var isKapaliOrPaid: Bool {
-        isKapali
+        if isKapali { return true }
+        if let o = odenen, genelToplam > 0, (genelToplam - o) <= 0.01 {
+            return true
+        }
+        return false
+    }
+
+    public var effectiveOdenen: Double {
+        if let o = odenen {
+            return max(0.0, o)
+        }
+        return isKapali ? max(0.0, genelToplam) : 0.0
+    }
+
+    public var kalanTutar: Double {
+        max(0.0, genelToplam - effectiveOdenen)
+    }
+
+    public var effectiveOdemeDurumu: String {
+        if kalanTutar <= 0.01 {
+            return "Ödendi"
+        }
+        if effectiveOdenen > 0.01 {
+            return "Kısmi Ödendi"
+        }
+        return "Ödenmedi"
     }
     
     enum CodingKeys: String, CodingKey {
@@ -59,6 +87,10 @@ public struct Fatura: Identifiable, Codable, Hashable {
         case iskontoToplam = "iskonto_toplam"
         case genelToplam = "genel_toplam"
         case tevkifatTutari = "tevkifat_tutari"
+        case odenen
+        case odenenTutar = "odenen_tutar"
+        case isKapaliFlag = "is_kapali"
+        case faturaTipi = "fatura_tipi"
         case odemeDurumu = "odeme_durumu"
         case aciklama
         case kalemler
@@ -91,7 +123,9 @@ public struct Fatura: Identifiable, Codable, Hashable {
         tenantId: String? = nil,
         isDeleted: Bool = false,
         deletedAt: String? = nil,
-        iptalMi: Bool = false
+        iptalMi: Bool = false,
+        odenen: Double? = nil,
+        isKapaliFlag: Bool? = nil
     ) {
         self.id = id
         self.faturaNo = faturaNo
@@ -105,6 +139,8 @@ public struct Fatura: Identifiable, Codable, Hashable {
         self.iskontoToplami = iskontoToplami
         self.genelToplam = genelToplam
         self.tevkifatTutari = tevkifatTutari
+        self.odenen = odenen
+        self.isKapaliFlag = isKapaliFlag
         self.odemeDurumu = durum ?? odemeDurumu
         self.aciklama = aciklama
         self.kalemler = kalemler
@@ -178,6 +214,32 @@ public struct Fatura: Identifiable, Codable, Hashable {
         }
         
         self.tevkifatTutari = try? c.decode(Double.self, forKey: .tevkifatTutari)
+        if let dOdenen = try? c.decode(Double.self, forKey: .odenen) {
+            self.odenen = dOdenen
+        } else if let iOdenen = try? c.decode(Int.self, forKey: .odenen) {
+            self.odenen = Double(iOdenen)
+        } else if let sOdenen = try? c.decode(String.self, forKey: .odenen),
+                  let parsed = Double(sOdenen.replacingOccurrences(of: ",", with: ".")) {
+            self.odenen = parsed
+        } else if let dOdenen2 = try? c.decode(Double.self, forKey: .odenenTutar) {
+            self.odenen = dOdenen2
+        } else if let iOdenen2 = try? c.decode(Int.self, forKey: .odenenTutar) {
+            self.odenen = Double(iOdenen2)
+        } else if let sOdenen2 = try? c.decode(String.self, forKey: .odenenTutar),
+                  let parsed2 = Double(sOdenen2.replacingOccurrences(of: ",", with: ".")) {
+            self.odenen = parsed2
+        } else {
+            self.odenen = nil
+        }
+
+        let rawKapaliFlag = try? c.decodeIfPresent(Bool.self, forKey: .isKapaliFlag)
+        let rawFaturaTipi = (try? c.decodeIfPresent(String.self, forKey: .faturaTipi))?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(with: Locale(identifier: "tr_TR"))
+        if rawKapaliFlag == true || (rawFaturaTipi?.contains("kapal") == true) {
+            self.isKapaliFlag = true
+        } else {
+            self.isKapaliFlag = rawKapaliFlag
+        }
+
         self.odemeDurumu = try? c.decode(String.self, forKey: .odemeDurumu)
         self.aciklama = try? c.decode(String.self, forKey: .aciklama)
         self.kalemler = try? c.decode([FaturaKalem].self, forKey: .kalemler)
@@ -206,6 +268,7 @@ public struct Fatura: Identifiable, Codable, Hashable {
         try container.encode(iskontoToplami, forKey: .iskontoToplami)
         try container.encode(genelToplam, forKey: .genelToplam)
         try container.encodeIfPresent(tevkifatTutari, forKey: .tevkifatTutari)
+        try container.encodeIfPresent(odenen, forKey: .odenen)
         try container.encodeIfPresent(odemeDurumu, forKey: .odemeDurumu)
         try container.encodeIfPresent(aciklama, forKey: .aciklama)
         try container.encodeIfPresent(kalemler, forKey: .kalemler)

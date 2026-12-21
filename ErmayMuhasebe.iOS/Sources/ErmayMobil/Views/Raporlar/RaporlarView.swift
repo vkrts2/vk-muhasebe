@@ -475,7 +475,7 @@ public struct RaporlarView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 10)
 
-                // 5 Desktop Date Filters + Selected Range Badge
+                // 5 Desktop Date Filters
                 VStack(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -487,25 +487,6 @@ public struct RaporlarView: View {
                         }
                         .padding(.horizontal, 16)
                     }
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "calendar.badge.clock")
-                            .font(.system(size: 12))
-                            .foregroundColor(Color(hex: "38BDF8"))
-                        Text("Seçili Aralık:")
-                            .font(.system(size: 11))
-                            .foregroundColor(Color(hex: "94A3B8"))
-                        Text(activeRangeSummary)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(Color(hex: "38BDF8"))
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Color(hex: "2563EB").opacity(0.12))
-                    .cornerRadius(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: "3B82F6").opacity(0.3), lineWidth: 1))
-                    .padding(.horizontal, 16)
 
                     if selectedPeriod == "Custom" {
                         HStack(spacing: 10) {
@@ -737,8 +718,10 @@ public struct RaporlarView: View {
 
     private func openDirectReportPDF(rep: ReportItemInfo, cari: CariKart?, shareOnly: Bool) {
         #if canImport(UIKit)
+        guard !isOpeningDirectPDF else { return }
+        isOpeningDirectPDF = true
         Task { @MainActor in
-            isOpeningDirectPDF = true
+            defer { isOpeningDirectPDF = false }
             let pdfData = await ReportCalculationService.shared.generateDesktopReportPDF(
                 for: rep.title,
                 filter: selectedPeriod,
@@ -746,7 +729,6 @@ public struct RaporlarView: View {
                 customStart: customStartDate,
                 customEnd: customEndDate
             )
-            isOpeningDirectPDF = false
             let fName = "\(rep.title)_\(selectedPeriod).pdf"
             if shareOnly {
                 PDFService.shared.sharePDF(data: pdfData, fileName: fName)
@@ -960,6 +942,7 @@ public struct RaporDetayInteractiveView: View {
     @State private var liveRows: [[String]] = []
     @State private var isLoadingData: Bool = false
     @State private var isGeneratingPDF: Bool = false
+    @State private var loadGeneration: Int = 0
 
     struct DailyFlow: Identifiable {
         let id = UUID()
@@ -1195,8 +1178,12 @@ public struct RaporDetayInteractiveView: View {
     }
 
     private func loadLiveReportData() async {
-        await MainActor.run { isLoadingData = true }
-        let res = await ReportCalculationService.shared.calculateReportData(
+        let myGen: Int = await MainActor.run {
+            self.loadGeneration += 1
+            self.isLoadingData = true
+            return self.loadGeneration
+        }
+        let res = await ReportCalculationService.shared.calculateReportDataWithSnapshot(
             for: report.title,
             filter: currentFilter,
             selectedCari: selectedCari,
@@ -1206,8 +1193,8 @@ public struct RaporDetayInteractiveView: View {
 
         var computedDays: [DailyFlow] = []
         if report.isHeatmap {
-            let faturalar = ((try? await SupabaseService.shared.fetchFaturalar()) ?? DataStore.shared.faturalar).filter { !$0.isDeleted && !$0.iptalMi }
-            let kasaHar: [KasaHareket] = (try? await SupabaseService.shared.fetch(from: "kasa_hareketler")) ?? []
+            let faturalar = res.snapshot.faturalar
+            let kasaHar = res.snapshot.kasaHareketler
             let cal = Calendar.current
             let (startDay, endDay, isAll) = ReportCalculationService.shared.parseDateRange(
                 filter: currentFilter,
@@ -1218,21 +1205,44 @@ public struct RaporDetayInteractiveView: View {
             let heatStart = isAll ? (cal.date(byAdding: .day, value: -29, to: heatEnd) ?? heatEnd) : startDay
             let totalDays = min(89, max(0, cal.dateComponents([.day], from: heatStart, to: heatEnd).day ?? 29))
 
+            func dayStart(from raw: String) -> Date? {
+                guard let parsed = AppFormatters.parseDate(String(raw.prefix(10))) ?? AppFormatters.parseDate(raw) else { return nil }
+                return cal.startOfDay(for: parsed)
+            }
+
+            var buckets: [Date: (satis: Double, alis: Double, kIn: Double, kOut: Double)] = [:]
+            for f in faturalar {
+                guard let day = dayStart(from: f.tarih), day >= heatStart, day <= heatEnd else { continue }
+                var b = buckets[day] ?? (0.0, 0.0, 0.0, 0.0)
+                let t = f.faturaTuru
+                if t.localizedCaseInsensitiveContains("satış") || t.localizedCaseInsensitiveContains("satis") {
+                    b.satis += f.genelToplam
+                } else if t.localizedCaseInsensitiveContains("alış") || t.localizedCaseInsensitiveContains("alis") {
+                    b.alis += f.genelToplam
+                }
+                buckets[day] = b
+            }
+            for kh in kasaHar {
+                guard let day = dayStart(from: kh.tarih), day >= heatStart, day <= heatEnd else { continue }
+                var b = buckets[day] ?? (0.0, 0.0, 0.0, 0.0)
+                b.kIn += kh.giren
+                b.kOut += kh.cikan
+                buckets[day] = b
+            }
+
             for i in 0...totalDays {
                 if let d = cal.date(byAdding: .day, value: i, to: heatStart) {
-                    let isoP = AppFormatters.isoDate.string(from: d)
-                    let trP = AppFormatters.shortDate.string(from: d)
-                    let dayNum = "\(cal.component(.day, from: d))"
-                    let s = faturalar.filter { ($0.faturaTuru.localizedCaseInsensitiveContains("satış") || $0.faturaTuru.localizedCaseInsensitiveContains("satis")) && ($0.tarih.hasPrefix(isoP) || $0.tarih.hasPrefix(trP)) }.reduce(0.0) { $0 + $1.genelToplam }
-                    let a = faturalar.filter { ($0.faturaTuru.localizedCaseInsensitiveContains("alış") || $0.faturaTuru.localizedCaseInsensitiveContains("alis")) && ($0.tarih.hasPrefix(isoP) || $0.tarih.hasPrefix(trP)) }.reduce(0.0) { $0 + $1.genelToplam }
-                    let ki = kasaHar.filter { $0.tarih.hasPrefix(isoP) || $0.tarih.hasPrefix(trP) }.reduce(0.0) { $0 + $1.giren }
-                    let ko = kasaHar.filter { $0.tarih.hasPrefix(isoP) || $0.tarih.hasPrefix(trP) }.reduce(0.0) { $0 + $1.cikan }
-                    computedDays.append(DailyFlow(day: dayNum, date: trP, satis: s, alis: a, kasaIn: ki, kasaOut: ko))
+                    let dayKey = cal.startOfDay(for: d)
+                    let trP = AppFormatters.shortDate.string(from: dayKey)
+                    let dayNum = "\(cal.component(.day, from: dayKey))"
+                    let b = buckets[dayKey] ?? (0.0, 0.0, 0.0, 0.0)
+                    computedDays.append(DailyFlow(day: dayNum, date: trP, satis: b.satis, alis: b.alis, kasaIn: b.kIn, kasaOut: b.kOut))
                 }
             }
         }
 
         await MainActor.run {
+            guard myGen == self.loadGeneration else { return }
             if !res.headers.isEmpty {
                 self.activeHeaders = res.headers
             }
@@ -1415,8 +1425,10 @@ public struct RaporDetayInteractiveView: View {
 
     private func openPDF() {
         #if canImport(UIKit)
+        guard !isGeneratingPDF else { return }
+        isGeneratingPDF = true
         Task { @MainActor in
-            isGeneratingPDF = true
+            defer { isGeneratingPDF = false }
             let pdfData = await ReportCalculationService.shared.generateDesktopReportPDF(
                 for: report.title,
                 filter: currentFilter,
@@ -1424,7 +1436,6 @@ public struct RaporDetayInteractiveView: View {
                 customStart: customStart,
                 customEnd: customEnd
             )
-            isGeneratingPDF = false
             self.pdfPreviewItem = PDFPreviewItem(
                 title: report.title,
                 data: pdfData,
@@ -1436,8 +1447,10 @@ public struct RaporDetayInteractiveView: View {
 
     private func shareReport() {
         #if canImport(UIKit)
+        guard !isGeneratingPDF else { return }
+        isGeneratingPDF = true
         Task { @MainActor in
-            isGeneratingPDF = true
+            defer { isGeneratingPDF = false }
             let pdfData = await ReportCalculationService.shared.generateDesktopReportPDF(
                 for: report.title,
                 filter: currentFilter,
@@ -1445,7 +1458,6 @@ public struct RaporDetayInteractiveView: View {
                 customStart: customStart,
                 customEnd: customEnd
             )
-            isGeneratingPDF = false
             PDFService.shared.sharePDF(
                 data: pdfData,
                 fileName: "\(report.title)_\(currentFilter).pdf"

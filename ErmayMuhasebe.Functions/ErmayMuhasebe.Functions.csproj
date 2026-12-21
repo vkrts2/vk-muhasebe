@@ -20,7 +20,7 @@
     <None Include="..\ErmayMuhasebe.Shared\wwwroot\images\ermay_logo.png" Link="wwwroot\images\ermay_logo.png">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
-    <None Include="..\ErmayMuhasebe.Cloud\wwwroot\css\fonts\Roboto-*.ttf" Link="wwwroot\css\fonts\%(RecursiveDir)%(Filename)%(Extension)">
+    <None Include="..\ErmayMuhasebe.Shared\wwwroot\css\fonts\Roboto-*.ttf" Link="wwwroot\css\fonts\%(Filename)%(Extension)">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
   </ItemGroup>

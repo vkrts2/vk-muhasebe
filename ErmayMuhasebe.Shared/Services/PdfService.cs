@@ -13,13 +13,14 @@ using System.Globalization;
 
 namespace ErmayMuhasebe.Services
 {
-    public class PdfService : IPdfService
+    public partial class PdfService : IPdfService
     {
         private readonly IFileService? _fileService;
 
         public PdfService(IFileService? fileService = null) 
         {
             _fileService = fileService;
+            ActiveReportTheme = LoadSavedReportThemePreference();
             if (OperatingSystem.IsBrowser())
             {
                 Console.WriteLine("PdfService Initialized (WASM Mode - Direct rendering disabled)");
@@ -27,6 +28,14 @@ namespace ErmayMuhasebe.Services
             }
             QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
             Console.WriteLine("PdfService Initialized (Native Mode)");
+        }
+
+        private static string SanitizePdfFileName(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "Rapor";
+            var invalid = Path.GetInvalidFileNameChars();
+            var chars = name.Trim().Select(c => invalid.Contains(c) ? '_' : c).ToArray();
+            return new string(chars).Replace(" ", "_");
         }
 
         private async Task<(bool Success, string Error)> SaveAndOpenHelper(string fileName, byte[] bytes)
@@ -54,7 +63,7 @@ namespace ErmayMuhasebe.Services
             => await SaveAndOpenHelper($"Siparis_{siparis.SiparisNo}.pdf", GenerateSiparisPdf(siparis, detaylar, cari));
 
         public virtual async Task<(bool Success, string Error)> GenerateGenericTablePdfAsync(string title, string[] headers, List<string[]> rows, string? subtitle = null)
-            => await SaveAndOpenHelper($"{title}.pdf", GenerateGenericTablePdf(title, headers, rows));
+            => await SaveAndOpenHelper($"{title}.pdf", GenerateGenericTablePdf(title, headers, rows, subtitle));
 
         public virtual async Task<(bool Success, string Error)> GenerateBatchFaturaPdfAsync(List<(Fatura Fatura, List<FaturaDetay> Detaylar)> items)
         {
@@ -73,8 +82,8 @@ namespace ErmayMuhasebe.Services
         public virtual async Task<(bool Success, string Error)> GenerateKkPdfAsync(KrediKartiIslem islem)
             => await SaveAndOpenHelper("KrediKarti_Slip.pdf", GenerateMakbuzPdf("Kredi Kartı", islem.MusteriUnvan, islem.Tarih, islem.Tutar, islem.Aciklama)); // Simple fallback
 
-        public virtual Task<(bool Success, string Error)> GenerateBudgetReportPdfAsync(string title, List<ErmayMuhasebe.Services.ChartDataItem> annual, List<ErmayMuhasebe.Services.ChartDataItem> monthly, List<ErmayMuhasebe.Services.ChartDataItem> weekly)
-            => Task.FromResult((false, "Not implemented natively yet"));
+        public virtual async Task<(bool Success, string Error)> GenerateBudgetReportPdfAsync(string title, List<ErmayMuhasebe.Services.ChartDataItem> annual, List<ErmayMuhasebe.Services.ChartDataItem> monthly, List<ErmayMuhasebe.Services.ChartDataItem> weekly)
+            => await SaveAndOpenHelper($"{title}.pdf", GenerateBudgetReportPdf(title, annual, monthly, weekly));
 
         public virtual async Task<(bool Success, string Error)> GenerateConsolidatedReportPdfAsync(string title, List<ErmayMuhasebe.Services.ReportSection> sections)
             => await SaveAndOpenHelper($"{title}.pdf", GenerateConsolidatedReportPdf(title, sections));
@@ -94,7 +103,7 @@ namespace ErmayMuhasebe.Services
             => Task.FromResult(GenerateSiparisPdf(siparis, detaylar, cari));
 
         public virtual Task<byte[]> GenerateGenericTablePdfBytesAsync(string title, string[] headers, List<string[]> rows, string? subtitle = null)
-            => Task.FromResult(GenerateGenericTablePdf(title, headers, rows));
+            => Task.FromResult(GenerateGenericTablePdf(title, headers, rows, subtitle));
 
         public virtual Task<byte[]> GenerateCariEkstrePdfBytesAsync(CariKart cari, List<CariHareket> hareketler)
             => Task.FromResult(GenerateCariEkstrePdf(cari, hareketler));
@@ -211,6 +220,8 @@ namespace ErmayMuhasebe.Services
         public string OdemeOrientation { get; set; } = "Portrait";
         public string AcilisBakiyeSize { get; set; } = "A5";
         public string AcilisBakiyeOrientation { get; set; } = "Portrait";
+        public ReportPdfTheme ActiveReportTheme { get; set; } = ReportPdfTheme.SwissRed;
+        public int ActiveReportYear { get; set; } = DateTime.Now.Year;
 
         private QuestPDF.Helpers.PageSize GetPageSize(string size, string orientation)
         {
@@ -587,18 +598,6 @@ namespace ErmayMuhasebe.Services
                             col.Item().Text(optionalAciklama);
                         }
                     });
-
-                    page.Footer()
-                        .AlignCenter()
-                        .PaddingBottom(10)
-                        .Text(x =>
-                        {
-                            x.DefaultTextStyle(s => s.FontSize(8));
-                            x.Span("Sayfa ");
-                            x.CurrentPageNumber();
-                            x.Span(" / ");
-                            x.TotalPages();
-                        });
                 });
             });
 
@@ -624,9 +623,9 @@ namespace ErmayMuhasebe.Services
             }
             catch { return ""; }
         }
-        private static readonly Dictionary<string, byte[]> _badgeCache = new Dictionary<string, byte[]>();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _badgeCache = new();
 
-        private bool _isSkiaSharpBroken = false;
+        private volatile bool _isSkiaSharpBroken = false;
         private byte[] GetBadgeBytes(string hexColor, string text)
         {
             if (_isSkiaSharpBroken) return Array.Empty<byte>();
@@ -2021,9 +2020,8 @@ namespace ErmayMuhasebe.Services
                                                          });
 
                                                          foreach(var d in details) {
-                                                             // Veritabanındaki tersliği düzeltmek için StokAdi ile StokKodu alanlarını yer değiştiriyoruz
-                                                             subTable.Cell().BorderBottom(0.2f).BorderColor(ColorBorder).Padding(2).Text(d.StokAdi ?? "-").FontSize(7f);
-                                                             subTable.Cell().BorderBottom(0.2f).BorderColor(ColorBorder).Padding(2).Text(d.StokKodu ?? "Ürün").FontSize(7f);
+                                                             subTable.Cell().BorderBottom(0.2f).BorderColor(ColorBorder).Padding(2).Text(string.IsNullOrWhiteSpace(d.StokKodu) ? "-" : d.StokKodu).FontSize(7f);
+                                                             subTable.Cell().BorderBottom(0.2f).BorderColor(ColorBorder).Padding(2).Text(string.IsNullOrWhiteSpace(d.StokAdi) ? "Ürün" : d.StokAdi).FontSize(7f);
                                                              subTable.Cell().BorderBottom(0.2f).BorderColor(ColorBorder).Padding(2).AlignRight().Text($"{d.Miktar:N1}").FontSize(7f);
                                                              subTable.Cell().BorderBottom(0.2f).BorderColor(ColorBorder).Padding(2).AlignCenter().Text(d.Birim ?? "").FontSize(6.5f);
                                                              subTable.Cell().BorderBottom(0.2f).BorderColor(ColorBorder).Padding(2).AlignRight().Text(FormatCurrency(d.BirimFiyat)).FontSize(7f);
@@ -2142,7 +2140,7 @@ namespace ErmayMuhasebe.Services
                 Unit = x.Birim ?? "kg",
                 UnitPrice = x.BirimFiyat,
                 TaxRate = x.KDVOrani,
-                TotalPrice = x.ToplamTutar,
+                TotalPrice = (x.Miktar > 0 && x.BirimFiyat > 0 && fatura.AraToplam > 0 && Math.Abs(x.ToplamTutar - fatura.GenelToplam) < 0.05m && Math.Abs((x.Miktar * x.BirimFiyat) - fatura.AraToplam) < 0.05m) ? (x.Miktar * x.BirimFiyat) : x.ToplamTutar,
                 Aciklama = x.Aciklama
             }).ToList();
 
@@ -2333,446 +2331,8 @@ namespace ErmayMuhasebe.Services
 
             return document.GeneratePdf();
         }
-        public byte[] GenerateGenericTablePdf(string title, string[] headers, List<string[]> rows, string? subtitle = null)
-        {
-            var document = Document.Create(container =>
-            {
-                container.Page(page =>
-                {
-                    page.Size(GetPageSize(RaporSize, GetReportOrientation(title, headers)));
-                    page.Margin(1, Unit.Centimetre);
-                    page.PageColor(QuestPDF.Helpers.Colors.White);
-                    page.DefaultTextStyle(x => x.FontSize(8).FontFamily(DefaultFontFamily));
-
-                    page.Header().Column(col =>
-                    {
-                        col.Item().Row(row => 
-                        {
-                            if (ShowLogoRaporlar)
-                            {
-                                var logo = LoadLogoBytes();
-                                if (logo != null && logo.Length > 0)
-                                {
-                                    row.ConstantItem(85).Image(logo).FitArea();
-                                    row.ConstantItem(15);
-                                }
-                            }
-
-                            row.RelativeItem().Column(titleCol => 
-                            {
-                                titleCol.Item().Text(title.ToUpper(new CultureInfo("tr-TR"))).FontSize(16).Bold().FontColor("#1E3A8A");
-                                if (!string.IsNullOrEmpty(subtitle))
-                                {
-                                    titleCol.Item().Text(subtitle).FontSize(9).FontColor("#475569");
-                                }
-                            });
-
-                            row.ConstantItem(160).AlignRight().Column(metaCol =>
-                            {
-                                metaCol.Item().Text($"Tarih: {DateTime.Now:dd.MM.yyyy HH:mm}").FontSize(8).FontColor("#64748B");
-                                metaCol.Item().Text($"Kayıt Sayısı: {rows?.Count ?? 0} Satır").FontSize(8).Bold().FontColor("#1E3A8A");
-                            });
-                        });
-
-                        // Kurumsal Vurgu Çizgisi
-                        col.Item().PaddingTop(8).LineHorizontal(1.5f).LineColor("#2563EB");
-                    });
-
-                    page.Content().PaddingVertical(10).Table(table =>
-                    {
-                        int colCount = headers?.Length ?? 0;
-                        if (colCount == 0) return;
-
-                        table.ColumnsDefinition(columns =>
-                        {
-                            for (int i = 0; i < colCount; i++)
-                            {
-                                string h = (headers![i] ?? "").Trim().ToLower();
-                                if (h == "no" || h == "no." || h == "sıra" || h == "sira" || h == "sıra no" || h == "sira no" || h == "#") 
-                                    columns.RelativeColumn(1.2f);
-                                else if (h.Contains("tarih") || h.Contains("vade")) 
-                                    columns.RelativeColumn(3.5f);
-                                else if (h.Contains("durum") || h.Contains("tür") || h.Contains("tur") || h.Contains("tip")) 
-                                    columns.RelativeColumn(4f);
-                                else if (h.Contains("no")) // like dekont no, fatura no, evrak no
-                                    columns.RelativeColumn(4.5f);
-                                else if (h.Contains("borç") || h.Contains("borc") || h.Contains("alacak") || h.Contains("bakiye") || h.Contains("tutar") || h.Contains("fiyat") || h.Contains("satış") || h.Contains("satis") || h.Contains("ortalama") || h.Contains("toplam")) 
-                                    columns.RelativeColumn(4.5f);
-                                else if (h.Contains("miktar") || h.Contains("adet") || h.Contains("sayı") || h.Contains("sayisi") || h.Contains("sayısı")) 
-                                    columns.RelativeColumn(3.5f);
-                                else if (h.Contains("şehir") || h.Contains("sehir") || h.Contains("il") || h.Contains("ilçe") || h.Contains("ilce"))
-                                    columns.RelativeColumn(4f);
-                                else 
-                                    columns.RelativeColumn(8f); // Açıklama/Unvan/Müşteri/Banka
-                            }
-                        });
-
-                        table.Header(header =>
-                        {
-                            for (int i = 0; i < colCount; i++)
-                            {
-                                var h = headers![i] ?? "";
-                                string hLower = h.ToLower();
-                                bool isRight = hLower.Contains("borç") || hLower.Contains("borc") || hLower.Contains("alacak") || hLower.Contains("bakiye") || hLower.Contains("tutar") || hLower.Contains("fiyat") || hLower.Contains("ortalama") || hLower.Contains("toplam") || hLower.Contains("miktar") || hLower.Contains("adet") || hLower.Contains("sayı") || hLower.Contains("sayisi") || hLower.Contains("sayısı");
-                                bool isCenter = hLower == "no" || hLower == "no." || hLower == "sıra" || hLower == "sira" || hLower == "sıra no" || hLower == "sira no" || hLower == "#" || hLower.Contains("tarih") || hLower.Contains("vade");
-
-                                var cell = header.Cell().Background("#1e3a8a").PaddingVertical(6).PaddingHorizontal(6);
-                                if (isRight)
-                                    cell.AlignRight().Text(h).FontSize(8).Bold().FontColor("#ffffff");
-                                else if (isCenter)
-                                    cell.AlignCenter().Text(h).FontSize(8).Bold().FontColor("#ffffff");
-                                else
-                                    cell.AlignLeft().Text(h).FontSize(8).Bold().FontColor("#ffffff");
-                            }
-                        });
-
-                        // Satırlar
-                        for (int i = 0; i < rows.Count; i++)
-                        {
-                            var rowData = rows[i];
-                            string bgColor = i % 2 == 0 ? "#ffffff" : "#f8fafc";
-                            
-                            // Check if this row is a total row
-                            bool isTotalRow = false;
-                            for (int j = 0; j < colCount; j++)
-                            {
-                                string cellData = j < rowData.Length ? rowData[j] : "";
-                                if (cellData != null && cellData.ToLower().Contains("toplam"))
-                                {
-                                    isTotalRow = true;
-                                    break;
-                                }
-                            }
-
-                            for (int j = 0; j < colCount; j++)
-                            {
-                                string cellData = j < rowData.Length ? rowData[j] : "";
-                                string h = headers![j].ToLower();
-                                bool isRight = h.Contains("borç") || h.Contains("borc") || h.Contains("alacak") || h.Contains("bakiye") || h.Contains("tutar") || h.Contains("fiyat") || h.Contains("ortalama") || h.Contains("toplam") || h.Contains("miktar") || h.Contains("adet") || h.Contains("sayı") || h.Contains("sayisi") || h.Contains("sayısı");
-                                bool isCenter = h == "no" || h == "no." || h == "sıra" || h == "sira" || h == "sıra no" || h == "sira no" || h == "#" || h.Contains("tarih") || h.Contains("vade");
-                                
-                                IContainer cell = table.Cell();
-                                if (isTotalRow)
-                                {
-                                    cell = cell.Background("#f1f5f9").PaddingVertical(6).PaddingHorizontal(6).BorderTop(1f).BorderColor("#cbd5e1").BorderBottom(1.5f).BorderColor("#94a3b8");
-                                }
-                                else
-                                {
-                                    cell = cell.Background(bgColor).PaddingVertical(5).PaddingHorizontal(6).BorderBottom(0.5f).BorderColor("#e2e8f0");
-                                }
-
-                                if (isRight)
-                                {
-                                    var txt = cell.AlignRight().Text(cellData ?? "").FontSize(8);
-                                    if (isTotalRow) txt.Bold();
-                                }
-                                else if (isCenter)
-                                {
-                                    var txt = cell.AlignCenter().Text(cellData ?? "").FontSize(8);
-                                    if (isTotalRow) txt.Bold();
-                                }
-                                else
-                                {
-                                    var txt = cell.AlignLeft().Text(cellData ?? "").FontSize(8);
-                                    if (isTotalRow) txt.Bold();
-                                }
-                            }
-                        }
-                    });
-
-                    page.Footer().PaddingTop(6).BorderTop(0.5f).BorderColor("#CBD5E1").Row(fRow =>
-                    {
-                        fRow.RelativeItem().AlignLeft().Text("VK Ön Muhasebe Yönetim Sistemi").FontSize(7).FontColor("#94A3B8");
-                        fRow.RelativeItem().AlignRight().Text(x =>
-                        {
-                            x.DefaultTextStyle(s => s.FontSize(7).FontColor("#94A3B8"));
-                            x.Span("Sayfa ");
-                            x.CurrentPageNumber();
-                            x.Span(" / ");
-                            x.TotalPages();
-                        });
-                    });
-                });
-            });
-
-            try 
-            {
-                // Report models moved to IPdfService.cs
-                return document.GeneratePdf();
-            }
-            catch (Exception ex)
-            {
-                int firstRowLen = (rows != null && rows.Count > 0) ? rows[0].Length : 0;
-                throw new Exception($"PDF Generation Failed (Table): Headers={headers?.Length}, Rows={rows?.Count}, FirstRowLen={firstRowLen}: {ex.Message}", ex);
-            }
-        }
-
-        // Models moved to IPdfService.cs
-
-        public byte[] GenerateConsolidatedReportPdf(string title, List<ReportSection> sections)
-        {
-            var document = Document.Create(container =>
-            {
-                container.Page(page =>
-                {
-                    page.Size(GetPageSize(RaporSize, GetReportOrientation(title, sections)));
-                    page.Margin(1, QuestPDF.Infrastructure.Unit.Centimetre);
-                    page.PageColor(QuestPDF.Helpers.Colors.White);
-                    page.DefaultTextStyle(x => x.FontSize(9).FontFamily(DefaultFontFamily));
-
-                    // HEADER
-                    page.Header().Row(row =>
-                    {
-                        row.RelativeItem().Column(col =>
-                        {
-                            if (ShowLogoRaporlar)
-                            {
-                                var logo = LoadLogoBytes();
-                                if (logo != null && logo.Length > 0) col.Item().MaxWidth(100).Image(logo);
-                            }
-                        });
-
-                        row.RelativeItem().AlignRight().Text(text =>
-                        {
-                            text.Span($"FINANCIAL REPORT {DateTime.Now.Year}").FontSize(8).FontColor("#64748b");
-                            text.Span(" | ").FontSize(8).FontColor("#64748b");
-                            text.Span("Ermay Muhasebe").FontSize(8).FontColor("#64748b");
-                        });
-                    });
-
-                    // CONTENT
-                    page.Content().PaddingVertical(10).Column(col =>
-                    {
-                        col.Spacing(15);
-
-                        foreach (var section in sections)
-                        {
-                            if (section.NewPage) col.Item().PageBreak();
-
-                            col.Item().Column(secCol =>
-                            {
-                                secCol.Spacing(10);
-
-                                // Title and Desc
-                                secCol.Item().Text(section.Title.ToUpper()).FontSize(18).Bold().FontColor("#1e3a8a");
-                                secCol.Item().Text("Kurumsal performans göstergelerimiz ve detaylı veri tablolarımız aşağıda sunulmuştur.").FontSize(9).FontColor("#475569");
-
-                                // Key Metrics
-                                var metricsToDraw = section.KeyMetrics ?? (section.ChartData?.Count <= 4 ? section.ChartData : null);
-                                if (metricsToDraw != null && metricsToDraw.Any())
-                                {
-                                    secCol.Item().Row(row =>
-                                    {
-                                        row.Spacing(10);
-                                        foreach(var metric in metricsToDraw.Take(4))
-                                        {
-                                            row.RelativeItem().Background("#f8fafc").Border(0.8f).BorderColor("#cbd5e1").Padding(12).Column(mCol =>
-                                            {
-                                                mCol.Item().Text(metric.Label.ToUpper()).FontSize(7).Bold().FontColor("#64748b");
-                                                mCol.Item().PaddingTop(2).Text(string.Format("₺{0:N0}", metric.Actual)).FontSize(12).ExtraBold().FontColor("#1e3a8a");
-                                                if (metric.Target > 0)
-                                                {
-                                                    decimal pct = (metric.Actual / metric.Target) * 100;
-                                                    mCol.Item().Text($"% {pct:N0} Hedef").FontSize(6).Bold().FontColor(pct >= 100 ? "#16a34a" : "#ca8a04");
-                                                }
-                                            });
-                                        }
-                                    });
-                                }
-
-                                // Charts
-                                bool hasBar = section.ChartData != null && section.ChartData.Any();
-                                bool hasSingle = section.SingleBarData != null && section.SingleBarData.Any();
-                                bool hasHoriz = section.HorizontalBarData != null && section.HorizontalBarData.Any();
-
-                                 if (hasBar || hasSingle || hasHoriz || section.ExtraCharts.Any())
-                                {
-                                    if (section.ExtraCharts.Any())
-                                    {
-                                        secCol.Item().PaddingBottom(10).Table(table =>
-                                        {
-                                            table.ColumnsDefinition(columns =>
-                                            {
-                                                columns.RelativeColumn();
-                                                columns.RelativeColumn();
-                                            });
-
-                                            foreach (var chart in section.ExtraCharts)
-                                            {
-                                                table.Cell().PaddingRight(10).PaddingBottom(25).Column(c =>
-                                                {
-                                                    c.Item().PaddingBottom(3).Text(chart.Title.ToUpper()).FontSize(9).Bold().FontColor("#1e40af");
-                                                    byte[]? img = null;
-                                                    if (chart.SingleData != null)
-                                                        img = ChartHelper.GetSingleBarChartImage(400, 250, chart.SingleData, "", chart.Color);
-                                                    else if (chart.BarData != null)
-                                                        img = ChartHelper.GetBarChartImage(400, 250, chart.BarData, "", chart.ActualLabel, chart.TargetLabel);
-                                                    
-                                                    if (img != null) c.Item().Image(img).FitArea();
-                                                });
-                                            }
-                                        });
-                                    }
-                                    else
-                                    {
-                                        secCol.Item().Row(chartRow =>
-                                        {
-                                            chartRow.Spacing(20);
-
-                                            if (hasBar || hasSingle)
-                                            {
-                                                chartRow.RelativeItem().Column(c =>
-                                                {
-                                                    c.Item().PaddingBottom(5).Text(section.LeftChartTitle.ToUpper()).FontSize(8).Bold().FontColor("#1e40af");
-                                                    byte[]? img = null;
-                                                    if (hasSingle && section.SingleBarData != null)
-                                                        img = ChartHelper.GetSingleBarChartImage(400, 180, section.SingleBarData, "", section.SingleBarColor ?? "#3b82f6");
-                                                    else if (hasBar && section.ChartData != null) 
-                                                        img = ChartHelper.GetBarChartImage(400, 180, section.ChartData, "", section.ActualLabel, section.TargetLabel);
-                                                    
-                                                    if (img != null) c.Item().Image(img).FitArea();
-                                                });
-                                            }
-
-                                            if (hasHoriz && section.HorizontalBarData != null)
-                                            {
-                                                chartRow.RelativeItem().Column(c =>
-                                                {
-                                                    c.Item().PaddingBottom(5).Text(section.RightChartTitle.ToUpper()).FontSize(8).Bold().FontColor("#1e40af");
-                                                    int hh = Math.Min(section.HorizontalBarData.Count * 20 + 30, 200);
-                                                    var img = ChartHelper.GetHorizontalBarChartImage(400, hh, section.HorizontalBarData, "", section.HorizontalBarColor ?? "#8b5cf6");
-                                                    if (img != null) c.Item().Image(img).FitArea();
-                                                });
-                                            }
-                                        });
-                                    }
-                                }
-
-                                // Table
-                                if (section.Headers.Any())
-                                {
-                                    secCol.Item().Table(table =>
-                                    {
-                                        int colCount = section.Headers.Length;
-                                        table.ColumnsDefinition(columns =>
-                                        {
-                                            for (int i = 0; i < colCount; i++)
-                                            {
-                                                string h = (section.Headers[i] ?? "").Trim().ToLower();
-                                                if (h == "no" || h == "no." || h == "sıra" || h == "sira" || h == "sıra no" || h == "sira no" || "#" == h) 
-                                                    columns.RelativeColumn(1.2f);
-                                                else if (h.Contains("tarih") || h.Contains("vade")) 
-                                                     columns.ConstantColumn(64); // fits dd.MM.yyyy on one line
-                                                else if (h.Contains("durum") || h.Contains("tür") || h.Contains("tur") || h.Contains("tip")) 
-                                                     columns.RelativeColumn(4f);
-                                                else if (h.Contains("no")) // like dekont no, fatura no, evrak no
-                                                     columns.RelativeColumn(4.5f);
-                                                else if (h.Contains("borç") || h.Contains("borc") || h.Contains("alacak") || h.Contains("bakiye") || h.Contains("tutar") || h.Contains("fiyat") || h.Contains("satış") || h.Contains("satis") || h.Contains("ortalama") || h.Contains("toplam")) 
-                                                     columns.RelativeColumn(4.5f);
-                                                else if (h.Contains("miktar") || h.Contains("adet") || h.Contains("sayı") || h.Contains("sayisi") || h.Contains("sayısı")) 
-                                                     columns.RelativeColumn(3.5f);
-                                                else if (h.Contains("şehir") || h.Contains("sehir") || h.Contains("il") || h.Contains("ilçe") || h.Contains("ilce"))
-                                                     columns.RelativeColumn(4f);
-                                                else 
-                                                     columns.RelativeColumn(8f); // Açıklama/Unvan
-                                            }
-                                        });
-
-                                        table.Header(header =>
-                                        {
-                                            for (int i = 0; i < colCount; i++)
-                                            {
-                                                var h = section.Headers[i] ?? "";
-                                                string hLower = h.ToLower();
-                                                bool isRight = hLower.Contains("borç") || hLower.Contains("borc") || hLower.Contains("alacak") || hLower.Contains("bakiye") || hLower.Contains("tutar") || hLower.Contains("fiyat") || hLower.Contains("ortalama") || hLower.Contains("toplam") || hLower.Contains("miktar") || hLower.Contains("adet") || hLower.Contains("sayı") || hLower.Contains("sayisi") || hLower.Contains("sayısı");
-                                                bool isCenter = hLower == "no" || hLower == "no." || hLower == "sıra" || hLower == "sira" || hLower == "sıra no" || hLower == "sira no" || hLower == "#" || hLower.Contains("tarih") || hLower.Contains("vade");
-
-                                                var cell = header.Cell().Background("#1e3a8a").PaddingVertical(6).PaddingHorizontal(6);
-                                                if (isRight)
-                                                    cell.AlignRight().Text(h).FontSize(8).Bold().FontColor("#ffffff");
-                                                else if (isCenter)
-                                                    cell.AlignCenter().Text(h).FontSize(8).Bold().FontColor("#ffffff");
-                                                else
-                                                    cell.AlignLeft().Text(h).FontSize(8).Bold().FontColor("#ffffff");
-                                            }
-                                        });
-
-                                        int rowIndex = 0;
-                                        foreach (var rowData in section.Rows)
-                                        {
-                                            if (rowData.Length > 0 && (rowData[0] ?? "").Trim().StartsWith("---"))
-                                            {
-                                                string hText = (rowData[0] ?? "").Replace("---", "").Trim();
-                                                table.Cell().ColumnSpan((uint)colCount).Background("#f1f5f9").PaddingVertical(5).PaddingHorizontal(6).Text(hText.ToUpper()).FontSize(8).Bold().FontColor("#1e3a8a");
-                                                continue;
-                                            }
-
-                                            bool isTotal = rowData.Any(c => (c ?? "").ToLower().Contains("toplam"));
-                                            string bgColor = rowIndex % 2 == 0 ? "#ffffff" : "#f8fafc";
-                                            rowIndex++;
-
-                                            for (int j = 0; j < colCount; j++)
-                                            {
-                                                string cellData = j < rowData.Length ? rowData[j] : "";
-                                                string h = section.Headers[j].ToLower();
-                                                bool isRight = h.Contains("borç") || h.Contains("borc") || h.Contains("alacak") || h.Contains("bakiye") || h.Contains("tutar") || h.Contains("fiyat") || h.Contains("ortalama") || h.Contains("toplam") || h.Contains("miktar") || h.Contains("adet") || h.Contains("sayı") || h.Contains("sayisi") || h.Contains("sayısı");
-                                                bool isCenter = h == "no" || h == "no." || h == "sıra" || h == "sira" || h == "sıra no" || h == "sira no" || h == "#" || h.Contains("tarih") || h.Contains("vade");
-
-                                                IContainer cell = table.Cell();
-                                                if (isTotal)
-                                                {
-                                                    cell = cell.Background("#f1f5f9").PaddingVertical(6).PaddingHorizontal(6).BorderTop(1f).BorderColor("#cbd5e1").BorderBottom(1.5f).BorderColor("#94a3b8");
-                                                }
-                                                else
-                                                {
-                                                    cell = cell.Background(bgColor).PaddingVertical(5).PaddingHorizontal(6).BorderBottom(0.5f).BorderColor("#e2e8f0");
-                                                }
-
-                                                if (isRight)
-                                                {
-                                                    var txt = cell.AlignRight().Text(cellData ?? "").FontSize(8);
-                                                    if (isTotal) txt.Bold();
-                                                }
-                                                else if (isCenter)
-                                                {
-                                                    var txt = cell.AlignCenter().Text(cellData ?? "").FontSize(8);
-                                                    if (isTotal) txt.Bold();
-                                                }
-                                                else
-                                                {
-                                                    var txt = cell.AlignLeft().Text(cellData ?? "").FontSize(8);
-                                                    if (isTotal) txt.Bold();
-                                                }
-                                            }
-                                        }
-                                    });
-                                }
-
-                                // Footer Note
-                                if (!string.IsNullOrEmpty(section.FooterNote))
-                                {
-                                    secCol.Item().PaddingTop(5).Text(section.FooterNote).FontSize(8).Italic().FontColor("#475569");
-                                }
-                            });
-                        }
-                    });
-
-                    // FOOTER
-                    page.Footer().Row(row =>
-                    {
-                        row.RelativeItem().Text("Ermay Muhasebe | info@ermaymuhasebe.com").FontSize(8).FontColor("#94a3b8");
-                        row.RelativeItem().AlignRight().Text(text =>
-                        {
-                            text.DefaultTextStyle(s => s.FontSize(8).FontColor("#94a3b8"));
-                            text.Span("Sayfa ");
-                            text.CurrentPageNumber();
-                        });
-                    });
-                });
-            });
-
-            return document.GeneratePdf();
-        }
+        // Raporlar PDF metodları (GenerateGenericTablePdf, GenerateConsolidatedReportPdf)
+        // Swiss × Big-4 Audit şablonuyla PdfService.Reports.cs içinde tanımlıdır.
 
         public byte[] GenerateFinansRaporPdf(string title, FinancialReportData data)
         {
@@ -3325,132 +2885,7 @@ namespace ErmayMuhasebe.Services
             return document.GeneratePdf();
         }
 
-        public byte[] GenerateBudgetReportPdf(
-            string title,
-            List<ChartDataItem> annualData,
-            List<ChartDataItem> monthlyData,
-            List<ChartDataItem> weeklyData)
-        {
-            // License set in Program.cs
-
-            var document = Document.Create(container =>
-            {
-                container.Page(page =>
-                {
-                    page.Size(GetPageSize(RaporSize, GetReportOrientation(title, new[] { "Dönem", "Hedef", "Gerçekleşen", "Fark", "%" })));
-                    page.Margin(1.5f, Unit.Centimetre);
-                    page.PageColor(QuestPDF.Helpers.Colors.White);
-                    page.DefaultTextStyle(x => x.FontSize(10).FontFamily(DefaultFontFamily));
-
-                    page.Header().Row(row =>
-                    {
-                        if (ShowLogoRaporlar)
-                        {
-                            var logo = LoadLogoBytes();
-                            if (logo != null && logo.Length > 0)
-                            {
-                                row.ConstantItem(60).Image(logo).FitArea();
-                                row.ConstantItem(10);
-                            }
-                        }
-
-                        row.RelativeItem(3).Column(col =>
-                        {
-                            col.Item().Text(title).FontSize(18).Bold().FontColor("#1e3a8a");
-                            col.Item().Text($"{DateTime.Now:dd.MM.yyyy HH:mm}").FontSize(10).FontColor("#64748b");
-                        });
-                    });
-
-                    page.Content().PaddingVertical(1, Unit.Centimetre).Column(col =>
-                    {
-                        col.Spacing(20);
-
-                        // 1. Annual Section
-                        if (annualData.Any())
-                        {
-                            col.Item().Text("YILLIK PERFORMANS").FontSize(14).Bold().FontColor("#2563eb");
-                            col.Item().EnsureSpace(10);
-                            var imgAnnual = ChartHelper.GetBarChartImage(500, 180, annualData, "Yıllık Bazda Hedef vs Gerçekleşen", "Gerçekleşen", "Hedef");
-                            if (imgAnnual.Length > 0) col.Item().Image(imgAnnual);
-                            col.Item().EnsureSpace(10);
-                            col.Item().PaddingTop(10).Element(c => DrawTable(c, annualData, "Yıl"));
-                        }
-
-                        col.Item().PageBreak();
-
-                        // 2. Monthly Section
-                        if (monthlyData.Any())
-                        {
-                            col.Item().Text($"AYLIK DETAY ({DateTime.Now.Year})").FontSize(14).Bold().FontColor("#2563eb");
-                            col.Item().EnsureSpace(10);
-                            var imgMonthly = ChartHelper.GetBarChartImage(500, 200, monthlyData, "Aylık Bazda Hedef vs Gerçekleşen", "Gerçekleşen", "Hedef");
-                            if (imgMonthly.Length > 0) col.Item().Image(imgMonthly);
-                            col.Item().EnsureSpace(10);
-                            col.Item().PaddingTop(10).Element(c => DrawTable(c, monthlyData, "Ay"));
-                        }
-
-                        col.Item().PageBreak();
-
-                        // 3. Weekly Section
-                        if (weeklyData.Any())
-                        {
-                            col.Item().Text($"HAFTALIK DETAY ({System.Globalization.CultureInfo.GetCultureInfo("tr-TR").DateTimeFormat.GetMonthName(DateTime.Now.Month)})").FontSize(14).Bold().FontColor("#2563eb");
-                            col.Item().EnsureSpace(10);
-                            var imgWeekly = ChartHelper.GetBarChartImage(500, 200, weeklyData, "Haftalık Bazda Hedef vs Gerçekleşen", "Gerçekleşen", "Hedef");
-                            if (imgWeekly.Length > 0) col.Item().Image(imgWeekly);
-                            col.Item().EnsureSpace(10);
-                            col.Item().PaddingTop(10).Element(c => DrawTable(c, weeklyData, "Hafta"));
-                        }
-                    });
-
-                    page.Footer().AlignCenter().Text(x => { x.CurrentPageNumber(); x.Span(" / "); x.TotalPages(); });
-                });
-            });
-
-            return document.GeneratePdf();
-        }
-
-
-
-        private void DrawTable(QuestPDF.Infrastructure.IContainer container, List<ChartDataItem> data, string labelHeader)
-        {
-            container.Table(table =>
-            {
-                table.ColumnsDefinition(columns =>
-                {
-                    columns.RelativeColumn(2);
-                    columns.RelativeColumn();
-                    columns.RelativeColumn();
-                    columns.RelativeColumn();
-                    columns.RelativeColumn();
-                });
-
-                table.Header(header =>
-                {
-                    header.Cell().Background("#1e3a8a").PaddingVertical(6).PaddingHorizontal(6).Text(labelHeader).Bold().FontSize(8).FontColor("#ffffff");
-                    header.Cell().Background("#1e3a8a").PaddingVertical(6).PaddingHorizontal(6).AlignRight().Text("Hedef").Bold().FontSize(8).FontColor("#ffffff");
-                    header.Cell().Background("#1e3a8a").PaddingVertical(6).PaddingHorizontal(6).AlignRight().Text("Gerçekleşen").Bold().FontSize(8).FontColor("#ffffff");
-                    header.Cell().Background("#1e3a8a").PaddingVertical(6).PaddingHorizontal(6).AlignRight().Text("Fark").Bold().FontSize(8).FontColor("#ffffff");
-                    header.Cell().Background("#1e3a8a").PaddingVertical(6).PaddingHorizontal(6).AlignCenter().Text("Durum").Bold().FontSize(8).FontColor("#ffffff");
-                });
-
-                int rowIndex = 0;
-                foreach(var d in data)
-                {
-                    decimal diff = d.Actual - d.Target;
-                    decimal pct = d.Target > 0 ? (d.Actual / d.Target * 100) : 0;
-                    string color = pct >= 100 ? "#16a34a" : (pct >= 50 ? "#ca8a04" : "#dc2626");
-                    string bgColor = rowIndex % 2 == 0 ? "#ffffff" : "#f8fafc";
-                    rowIndex++;
-
-                    table.Cell().Background(bgColor).PaddingVertical(5).PaddingHorizontal(6).BorderBottom(0.5f).BorderColor("#e2e8f0").Text(d.Label).FontSize(8);
-                    table.Cell().Background(bgColor).PaddingVertical(5).PaddingHorizontal(6).BorderBottom(0.5f).BorderColor("#e2e8f0").AlignRight().Text($"{d.Target:C0}").FontSize(8);
-                    table.Cell().Background(bgColor).PaddingVertical(5).PaddingHorizontal(6).BorderBottom(0.5f).BorderColor("#e2e8f0").AlignRight().Text($"{d.Actual:C0}").FontSize(8);
-                    table.Cell().Background(bgColor).PaddingVertical(5).PaddingHorizontal(6).BorderBottom(0.5f).BorderColor("#e2e8f0").AlignRight().Text($"{diff:C0}").FontColor(diff >= 0 ? "#16a34a" : "#dc2626").FontSize(8);
-                    table.Cell().Background(bgColor).PaddingVertical(5).PaddingHorizontal(6).BorderBottom(0.5f).BorderColor("#e2e8f0").AlignCenter().Text($"%{pct:N0}").FontColor(color).Bold().FontSize(8);
-                }
-            });
-        }
+        // GenerateBudgetReportPdf metodu Swiss × Big-4 Audit şablonuyla PdfService.Reports.cs içinde tanımlıdır.
 
         public byte[] GenerateSiparisPdf(Siparis siparis, List<SiparisDetay> detaylar, CariKart? cari = null)
         {
@@ -3578,17 +3013,7 @@ namespace ErmayMuhasebe.Services
                         }
                     });
 
-                    page.Footer().Row(footerRow =>
-                    {
-                        footerRow.RelativeItem().AlignLeft().Text("ERMAY TEKNİK TEKSTİL | www.ermaysanayi.com").FontSize(7).FontColor("#999999");
-                        footerRow.RelativeItem().AlignRight().Text(t =>
-                        {
-                            t.Span("Sayfa ").FontSize(7);
-                            t.CurrentPageNumber().FontSize(7);
-                            t.Span(" / ").FontSize(7);
-                            t.TotalPages().FontSize(7);
-                        });
-                    });
+                    page.Footer().AlignLeft().Text("ERMAY TEKNİK TEKSTİL | www.ermaysanayi.com").FontSize(7).FontColor("#999999");
                 });
             });
 
@@ -3597,10 +3022,10 @@ namespace ErmayMuhasebe.Services
 
         protected byte[]? LoadLogoBytes()
         {
-            // 1. Eğer bellekte geçerli bir logo varsa hemen döndür
-            if (_logoBytes != null && _logoBytes.Length > 0)
+            // 1. Eğer bellekte logo durumu açıkça set edildiyse (doluysa döndür, boş array ise logo silinmiş demektir)
+            if (_logoBytes != null)
             {
-                return _logoBytes;
+                return _logoBytes.Length > 0 ? _logoBytes : null;
             }
 
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -3618,36 +3043,6 @@ namespace ErmayMuhasebe.Services
                         _logoBytes = fileBytes;
                         _isLogoLoaded = true;
                         return _logoBytes;
-                    }
-                }
-            }
-            catch { }
-
-            // 3. Şifreli SQLite ana veritabanını kontrol et (ErmayV4_Stable.db3)
-            try
-            {
-                string dbPath = System.IO.Path.Combine(ermayDir, "ErmayV4_Stable.db3");
-                if (System.IO.File.Exists(dbPath))
-                {
-                    var pwd = ErmayMuhasebe.Data.Constants.DatabasePassword;
-                    var opts = new SQLite.SQLiteConnectionString(dbPath, SQLite.SQLiteOpenFlags.ReadOnly | SQLite.SQLiteOpenFlags.FullMutex, true, key: pwd);
-                    using var conn = new SQLite.SQLiteConnection(opts);
-                    var profil = conn.Table<FirmaProfili>().FirstOrDefault();
-                    if (profil != null && !string.IsNullOrEmpty(profil.LogoBase64))
-                    {
-                        var bytes = Convert.FromBase64String(profil.LogoBase64);
-                        if (bytes != null && bytes.Length > 0)
-                        {
-                            _logoBytes = bytes;
-                            _isLogoLoaded = true;
-                            try
-                            {
-                                if (!System.IO.Directory.Exists(ermayDir)) System.IO.Directory.CreateDirectory(ermayDir);
-                                System.IO.File.WriteAllBytes(customLogoPath, bytes);
-                            }
-                            catch { }
-                            return _logoBytes;
-                        }
                     }
                 }
             }
@@ -3791,6 +3186,7 @@ namespace ErmayMuhasebe.Services
             }
             */
         }
+
         public byte[] GenerateVadeRaporuPdf(List<VadeReportItem> items)
         {
             var document = Document.Create(container =>
@@ -3820,35 +3216,45 @@ namespace ErmayMuhasebe.Services
                     {
                         table.ColumnsDefinition(columns =>
                         {
-                            columns.RelativeColumn(3); // Tür
-                            columns.RelativeColumn(6); // Cari
-                            columns.RelativeColumn(3); // Vade
-                            columns.RelativeColumn(3); // Tutar
-                            columns.RelativeColumn(3); // Durum
+                            columns.RelativeColumn(3);   // Tür
+                            columns.RelativeColumn(5);   // Cari / Muhatap
+                            columns.RelativeColumn(2.5f); // En Eski Vade
+                            columns.RelativeColumn(2.5f); // Son İşlem
+                            columns.RelativeColumn(3);   // Toplam Kalan
+                            columns.RelativeColumn(4);   // Vade Durumu
                         });
 
                         table.Header(header =>
                         {
                             header.Cell().Element(HeaderStyle).Text("Tür");
                             header.Cell().Element(HeaderStyle).Text("Cari / Muhatap");
-                            header.Cell().Element(HeaderStyle).Text("Vade Tarihi");
-                            header.Cell().Element(HeaderStyle).AlignRight().Text("Tutar");
-                            header.Cell().Element(HeaderStyle).Text("Durum");
+                            header.Cell().Element(HeaderStyle).Text("En Eski Vade");
+                            header.Cell().Element(HeaderStyle).Text("Son Ödeme/Tahsilat");
+                            header.Cell().Element(HeaderStyle).AlignRight().Text("Toplam Kalan");
+                            header.Cell().Element(HeaderStyle).Text("Vade Durumu");
 
                             static QuestPDF.Infrastructure.IContainer HeaderStyle(QuestPDF.Infrastructure.IContainer container)
-                                => container.BorderBottom(1).Padding(5).DefaultTextStyle(x => x.Bold());
+                                 => container.BorderBottom(1).Padding(5).DefaultTextStyle(x => x.Bold());
                         });
 
                         foreach (var item in items)
                         {
+                            string sonIslem = !string.IsNullOrWhiteSpace(item.SonOdemeText) && item.SonOdemeText != "—"
+                                ? item.SonOdemeText
+                                : (!string.IsNullOrWhiteSpace(item.EvrakNo) ? item.EvrakNo : "—");
+                            string durumText = !string.IsNullOrWhiteSpace(item.AltBilgi)
+                                ? $"{item.Durum} ({item.AltBilgi})"
+                                : item.Durum;
+
                             table.Cell().Element(CellStyle).Text(item.Tur);
                             table.Cell().Element(CellStyle).Text(item.CariAdi);
                             table.Cell().Element(CellStyle).Text(item.VadeTarihi.ToString("dd.MM.yyyy"));
+                            table.Cell().Element(CellStyle).Text(sonIslem);
                             table.Cell().Element(CellStyle).AlignRight().Text(item.Tutar.ToString("N2") + " TL");
-                            table.Cell().Element(CellStyle).Text(item.Durum);
+                            table.Cell().Element(CellStyle).Text(durumText);
 
                             static QuestPDF.Infrastructure.IContainer CellStyle(QuestPDF.Infrastructure.IContainer container)
-                                => container.BorderBottom(0.5f).BorderColor("#EEEEEE").Padding(5);
+                                 => container.BorderBottom(0.5f).BorderColor("#EEEEEE").Padding(5);
                         }
                     });
                     
@@ -3866,228 +3272,9 @@ namespace ErmayMuhasebe.Services
         }
 
         public virtual async Task<(bool Success, string Error)> GenerateMusteriTakipRaporuPdfAsync(MusteriTakipKlasor klasor, List<MusteriTakipDetay> detaylar)
-            => await SaveAndOpenHelper($"MusteriTakip_{klasor.CariUnvan.Replace(" ", "_")}.pdf", GenerateMusteriTakipRaporuPdf(klasor, detaylar));
+            => await SaveAndOpenHelper($"MusteriTakip_{SanitizePdfFileName(klasor?.CariUnvan)}.pdf", GenerateMusteriTakipRaporuPdf(klasor!, detaylar));
 
         public virtual Task<byte[]> GenerateMusteriTakipRaporuPdfBytesAsync(MusteriTakipKlasor klasor, List<MusteriTakipDetay> detaylar)
-            => Task.FromResult(GenerateMusteriTakipRaporuPdf(klasor, detaylar));
-
-        public byte[] GenerateMusteriTakipRaporuPdf(MusteriTakipKlasor klasor, List<MusteriTakipDetay> detaylar)
-        {
-            var gorusmeler = detaylar.Where(x => x.Tip == "Gorusme").OrderByDescending(x => x.Tarih).ToList();
-            var fiyatlar = detaylar.Where(x => x.Tip == "Fiyat").OrderByDescending(x => x.Tarih).ToList();
-            var notlar = detaylar.Where(x => x.Tip == "Not").OrderByDescending(x => x.Tarih).ToList();
-            var gorseller = detaylar.Where(x => x.Tip == "Gorsel").OrderByDescending(x => x.Tarih).ToList();
-
-            var document = Document.Create(container =>
-            {
-                container.Page(page =>
-                {
-                    page.Size(PageSizes.A4);
-                    page.Margin(20);
-                    page.DefaultTextStyle(x => x.FontSize(10).FontFamily(DefaultFontFamily ?? "Arial"));
-
-                    // HEADER
-                    page.Header().Column(col =>
-                    {
-                        col.Item().Row(row =>
-                        {
-                            row.RelativeItem().Column(c =>
-                            {
-                                c.Item().Text("MÜŞTERİ TAKİP & GÖRÜŞME RAPORU").FontSize(18).Bold().FontColor("#1E3A8A");
-                                c.Item().Text($"Müşteri / Ünvan: {klasor.CariUnvan}").FontSize(13).Bold().FontColor("#111827");
-                                if (!string.IsNullOrEmpty(klasor.Yetkili)) c.Item().Text($"Yetkili Kişi: {klasor.Yetkili}").FontSize(10).FontColor("#4B5563");
-                                if (!string.IsNullOrEmpty(klasor.Telefon)) c.Item().Text($"Telefon: {klasor.Telefon}").FontSize(10).FontColor("#4B5563");
-                            });
-
-                            row.ConstantItem(140).Column(c =>
-                            {
-                                c.Item().AlignRight().Text($"Rapor Tarihi: {DateTime.Now:dd.MM.yyyy HH:mm}").FontSize(9).FontColor("#6B7280");
-                                c.Item().AlignRight().Text($"Durum: {klasor.Etiket ?? "Yeni İletişim"}").FontSize(10).Bold().FontColor("#2563EB");
-                            });
-                        });
-
-                        col.Item().PaddingTop(8).LineHorizontal(1.5f).LineColor("#2563EB");
-                    });
-
-                    // CONTENT
-                    page.Content().PaddingVertical(15).Column(col =>
-                    {
-                        // 1. GÖRÜŞME KAYITLARI
-                        col.Item().Text("1. GÖRÜŞME VE TOPLANTI NOTLARI").FontSize(13).Bold().FontColor("#1E40AF");
-                        if (gorusmeler.Count == 0)
-                        {
-                            col.Item().PaddingVertical(4).Text("Kayıtlı görüşme bulunmamaktadır.").Italic().FontColor("#9CA3AF");
-                        }
-                        else
-                        {
-                            col.Item().PaddingTop(4).Table(table =>
-                            {
-                                table.ColumnsDefinition(columns =>
-                                {
-                                    columns.ConstantColumn(100);
-                                    columns.ConstantColumn(150);
-                                    columns.RelativeColumn();
-                                });
-
-                                table.Header(header =>
-                                {
-                                    header.Cell().Element(HeaderStyle).Text("Tarih");
-                                    header.Cell().Element(HeaderStyle).Text("Görüşme Konusu");
-                                    header.Cell().Element(HeaderStyle).Text("Detay ve Anlaşmalar");
-
-                                    static QuestPDF.Infrastructure.IContainer HeaderStyle(QuestPDF.Infrastructure.IContainer c)
-                                        => c.Background("#F1F5F9").BorderBottom(1).BorderColor("#CBD5E1").Padding(5).DefaultTextStyle(x => x.Bold().FontSize(9));
-                                });
-
-                                foreach (var g in gorusmeler)
-                                {
-                                    table.Cell().Element(CellStyle).Text(g.Tarih.ToString("dd.MM.yyyy HH:mm")).FontSize(9);
-                                    table.Cell().Element(CellStyle).Text(g.Baslik ?? "-").Bold().FontSize(9);
-                                    table.Cell().Element(CellStyle).Text(g.Icerik ?? "-").FontSize(9);
-
-                                    static QuestPDF.Infrastructure.IContainer CellStyle(QuestPDF.Infrastructure.IContainer c)
-                                        => c.BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(5);
-                                }
-                            });
-                        }
-
-                        col.Item().PaddingVertical(12).LineHorizontal(0.5f).LineColor("#E2E8F0");
-
-                        // 2. VERİLEN FİYAT TEKLİFLERİ
-                        col.Item().Text("2. VERİLEN FİYAT TEKLİFLERİ").FontSize(13).Bold().FontColor("#047857");
-                        if (fiyatlar.Count == 0)
-                        {
-                            col.Item().PaddingVertical(4).Text("Kayıtlı fiyat teklifi bulunmamaktadır.").Italic().FontColor("#9CA3AF");
-                        }
-                        else
-                        {
-                            col.Item().PaddingTop(4).Table(table =>
-                            {
-                                table.ColumnsDefinition(columns =>
-                                {
-                                    columns.ConstantColumn(90);
-                                    columns.ConstantColumn(160);
-                                    columns.ConstantColumn(110);
-                                    columns.RelativeColumn();
-                                });
-
-                                table.Header(header =>
-                                {
-                                    header.Cell().Element(HeaderStyle).Text("Tarih");
-                                    header.Cell().Element(HeaderStyle).Text("Teklif / Ürün");
-                                    header.Cell().Element(HeaderStyle).AlignRight().Text("Fiyat");
-                                    header.Cell().Element(HeaderStyle).Text("Açıklama / Şartlar");
-
-                                    static QuestPDF.Infrastructure.IContainer HeaderStyle(QuestPDF.Infrastructure.IContainer c)
-                                        => c.Background("#F0FDF4").BorderBottom(1).BorderColor("#A7F3D0").Padding(5).DefaultTextStyle(x => x.Bold().FontSize(9));
-                                });
-
-                                foreach (var f in fiyatlar)
-                                {
-                                    table.Cell().Element(CellStyle).Text(f.Tarih.ToString("dd.MM.yyyy")).FontSize(9);
-                                    table.Cell().Element(CellStyle).Text(f.Baslik ?? "-").Bold().FontSize(9);
-                                    table.Cell().Element(CellStyle).AlignRight().Text($"{(f.FiyatBilgisi.HasValue ? f.FiyatBilgisi.Value.ToString("N2") : "0.00")} {f.ParaBirimi ?? "₺"}").Bold().FontColor("#059669").FontSize(9);
-                                    table.Cell().Element(CellStyle).Text(f.Icerik ?? "-").FontSize(9);
-
-                                    static QuestPDF.Infrastructure.IContainer CellStyle(QuestPDF.Infrastructure.IContainer c)
-                                        => c.BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(5);
-                                }
-                            });
-                        }
-
-                        col.Item().PaddingVertical(12).LineHorizontal(0.5f).LineColor("#E2E8F0");
-
-                        // 3. GENEL NOTLAR
-                        col.Item().Text("3. ÖZEL NOTLAR & HATIRLATMALAR").FontSize(13).Bold().FontColor("#B45309");
-                        if (notlar.Count == 0)
-                        {
-                            col.Item().PaddingVertical(4).Text("Kayıtlı not bulunmamaktadır.").Italic().FontColor("#9CA3AF");
-                        }
-                        else
-                        {
-                            foreach (var n in notlar)
-                            {
-                                col.Item().PaddingTop(4).Border(1).BorderColor("#FDE68A").Background("#FFFBEB").Padding(8).Column(nc =>
-                                {
-                                    nc.Item().Row(nr =>
-                                    {
-                                        nr.RelativeItem().Text(n.Baslik ?? "Not").Bold().FontSize(9.5f).FontColor("#92400E");
-                                        nr.ConstantItem(100).AlignRight().Text(n.Tarih.ToString("dd.MM.yyyy HH:mm")).FontSize(8.5f).FontColor("#B45309");
-                                    });
-                                    if (!string.IsNullOrEmpty(n.Icerik))
-                                    {
-                                        nc.Item().PaddingTop(2).Text(n.Icerik).FontSize(9).FontColor("#78350F");
-                                    }
-                                });
-                            }
-                        }
-
-                        // 4. EVRAK VE GÖRSELLER
-                        col.Item().PaddingVertical(12).LineHorizontal(0.5f).LineColor("#E2E8F0");
-                        col.Item().Text($"4. GÖRSELLER & EVRAKLAR ({gorseller.Count} Adet)").FontSize(13).Bold().FontColor("#6D28D9");
-                        if (gorseller.Count == 0)
-                        {
-                            col.Item().PaddingVertical(4).Text("Kayıtlı görsel veya evrak bulunmamaktadır.").Italic().FontColor("#9CA3AF");
-                        }
-                        else
-                        {
-                            foreach (var img in gorseller)
-                            {
-                                col.Item().PaddingTop(6).Border(1).BorderColor("#DDD6FE").Background("#F5F3FF").Padding(8).Column(ic =>
-                                {
-                                    ic.Item().Row(ir =>
-                                    {
-                                        ir.RelativeItem().Text(img.Baslik ?? "Evrak / Görsel").Bold().FontSize(10).FontColor("#5B21B6");
-                                        ir.ConstantItem(120).AlignRight().Text(img.Tarih.ToString("dd.MM.yyyy HH:mm")).FontSize(8.5f).FontColor("#7C3AED");
-                                    });
-
-                                    byte[]? imgBytes = null;
-                                    try
-                                    {
-                                        if (!string.IsNullOrEmpty(img.GorselBase64))
-                                        {
-                                            imgBytes = Convert.FromBase64String(img.GorselBase64);
-                                        }
-                                        else if (!string.IsNullOrEmpty(img.DosyaYolu) && File.Exists(img.DosyaYolu))
-                                        {
-                                            imgBytes = File.ReadAllBytes(img.DosyaYolu);
-                                        }
-                                    }
-                                    catch { }
-
-                                    if (imgBytes != null && imgBytes.Length > 0)
-                                    {
-                                        try
-                                        {
-                                            ic.Item().PaddingTop(6).MaxHeight(200).Image(imgBytes, ImageScaling.FitArea);
-                                        }
-                                        catch
-                                        {
-                                            ic.Item().PaddingTop(4).Text($"[Belge Dosyası: {Path.GetFileName(img.DosyaYolu ?? "Belge")}]").Italic().FontSize(8.5f).FontColor("#6B7280");
-                                        }
-                                    }
-                                    else if (!string.IsNullOrEmpty(img.DosyaYolu))
-                                    {
-                                        ic.Item().PaddingTop(4).Text($"[Dosya Yolu: {img.DosyaYolu}]").Italic().FontSize(8.5f).FontColor("#6B7280");
-                                    }
-                                });
-                            }
-                        }
-                    });
-
-                    // FOOTER
-                    page.Footer().AlignCenter().Text(x =>
-                    {
-                        x.DefaultTextStyle(s => s.FontSize(8).FontColor("#9CA3AF"));
-                        x.Span("Ermay Muhasebe • Sayfa ");
-                        x.CurrentPageNumber();
-                        x.Span(" / ");
-                        x.TotalPages();
-                    });
-                });
-            });
-
-            return document.GeneratePdf();
-        }
+            => Task.FromResult(GenerateMusteriTakipRaporuPdf(klasor!, detaylar));
     }
 }

@@ -13,10 +13,11 @@ WORKDIR /app
 COPY --from=build /app .
 
 # Install font dependencies for SkiaSharp
-RUN apt-get update && apt-get install -y libfontconfig1 libfreetype6
+RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 libfreetype6 fonts-liberation && rm -rf /var/lib/apt/lists/*
 
 # Expose port
 ENV ASPNETCORE_URLS=http://+:8080
+ENV PORT=8080
 EXPOSE 8080
 
 ENTRYPOINT ["dotnet", "ErmayMuhasebe.Functions.dll"]

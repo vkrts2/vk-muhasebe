@@ -163,11 +163,15 @@ namespace ErmayMuhasebe.Models
 
     public class VadeReportItem
     {
+        public string EvrakNo { get; set; } = "";
         public string Tur { get; set; } = "";
         public string CariAdi { get; set; } = "";
         public DateTime VadeTarihi { get; set; }
         public decimal Tutar { get; set; }
         public string Durum { get; set; } = "";
+        public string SonOdemeText { get; set; } = "—";
+        public decimal VadesiGecmisTutar { get; set; }
+        public string AltBilgi { get; set; } = "";
     }
 
     public class FinanceTrendItem

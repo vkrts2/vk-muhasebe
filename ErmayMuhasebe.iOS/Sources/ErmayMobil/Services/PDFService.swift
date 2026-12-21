@@ -11,10 +11,20 @@ public enum ReportPdfTheme: String, CaseIterable, Sendable {
 }
 
 public final class PDFService {
+    private struct CloudHealthCacheEntry {
+        let isV2SwissAudit: Bool
+        let checkedAt: Date
+    }
+
     public static let shared = PDFService()
     public var cloudPdfUrl: String = ""
     public var cloudPdfApiKey: String? = nil
     private var cachedFirmaProfili: FirmaProfili? = nil
+    private var cachedFirmaProfiliFetchedAt: Date? = nil
+    private let firmaProfiliCacheTTL: TimeInterval = 300.0
+    private let healthCacheTTL: TimeInterval = 120.0
+    private var healthCacheByBaseUrl: [String: CloudHealthCacheEntry] = [:]
+    private let stateLock = NSLock()
     private let keychain = Keychain(service: "com.ermay.muhasebe").accessibility(.whenUnlockedThisDeviceOnly)
     private let keychainPdfKey = "cloud_pdf_api_key"
 
@@ -31,7 +41,7 @@ public final class PDFService {
     }
 
     private var currentCloudThemeColor: String {
-        activeReportTheme == .auditNavy ? "lacivert" : "kirmizi"
+        activeReportTheme.rawValue
     }
     
     private init() {
@@ -46,62 +56,262 @@ public final class PDFService {
             UserDefaults.standard.removeObject(forKey: "cloud_pdf_api_key")
         }
     }
+
+    public func invalidateFirmaProfiliCache() {
+        stateLock.lock()
+        cachedFirmaProfili = nil
+        cachedFirmaProfiliFetchedAt = nil
+        healthCacheByBaseUrl.removeAll()
+        stateLock.unlock()
+    }
     
     public func updateCloudPdfConfiguration(url: String, apiKey: String? = nil) {
         let cleanUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.cloudPdfUrl = cleanUrl.hasSuffix("/") ? String(cleanUrl.dropLast()) : cleanUrl
-        if self.cloudPdfUrl.isEmpty {
+        let normalized = cleanUrl.hasSuffix("/") ? String(cleanUrl.dropLast()) : cleanUrl
+        stateLock.lock()
+        self.cloudPdfUrl = normalized
+        stateLock.unlock()
+        if normalized.isEmpty {
             UserDefaults.standard.removeObject(forKey: "cloud_pdf_api_url")
         } else {
-            UserDefaults.standard.set(self.cloudPdfUrl, forKey: "cloud_pdf_api_url")
+            UserDefaults.standard.set(normalized, forKey: "cloud_pdf_api_url")
         }
         if let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            stateLock.lock()
+            self.cloudPdfApiKey = key.isEmpty ? nil : key
+            stateLock.unlock()
             if key.isEmpty {
-                self.cloudPdfApiKey = nil
                 try? keychain.remove(keychainPdfKey)
             } else {
-                self.cloudPdfApiKey = key
                 try? keychain.set(key, key: keychainPdfKey)
             }
             UserDefaults.standard.removeObject(forKey: "cloud_pdf_api_key")
         }
+        invalidateFirmaProfiliCache()
     }
     
     public func clearCredentials() {
+        stateLock.lock()
         self.cloudPdfUrl = ""
         self.cloudPdfApiKey = nil
         self.cachedFirmaProfili = nil
+        self.cachedFirmaProfiliFetchedAt = nil
+        self.healthCacheByBaseUrl.removeAll()
+        stateLock.unlock()
         UserDefaults.standard.removeObject(forKey: "cloud_pdf_api_url")
         UserDefaults.standard.removeObject(forKey: "cloud_pdf_api_key")
         try? keychain.remove(keychainPdfKey)
     }
+
+    private func isFirmaProfiliCacheFresh() -> FirmaProfili? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard let cached = cachedFirmaProfili,
+              let fetchedAt = cachedFirmaProfiliFetchedAt,
+              Date().timeIntervalSince(fetchedAt) < firmaProfiliCacheTTL,
+              (!cached.unvan.isEmpty || !cached.firmaAdi.isEmpty) else {
+            return nil
+        }
+        return cached
+    }
     
-    public func resolveFirmaProfili(fallback: FirmaProfili = FirmaProfili.varsayilan) async -> FirmaProfili {
-        if let cached = cachedFirmaProfili, !cached.unvan.isEmpty || !cached.firmaAdi.isEmpty {
+    public func resolveFirmaProfili(forceRefresh: Bool = false, fallback: FirmaProfili = FirmaProfili.varsayilan) async -> FirmaProfili {
+        if !forceRefresh, let cached = isFirmaProfiliCacheFresh() {
             return cached
         }
         if let profiller: [FirmaProfili] = try? await SupabaseService.shared.fetch(from: "firma_profili"),
            let p = profiller.first {
+            stateLock.lock()
             self.cachedFirmaProfili = p
+            self.cachedFirmaProfiliFetchedAt = Date()
+            let previousUrl = self.cloudPdfUrl
+            stateLock.unlock()
+
             if let apiUrl = p.cloudPdfApiUrl, !apiUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let clean = apiUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-                self.cloudPdfUrl = clean.hasSuffix("/") ? String(clean.dropLast()) : clean
-                UserDefaults.standard.set(self.cloudPdfUrl, forKey: "cloud_pdf_api_url")
+                let normalized = clean.hasSuffix("/") ? String(clean.dropLast()) : clean
+                stateLock.lock()
+                self.cloudPdfUrl = normalized
+                if previousUrl != normalized {
+                    self.healthCacheByBaseUrl.removeValue(forKey: previousUrl)
+                    self.healthCacheByBaseUrl.removeValue(forKey: normalized)
+                }
+                stateLock.unlock()
+                UserDefaults.standard.set(normalized, forKey: "cloud_pdf_api_url")
             }
             if let apiKey = p.cloudPdfApiKey, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                stateLock.lock()
                 self.cloudPdfApiKey = cleanKey
+                stateLock.unlock()
                 try? keychain.set(cleanKey, key: keychainPdfKey)
                 UserDefaults.standard.removeObject(forKey: "cloud_pdf_api_key")
             }
-            if let b64 = p.logoData, !b64.isEmpty {
-                UserDefaults.standard.set(b64, forKey: "company_logo_base64")
+            if let b64 = p.logoData, !b64.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let pure = stripDataUriPrefix(b64)
+                if !pure.isEmpty {
+                    UserDefaults.standard.set(pure, forKey: "company_logo_base64")
+                }
             }
             return p
         }
         return fallback
     }
+
+    private func stripDataUriPrefix(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let commaIdx = trimmed.firstIndex(of: ","), trimmed.lowercased().contains("base64,") {
+            return String(trimmed[trimmed.index(after: commaIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return trimmed
+    }
+
+    private func normalizedCloudBaseUrl() -> String {
+        stateLock.lock()
+        let raw = cloudPdfUrl
+        stateLock.unlock()
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+    }
+
+    private func resolvedCloudApiKey() -> String? {
+        stateLock.lock()
+        let current = cloudPdfApiKey
+        stateLock.unlock()
+        if let k = current?.trimmingCharacters(in: .whitespacesAndNewlines), !k.isEmpty {
+            return k
+        }
+        if let k = (try? keychain.getString(keychainPdfKey))?.trimmingCharacters(in: .whitespacesAndNewlines), !k.isEmpty {
+            return k
+        }
+        if let k = ProcessInfo.processInfo.environment["PDF_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines), !k.isEmpty {
+            return k
+        }
+        return nil
+    }
+
+    private func isValidHttpBaseUrl(_ base: String) -> URLComponents? {
+        guard !base.isEmpty,
+              let comps = URLComponents(string: base),
+              let scheme = comps.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = comps.host, !host.isEmpty else {
+            return nil
+        }
+        return comps
+    }
+
+    private func isCloudServerSwissAuditV2(baseUrl: String) async -> Bool {
+        stateLock.lock()
+        if let cached = healthCacheByBaseUrl[baseUrl],
+           Date().timeIntervalSince(cached.checkedAt) < healthCacheTTL {
+            stateLock.unlock()
+            return cached.isV2SwissAudit
+        }
+        stateLock.unlock()
+
+        guard isValidHttpBaseUrl(baseUrl) != nil,
+              let healthUrl = URL(string: "\(baseUrl)/health") else {
+            return false
+        }
+
+        var request = URLRequest(url: healthUrl)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 2.5
+        if let apiKey = resolvedCloudApiKey(), !apiKey.isEmpty {
+            request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        }
+
+        var isV2 = false
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode == 200,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let design = (json["design"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let versionVal = extractDouble(json["version"])
+                isV2 = (design.caseInsensitiveCompare("SwissAudit") == .orderedSame) || versionVal >= 2.0
+            }
+        } catch {
+            isV2 = false
+        }
+
+        stateLock.lock()
+        healthCacheByBaseUrl[baseUrl] = CloudHealthCacheEntry(isV2SwissAudit: isV2, checkedAt: Date())
+        stateLock.unlock()
+        return isV2
+    }
+
+    private func validatedCloudEndpoint(path: String) async -> URL? {
+        if isFirmaProfiliCacheFresh() == nil {
+            _ = await resolveFirmaProfili()
+        }
+        let base = normalizedCloudBaseUrl()
+        guard isValidHttpBaseUrl(base) != nil else {
+            return nil
+        }
+        guard await isCloudServerSwissAuditV2(baseUrl: base) else {
+            return nil
+        }
+        let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
+        guard let url = URL(string: "\(base)\(normalizedPath)"),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        return url
+    }
     
+    private func extractDouble(_ value: Any?) -> Double {
+        guard let value else { return 0.0 }
+        switch value {
+        case let d as Double:
+            return d
+        case let f as Float:
+            return Double(f)
+        case let i as Int:
+            return Double(i)
+        case let i64 as Int64:
+            return Double(i64)
+        case let dec as Decimal:
+            return NSDecimalNumber(decimal: dec).doubleValue
+        case let num as NSNumber:
+            return num.doubleValue
+        case let str as String:
+            return parseReportMoney(str)
+        default:
+            return 0.0
+        }
+    }
+
+    private func formatTurkishPercent(_ value: Double, decimals: Int = 1) -> String {
+        let fmt = NumberFormatter()
+        fmt.locale = Locale(identifier: "tr_TR")
+        fmt.numberStyle = .decimal
+        fmt.minimumFractionDigits = decimals
+        fmt.maximumFractionDigits = decimals
+        let formatted = fmt.string(from: NSNumber(value: value)) ?? String(format: "%.\(decimals)f", value).replacingOccurrences(of: ".", with: ",")
+        return "%\(formatted)"
+    }
+
+    private func parseReportMoney(_ raw: String) -> Double {
+        let clean = raw
+            .replacingOccurrences(of: "₺", with: "")
+            .replacingOccurrences(of: "TL", with: "")
+            .replacingOccurrences(of: "$", with: "")
+            .replacingOccurrences(of: "€", with: "")
+            .replacingOccurrences(of: "%", with: "")
+            .replacingOccurrences(of: " ", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.contains(".") && clean.contains(",") {
+            return Double(clean.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")) ?? 0
+        } else if clean.contains(",") {
+            return Double(clean.replacingOccurrences(of: ",", with: ".")) ?? 0
+        }
+        return Double(clean) ?? 0
+    }
+
     #if canImport(UIKit)
     // MARK: - 1. FATURA QUEST PDF (Cloud Run & Local Fallback)
     public func fetchOrGenerateFaturaPDF(
@@ -134,14 +344,17 @@ public final class PDFService {
 
     private func currentLogoPayload() -> (logoBase64: String?, showLogo: Bool) {
         let show = UserDefaults.standard.object(forKey: "pdf_show_logo_raporlar") as? Bool ?? true
-        if let b64 = UserDefaults.standard.string(forKey: "company_logo_base64"), !b64.isEmpty {
-            return (b64, show)
+        if let raw = UserDefaults.standard.string(forKey: "company_logo_base64") {
+            let clean = stripDataUriPrefix(raw)
+            if !clean.isEmpty {
+                return (clean, show)
+            }
         }
         return (nil, false)
     }
 
     private func fetchCloudFaturaPdf(fatura: Fatura, kalemler: [FaturaKalem]) async -> Data? {
-        guard let url = URL(string: "\(cloudPdfUrl)/generate/fatura") else { return nil }
+        guard let url = await validatedCloudEndpoint(path: "/generate/fatura") else { return nil }
         
         let fId = Int(fatura.id) ?? 1
         let cId = Int(fatura.cariId ?? "0") ?? 0
@@ -217,7 +430,7 @@ public final class PDFService {
     }
     
     private func fetchCloudTeklifPdf(teklif: Teklif, kalemler: [TeklifKalem], cari: CariKart?) async -> Data? {
-        guard let url = URL(string: "\(cloudPdfUrl)/generate/teklif") else { return nil }
+        guard let url = await validatedCloudEndpoint(path: "/generate/teklif") else { return nil }
         
         let tId = Int(teklif.id) ?? 1
         let cId = Int(teklif.cariId ?? "0") ?? 0
@@ -291,7 +504,7 @@ public final class PDFService {
     }
     
     private func fetchCloudSiparisPdf(siparis: Siparis, kalemler: [SiparisKalem], cari: CariKart?) async -> Data? {
-        guard let url = URL(string: "\(cloudPdfUrl)/generate/siparis") else { return nil }
+        guard let url = await validatedCloudEndpoint(path: "/generate/siparis") else { return nil }
         
         let sId = Int(siparis.id) ?? 1
         let cId = Int(siparis.cariId ?? "0") ?? 0
@@ -371,7 +584,7 @@ public final class PDFService {
         detayli: Bool
     ) async -> Data? {
         let endpoint = detayli ? "ekstre-detayli" : "ekstre"
-        guard let url = URL(string: "\(cloudPdfUrl)/generate/\(endpoint)") else {
+        guard let url = await validatedCloudEndpoint(path: "/generate/\(endpoint)") else {
             return nil
         }
         
@@ -517,6 +730,7 @@ public final class PDFService {
         isHeatmap: Bool = false,
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) async -> Data? {
+        let resolvedFirma = (firma.firmaAdi.isEmpty && firma.unvan.isEmpty) ? await resolveFirmaProfili(fallback: firma) : firma
         if let cloudPdf = await fetchCloudGenericReportPdf(title: title, headers: headers, rows: rows, subtitle: "Dönem: \(dateFilter)") {
             return cloudPdf
         }
@@ -528,7 +742,7 @@ public final class PDFService {
             dateFilter: dateFilter,
             cariName: cariName,
             isHeatmap: isHeatmap,
-            firma: firma
+            firma: resolvedFirma
         )
     }
     
@@ -550,7 +764,7 @@ public final class PDFService {
         title: String,
         sections: [[String: Any]]
     ) async -> Data? {
-        guard let url = URL(string: "\(cloudPdfUrl)/generate/consolidated") else { return nil }
+        guard let url = await validatedCloudEndpoint(path: "/generate/consolidated") else { return nil }
         let logoInfo = currentLogoPayload()
         var payload: [String: Any] = [
             "Title": title,
@@ -571,7 +785,7 @@ public final class PDFService {
         monthly: [[String: Any]],
         weekly: [[String: Any]]
     ) async -> Data? {
-        guard let url = URL(string: "\(cloudPdfUrl)/generate/budget") else { return nil }
+        guard let url = await validatedCloudEndpoint(path: "/generate/budget") else { return nil }
         let logoInfo = currentLogoPayload()
         var payload: [String: Any] = [
             "Title": title,
@@ -589,7 +803,8 @@ public final class PDFService {
     }
 
     public func fetchOrGenerateStokListPDF(stoklar: [StokKart]) async -> Data {
-        if let url = URL(string: "\(cloudPdfUrl)/generate/stok-list") {
+        _ = await resolveFirmaProfili()
+        if let url = await validatedCloudEndpoint(path: "/generate/stok-list") {
             let logoInfo = currentLogoPayload()
             let stokArr: [[String: Any]] = stoklar.enumerated().map { idx, s in
                 [
@@ -637,7 +852,8 @@ public final class PDFService {
     }
 
     public func fetchOrGenerateStokHareketPDF(stok: StokKart, hareketler: [StokHareket]) async -> Data {
-        if let url = URL(string: "\(cloudPdfUrl)/generate/stok-hareket") {
+        _ = await resolveFirmaProfili()
+        if let url = await validatedCloudEndpoint(path: "/generate/stok-hareket") {
             let logoInfo = currentLogoPayload()
             let stokDict: [String: Any] = [
                 "Id": Int(stok.id) ?? 1,
@@ -692,7 +908,8 @@ public final class PDFService {
     }
 
     public func fetchOrGenerateFaturaListPDF(faturalar: [Fatura], startDate: Date = Date(), endDate: Date = Date()) async -> Data {
-        if let url = URL(string: "\(cloudPdfUrl)/generate/fatura-list") {
+        _ = await resolveFirmaProfili()
+        if let url = await validatedCloudEndpoint(path: "/generate/fatura-list") {
             let logoInfo = currentLogoPayload()
             let fArr: [[String: Any]] = faturalar.enumerated().map { idx, f in
                 [
@@ -767,7 +984,7 @@ public final class PDFService {
         rows: [[String]],
         subtitle: String
     ) async -> Data? {
-        guard let url = URL(string: "\(cloudPdfUrl)/generate/generic") else { return nil }
+        guard let url = await validatedCloudEndpoint(path: "/generate/generic") else { return nil }
         let logoInfo = currentLogoPayload()
         var safeRows = rows
         if safeRows.isEmpty && !headers.isEmpty {
@@ -800,43 +1017,60 @@ public final class PDFService {
         aciklama: String?,
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) async -> Data? {
-        guard let url = URL(string: "\(cloudPdfUrl)/generate/makbuz") else { return nil }
-        let logoInfo = currentLogoPayload()
-        var payload: [String: Any] = [
-            "MakbuzTipi": makbuzTipi ?? "Tahsilat",
-            "CariUnvan": cariUnvan ?? "Cari",
-            "Tarih": toDotNetIsoDate(tarih),
-            "Tutar": tutar,
-            "Aciklama": aciklama ?? "",
-            "ShowLogo": logoInfo.showLogo
-        ]
-        if let b64 = logoInfo.logoBase64 {
-            payload["LogoBytes"] = b64
-        }
-        if let cloud = await postToCloudRun(url: url, payload: payload) {
-            return cloud
+        let resolvedFirma = (firma.firmaAdi.isEmpty && firma.unvan.isEmpty) ? await resolveFirmaProfili(fallback: firma) : firma
+        if let url = await validatedCloudEndpoint(path: "/generate/makbuz") {
+            let logoInfo = currentLogoPayload()
+            var payload: [String: Any] = [
+                "MakbuzTipi": makbuzTipi ?? "Tahsilat",
+                "CariUnvan": cariUnvan ?? "Cari",
+                "Tarih": toDotNetIsoDate(tarih),
+                "Tutar": tutar,
+                "Aciklama": aciklama ?? "",
+                "ThemeColor": currentCloudThemeColor,
+                "ActiveReportYear": activeReportYear,
+                "ShowLogo": logoInfo.showLogo
+            ]
+            if let b64 = logoInfo.logoBase64 {
+                payload["LogoBytes"] = b64
+            }
+            if let cloud = await postToCloudRun(url: url, payload: payload) {
+                return cloud
+            }
         }
         // Fallback generic makbuz
         return generateReportPDF(
             title: "\(makbuzTipi ?? "Tahsilat") Makbuzu",
             category: "Finans",
             headers: ["Cari Ünvan", "Tarih", "Açıklama", "Tutar"],
-            rows: [[cariUnvan ?? "-", tarih, aciklama ?? "-", "₺\(String(format: "%.2f", tutar))"]],
+            rows: [[cariUnvan ?? "-", tarih, aciklama ?? "-", AppFormatters.money(tutar)]],
             dateFilter: "Bugün",
-            firma: firma
+            firma: resolvedFirma
         )
     }
     
     // MARK: - Universal Cloud Run POST Worker
     private func postToCloudRun(url: URL, payload: [String: Any]) async -> Data? {
-        if cachedFirmaProfili == nil {
+        if isFirmaProfiliCacheFresh() == nil {
             _ = await resolveFirmaProfili()
+        }
+        guard let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        var baseComps = URLComponents()
+        baseComps.scheme = scheme
+        baseComps.host = host
+        baseComps.port = url.port
+        guard let baseUrlStr = baseComps.string,
+              await isCloudServerSwissAuditV2(baseUrl: baseUrlStr) else {
+            return nil
         }
         guard let httpBody = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
             return nil
         }
         
-        let resolvedApiKey = cloudPdfApiKey ?? (try? keychain.getString(keychainPdfKey)) ?? ProcessInfo.processInfo.environment["PDF_API_KEY"]
+        let resolvedApiKey = resolvedCloudApiKey()
         
         for attempt in 1...2 {
             var request = URLRequest(url: url)
@@ -1147,13 +1381,9 @@ public final class PDFService {
         guard show,
               let b64 = UserDefaults.standard.string(forKey: "company_logo_base64"),
               !b64.isEmpty else { return nil }
-        let pureB64: String
-        if let commaIdx = b64.firstIndex(of: ","), b64.contains("base64,") {
-            pureB64 = String(b64[b64.index(after: commaIdx)...])
-        } else {
-            pureB64 = b64
-        }
-        guard let data = Data(base64Encoded: pureB64, options: .ignoreUnknownCharacters) else { return nil }
+        let pureB64 = stripDataUriPrefix(b64)
+        guard !pureB64.isEmpty,
+              let data = Data(base64Encoded: pureB64, options: .ignoreUnknownCharacters) else { return nil }
         return UIImage(data: data)
     }
 
@@ -1213,23 +1443,6 @@ public final class PDFService {
         let clean = stripDateParentheses(text)
         guard clean.count > maxLen, maxLen > 1 else { return clean }
         return String(clean.prefix(maxLen - 1)) + "…"
-    }
-
-    private func parseReportMoney(_ raw: String) -> Double {
-        let clean = raw
-            .replacingOccurrences(of: "₺", with: "")
-            .replacingOccurrences(of: "TL", with: "")
-            .replacingOccurrences(of: "$", with: "")
-            .replacingOccurrences(of: "€", with: "")
-            .replacingOccurrences(of: "%", with: "")
-            .replacingOccurrences(of: " ", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if clean.contains(".") && clean.contains(",") {
-            return Double(clean.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")) ?? 0
-        } else if clean.contains(",") {
-            return Double(clean.replacingOccurrences(of: ",", with: ".")) ?? 0
-        }
-        return Double(clean) ?? 0
     }
 
     private func isNumericColumnHeader(_ headerLower: String) -> Bool {
@@ -1308,9 +1521,14 @@ public final class PDFService {
         vLine.stroke()
 
         // Optional Logo + Title & Subtitle
-        var titleX = margin + yearBoxW + 12
-        var titleMaxW = leftCenterW - yearBoxW - 12
+        let contentLeftX = margin + yearBoxW + 12
+        let contentMaxW = max(leftCenterW - yearBoxW - 12, 120)
+        var titleX = contentLeftX
+        var titleMaxW = contentMaxW
+        var logoBottomY: CGFloat = 0
+        var hasLogo = false
         if let logoImg = loadReportLogoImage() {
+            hasLogo = true
             let maxLogoW: CGFloat = 86
             let maxLogoH: CGFloat = 34
             let aspect = logoImg.size.width / max(logoImg.size.height, 1)
@@ -1320,37 +1538,41 @@ public final class PDFService {
                 drawH = maxLogoH
                 drawW = drawH * aspect
             }
-            logoImg.draw(in: CGRect(x: titleX, y: topY + (44 - drawH) / 2, width: drawW, height: drawH))
-            titleX += drawW + 10
-            titleMaxW -= (drawW + 10)
+            let logoY = topY + (44 - drawH) / 2
+            logoImg.draw(in: CGRect(x: contentLeftX, y: logoY, width: drawW, height: drawH))
+            logoBottomY = logoY + drawH
+            titleX = contentLeftX + drawW + 10
+            titleMaxW = max(contentMaxW - (drawW + 10), 100)
         }
 
         let titleFont = UIFont.systemFont(ofSize: 15, weight: .heavy)
         let titleRect = (cleanTitle as NSString).boundingRect(
-            with: CGSize(width: max(titleMaxW, 120), height: 44),
+            with: CGSize(width: titleMaxW, height: 44),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: titleFont],
             context: nil
         )
+        let titleH = ceil(titleRect.height)
+        let titleTopY = hasLogo ? topY + max(2, (44 - titleH) / 2) : (topY + 2)
         (cleanTitle as NSString).draw(
-            in: CGRect(x: titleX, y: topY + 2, width: max(titleMaxW, 120), height: ceil(titleRect.height) + 2),
+            in: CGRect(x: titleX, y: titleTopY, width: titleMaxW, height: titleH + 2),
             withAttributes: [.font: titleFont, .foregroundColor: palette.ink]
         )
 
-        var leftBottomY = topY + ceil(titleRect.height) + 4
+        var leftBottomY = max(titleTopY + titleH + 4, logoBottomY)
         if let sub = subtitle, !sub.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let subFont = UIFont.systemFont(ofSize: 8.2, weight: .regular)
             let subRect = (sub as NSString).boundingRect(
-                with: CGSize(width: max(titleMaxW, 120), height: 30),
+                with: CGSize(width: contentMaxW, height: 30),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
                 attributes: [.font: subFont],
                 context: nil
             )
             (sub as NSString).draw(
-                in: CGRect(x: titleX, y: leftBottomY + 2, width: max(titleMaxW, 120), height: ceil(subRect.height) + 2),
+                in: CGRect(x: contentLeftX, y: leftBottomY + 2, width: contentMaxW, height: ceil(subRect.height) + 2),
                 withAttributes: [.font: subFont, .foregroundColor: palette.inkSecondary]
             )
-            leftBottomY += ceil(subRect.height) + 4
+            leftBottomY += ceil(subRect.height) + 5
         }
 
         // Right Audit Metadata Column
@@ -1420,7 +1642,7 @@ public final class PDFService {
         let titleFont = UIFont.systemFont(ofSize: 10.5, weight: .heavy)
         (sectionNumber as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: numFont, .foregroundColor: palette.accent])
         (sectionTitle.uppercased(with: tr) as NSString).draw(
-            in: CGRect(x: x + 28, y: y, width: width - 28, height: 15),
+            in: CGRect(x: x + 34, y: y, width: width - 34, height: 15),
             withAttributes: [.font: titleFont, .foregroundColor: palette.ink]
         )
 
@@ -1530,7 +1752,7 @@ public final class PDFService {
             withAttributes: [.font: UIFont.systemFont(ofSize: 7.5, weight: .heavy), .foregroundColor: palette.accent]
         )
         (title.uppercased(with: tr) as NSString).draw(
-            in: CGRect(x: x + 32, y: y + 7, width: width - 40, height: 12),
+            in: CGRect(x: x + 34, y: y + 7, width: width - 42, height: 12),
             withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5), .foregroundColor: palette.ink]
         )
         let innerRect = CGRect(x: x + 6, y: y + 20, width: width - 12, height: height - 26)
@@ -1739,7 +1961,7 @@ public final class PDFService {
         }
 
         let isWide = rect.width >= 420
-        let cx = rect.minX + (isWide ? 115 : 74)
+        let cx = rect.minX + (isWide ? min(150, rect.width * 0.24) : 74)
         let cy = rect.midY
         let outerR = min(isWide ? 62 : 54, rect.height * 0.42)
         let innerR = outerR * 0.58
@@ -1782,7 +2004,7 @@ public final class PDFService {
         )
 
         // Right-side Swiss Table Legend
-        let legX = rect.minX + (isWide ? 210 : 145)
+        let legX = rect.minX + (isWide ? min(275, rect.width * 0.40) : 145)
         let legW = max(rect.maxX - legX - 8, 80)
         let rowH: CGFloat = 20
         let startY = max(rect.minY + 6, cy - (CGFloat(positive.count) * rowH) / 2.0)
@@ -1806,7 +2028,7 @@ public final class PDFService {
                 in: CGRect(x: legX + legW - 78, y: ry + 2, width: 40, height: 12),
                 withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: palette.inkSecondary, .paragraphStyle: rightPara]
             )
-            (String(format: "%%%.1f", pct) as NSString).draw(
+            (formatTurkishPercent(pct, decimals: 1) as NSString).draw(
                 in: CGRect(x: legX + legW - 36, y: ry + 2, width: 36, height: 12),
                 withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5), .foregroundColor: palette.accent, .paragraphStyle: rightPara]
             )
@@ -2004,7 +2226,7 @@ public final class PDFService {
         ("%50" as NSString).draw(in: CGRect(x: cx - 16, y: cy - radius - 18, width: 32, height: 10), withAttributes: [.font: UIFont.systemFont(ofSize: 7.2), .foregroundColor: palette.inkMuted, .paragraphStyle: centerPara])
         ("%100" as NSString).draw(at: CGPoint(x: cx + radius - 4, y: cy + 6), withAttributes: [.font: UIFont.systemFont(ofSize: 7.2), .foregroundColor: palette.inkMuted])
 
-        (String(format: "%%%.1f", percentage) as NSString).draw(
+        (formatTurkishPercent(percentage, decimals: 1) as NSString).draw(
             in: CGRect(x: cx - radius, y: cy - 26, width: radius * 2, height: 22),
             withAttributes: [.font: UIFont.systemFont(ofSize: 18, weight: .heavy), .foregroundColor: palette.ink, .paragraphStyle: centerPara]
         )
@@ -2438,9 +2660,9 @@ public final class PDFService {
                     let kpis: [AuditKpiItem] = keyMetrics.prefix(4).map { m in
                         let rawLabel = (m["Label"] as? String) ?? ""
                         let cleanLbl = self.stripDateParentheses(rawLabel)
-                        let actual = (m["Actual"] as? Double) ?? Double(m["Actual"] as? Int ?? 0)
-                        let target = (m["Target"] as? Double) ?? Double(m["Target"] as? Int ?? 0)
-                        let sub = target > 0 ? String(format: "%%%.0f Hedef", (actual / target) * 100.0) : nil
+                        let actual = self.extractDouble(m["Actual"])
+                        let target = self.extractDouble(m["Target"])
+                        let sub = target > 0 ? "\(self.formatTurkishPercent((actual / target) * 100.0, decimals: 0)) Hedef" : nil
                         return AuditKpiItem(
                             label: cleanLbl,
                             value: self.formatKpiValue(label: cleanLbl, actual: actual),
@@ -2462,7 +2684,7 @@ public final class PDFService {
                 let hasBar = !chartData.isEmpty
                 let hasSingle = !singleBarData.isEmpty
                 let hasHoriz = !horizBarData.isEmpty
-                let hasGaugeTarget = !hasHoriz && hasBar && chartData.contains { (($0["Target"] as? Double) ?? 0) > 0 }
+                let hasGaugeTarget = !hasHoriz && hasBar && chartData.contains { self.extractDouble($0["Target"]) > 0 }
                 let hasLeftChart = hasBar || hasSingle
                 let hasRightChart = hasHoriz || hasGaugeTarget
 
@@ -2508,14 +2730,16 @@ public final class PDFService {
                     if hasHoriz {
                         let rightTitle = (sec["RightChartTitle"] as? String) ?? "DAĞILIM ANALİZİ"
                         let slices: [(String, Double)] = horizBarData.map {
-                            (($0["Label"] as? String) ?? "", ($0["Value"] as? Double) ?? ($0["Actual"] as? Double) ?? 0)
+                            let lbl = ($0["Label"] as? String) ?? ""
+                            let val = $0["Value"] != nil ? self.extractDouble($0["Value"]) : self.extractDouble($0["Actual"])
+                            return (lbl, val)
                         }
                         self.drawChartContainer(x: nextSubX, y: y, width: boxW, height: chartH, number: "\(secNum).\(hasLeftChart ? 2 : 1)", title: rightTitle, palette: palette) { innerRect in
                             self.drawDonutRingChart(in: innerRect, slices: slices, palette: palette, centerSubtitle: "TOPLAM")
                         }
                     } else if hasGaugeTarget {
-                        let totalActual = chartData.reduce(0.0) { $0 + (($1["Actual"] as? Double) ?? 0) }
-                        let totalTarget = chartData.reduce(0.0) { $0 + (($1["Target"] as? Double) ?? 0) }
+                        let totalActual = chartData.reduce(0.0) { $0 + self.extractDouble($1["Actual"]) }
+                        let totalTarget = chartData.reduce(0.0) { $0 + self.extractDouble($1["Target"]) }
                         let pct = totalTarget > 0 ? (totalActual / totalTarget) * 100.0 : 0.0
                         self.drawChartContainer(x: nextSubX, y: y, width: boxW, height: chartH, number: "\(secNum).2", title: "HEDEF GERÇEKLEŞME İBRESİ", palette: palette) { innerRect in
                             self.drawSemiCircleGaugeChart(
@@ -2578,7 +2802,9 @@ public final class PDFService {
 
         if !singleData.isEmpty {
             let pairs: [(String, Double)] = singleData.map {
-                (($0["Label"] as? String) ?? "", ($0["Value"] as? Double) ?? ($0["Actual"] as? Double) ?? 0)
+                let lbl = ($0["Label"] as? String) ?? ""
+                let val = $0["Value"] != nil ? extractDouble($0["Value"]) : extractDouble($0["Actual"])
+                return (lbl, val)
             }
             let hasNeg = pairs.contains { $0.1 < 0 }
             if hasNeg || pairs.count <= 5 {
@@ -2596,22 +2822,22 @@ public final class PDFService {
         }
 
         if !chartData.isEmpty {
-            let hasTargets = chartData.contains { (($0["Target"] as? Double) ?? 0) > 0 }
+            let hasTargets = chartData.contains { extractDouble($0["Target"]) > 0 }
             if !hasTargets && chartData.count <= 5 {
-                let hasNeg = chartData.contains { (($0["Actual"] as? Double) ?? 0) < 0 }
+                let hasNeg = chartData.contains { extractDouble($0["Actual"]) < 0 }
                 if hasNeg {
-                    let steps = chartData.map { (($0["Label"] as? String) ?? "", ($0["Actual"] as? Double) ?? 0, false) }
+                    let steps = chartData.map { (($0["Label"] as? String) ?? "", extractDouble($0["Actual"]), false) }
                     drawWaterfallChart(in: rect, steps: steps, palette: palette)
                 } else {
-                    let slices = chartData.map { (($0["Label"] as? String) ?? "", ($0["Actual"] as? Double) ?? 0) }
+                    let slices = chartData.map { (($0["Label"] as? String) ?? "", extractDouble($0["Actual"])) }
                     drawDonutRingChart(in: rect, slices: slices, palette: palette, centerSubtitle: "TOPLAM")
                 }
                 return
             }
             let pts: [(String, Double, Double?)] = chartData.map { item in
                 let lbl = (item["Label"] as? String) ?? ""
-                let act = (item["Actual"] as? Double) ?? 0
-                let tgt = (item["Target"] as? Double) ?? 0
+                let act = extractDouble(item["Actual"])
+                let tgt = extractDouble(item["Target"])
                 return (lbl, act, tgt > 0 ? tgt : nil)
             }
             drawSmoothAreaChart(in: rect, points: pts, palette: palette, actualLegend: actualLabel, targetLegend: targetLabel)
@@ -2627,7 +2853,9 @@ public final class PDFService {
 
         if let single = chart["SingleData"] as? [[String: Any]], !single.isEmpty {
             let pairs: [(String, Double)] = single.map {
-                (($0["Label"] as? String) ?? "", ($0["Value"] as? Double) ?? ($0["Actual"] as? Double) ?? 0)
+                let lbl = ($0["Label"] as? String) ?? ""
+                let val = $0["Value"] != nil ? extractDouble($0["Value"]) : extractDouble($0["Actual"])
+                return (lbl, val)
             }
             if pairs.contains(where: { $0.1 < 0 }) {
                 drawWaterfallChart(in: rect, steps: pairs.map { ($0.0, $0.1, false) }, palette: palette)
@@ -2642,8 +2870,8 @@ public final class PDFService {
         if let barData = chart["BarData"] as? [[String: Any]], !barData.isEmpty {
             let pts: [(String, Double, Double?)] = barData.map { item in
                 let lbl = (item["Label"] as? String) ?? ""
-                let act = (item["Actual"] as? Double) ?? 0
-                let tgt = (item["Target"] as? Double) ?? 0
+                let act = extractDouble(item["Actual"])
+                let tgt = extractDouble(item["Target"])
                 return (lbl, act, tgt > 0 ? tgt : nil)
             }
             drawSmoothAreaChart(in: rect, points: pts, palette: palette, actualLegend: actualLabel, targetLegend: targetLabel)
@@ -2668,8 +2896,8 @@ public final class PDFService {
         let reportYear = activeReportYear
 
         let primarySeries = !monthly.isEmpty ? monthly : (!annual.isEmpty ? annual : weekly)
-        let totalTarget = primarySeries.reduce(0.0) { $0 + (($1["Target"] as? Double) ?? 0) }
-        let totalActual = primarySeries.reduce(0.0) { $0 + (($1["Actual"] as? Double) ?? 0) }
+        let totalTarget = primarySeries.reduce(0.0) { $0 + extractDouble($1["Target"]) }
+        let totalActual = primarySeries.reduce(0.0) { $0 + extractDouble($1["Actual"]) }
         let totalDiff = totalActual - totalTarget
         let overallPct = totalTarget > 0 ? (totalActual / totalTarget) * 100.0 : 0.0
 
@@ -2694,7 +2922,7 @@ public final class PDFService {
                     title: title,
                     subtitle: "Yıllık, Aylık ve Haftalık Hedef Gerçekleşme Denetim Raporu (\(reportYear))",
                     docCode: docCode,
-                    metaLine: String(format: "Genel Gerçekleşme: %%%.1f", overallPct),
+                    metaLine: "Genel Gerçekleşme: \(self.formatTurkishPercent(overallPct, decimals: 1))",
                     palette: palette
                 )
             }
@@ -2706,7 +2934,7 @@ public final class PDFService {
             y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "1.0", sectionTitle: "Genel Bütçe Gerçekleşme Özeti", description: nil, palette: palette)
             y = self.drawAuditKpiStrip(x: margin, y: y, width: contentW, items: [
                 AuditKpiItem(label: "Toplam Hedef", value: tl0(totalTarget), subtext: "Planlanan Bütçe", highlightPositive: false, highlightNegative: false),
-                AuditKpiItem(label: "Gerçekleşen", value: tl0(totalActual), subtext: String(format: "%%%.1f Oran", overallPct), highlightPositive: overallPct >= 100, highlightNegative: false),
+                AuditKpiItem(label: "Gerçekleşen", value: tl0(totalActual), subtext: "\(self.formatTurkishPercent(overallPct, decimals: 1)) Oran", highlightPositive: overallPct >= 100, highlightNegative: false),
                 AuditKpiItem(label: "Net Sapma", value: tl0(totalDiff), subtext: totalDiff >= 0 ? "Hedef Üstü" : "Hedef Altı", highlightPositive: totalDiff >= 0, highlightNegative: totalDiff < 0),
                 AuditKpiItem(label: "Analiz Dönemi", value: "\(primarySeries.count) Periyot", subtext: "\(reportYear)", highlightPositive: false, highlightNegative: false)
             ], palette: palette)
@@ -2725,8 +2953,8 @@ public final class PDFService {
             }
             var wfSteps: [(String, Double, Bool)] = primarySeries.prefix(6).map { item in
                 let lbl = (item["Label"] as? String) ?? ""
-                let act = (item["Actual"] as? Double) ?? 0
-                let tgt = (item["Target"] as? Double) ?? 0
+                let act = self.extractDouble(item["Actual"])
+                let tgt = self.extractDouble(item["Target"])
                 return (lbl, act - tgt, false)
             }
             if !wfSteps.isEmpty { wfSteps.append(("Net Fark", totalDiff, true)) }
@@ -2747,8 +2975,8 @@ public final class PDFService {
                 )
                 let pts: [(String, Double, Double?)] = data.map { d in
                     let lbl = (d["Label"] as? String) ?? ""
-                    let act = (d["Actual"] as? Double) ?? 0
-                    let tgt = (d["Target"] as? Double) ?? 0
+                    let act = self.extractDouble(d["Actual"])
+                    let tgt = self.extractDouble(d["Target"])
                     return (lbl, act, tgt > 0 ? tgt : nil)
                 }
                 let areaH: CGFloat = 160
@@ -2764,17 +2992,17 @@ public final class PDFService {
                 let headers = [labelHeader, "Hedef", "Gerçekleşen", "Fark", "Gerçekleşme %"]
                 var rows: [[String]] = data.map { d in
                     let lbl = (d["Label"] as? String) ?? ""
-                    let act = (d["Actual"] as? Double) ?? 0
-                    let tgt = (d["Target"] as? Double) ?? 0
+                    let act = self.extractDouble(d["Actual"])
+                    let tgt = self.extractDouble(d["Target"])
                     let diff = act - tgt
                     let pct = tgt > 0 ? (act / tgt) * 100.0 : 0.0
-                    return [lbl, tl0(tgt), tl0(act), tl0(diff), String(format: "%%%.1f", pct)]
+                    return [lbl, tl0(tgt), tl0(act), tl0(diff), self.formatTurkishPercent(pct, decimals: 1)]
                 }
-                let sumT = data.reduce(0.0) { $0 + (($1["Target"] as? Double) ?? 0) }
-                let sumA = data.reduce(0.0) { $0 + (($1["Actual"] as? Double) ?? 0) }
+                let sumT = data.reduce(0.0) { $0 + self.extractDouble($1["Target"]) }
+                let sumA = data.reduce(0.0) { $0 + self.extractDouble($1["Actual"]) }
                 let sumD = sumA - sumT
                 let sumP = sumT > 0 ? (sumA / sumT) * 100.0 : 0.0
-                rows.append(["GENEL TOPLAM", tl0(sumT), tl0(sumA), tl0(sumD), String(format: "%%%.1f", sumP)])
+                rows.append(["GENEL TOPLAM", tl0(sumT), tl0(sumA), tl0(sumD), self.formatTurkishPercent(sumP, decimals: 1)])
 
                 y = self.drawAuditTable(
                     context: context,

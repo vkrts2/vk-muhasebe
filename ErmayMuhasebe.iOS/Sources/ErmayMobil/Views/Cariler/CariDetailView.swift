@@ -47,16 +47,34 @@ public struct CariDetailView: View {
     
     // Canlı Cari Hareketler, Faturalar ve Çek/Senetler
     @State private var hareketler: [CariHareket] = []
+    @State private var ekstreRows: [CariEkstreRow] = []
     @State private var isLoadingHareketler: Bool = false
-    @State private var activeListTab: Int = 0 // 0: Hareketler, 1: Faturalar, 2: Çek / Senetler
+    @State private var activeListTab: Int = 0 // 0: Hesap Ekstresi, 1: Fatura Vadeleri, 2: Çek / Senet, 3: Analiz & Grafikler
+    @State private var ekstreFilterMode: String = "Tümü" // "Tümü" | "Sadece Borçlar" | "Sadece Alacaklar"
+    @State private var useEkstreDateFilter: Bool = false
+    @State private var ekstreStartDate: Date = Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date()
+    @State private var ekstreEndDate: Date = Date()
+    @State private var selectedFutureBinId: String? = nil
+
     @State private var cariFaturalar: [Fatura] = []
     @State private var cariCekler: [Cek] = []
+    @State private var cariSenetler: [Senet] = []
+    @State private var activeEvraklar: [CariEvrakDisplayItem] = []
+
+    @State private var toplamBorc: Double = 0.0
+    @State private var toplamAlacak: Double = 0.0
+    @State private var netBakiye: Double = 0.0
     @State private var gecikenBorcToplam: Double = 0.0
+    @State private var detailAging: CariDetailAgingResult? = nil
     @State private var performansSkoru: String = "A+"
     @State private var performansMetni: String = "Zamanında Öder / Gecikme Yok"
     
     public init(cari: CariKart, onUpdate: ((CariKart) -> Void)? = nil, onDelete: ((CariKart) -> Void)? = nil) {
         _currentCari = State(initialValue: cari)
+        let signed = cari.signedBakiye
+        _toplamBorc = State(initialValue: signed > 0 ? signed : 0.0)
+        _toplamAlacak = State(initialValue: signed < 0 ? abs(signed) : 0.0)
+        _netBakiye = State(initialValue: signed)
         self.onUpdate = onUpdate
         self.onDelete = onDelete
     }
@@ -253,13 +271,18 @@ public struct CariDetailView: View {
         }
         // Yaşlandırma Analizi Sayfası
         .sheet(isPresented: $showYaslandirma) {
-            CariYaslandirmaModalView(cari: currentCari)
+            CariYaslandirmaModalView(
+                cari: currentCari,
+                preloadedHareketler: hareketler,
+                preloadedFaturalar: cariFaturalar
+            )
         }
         // Düzenle Formu (onSave bağlı)
         .sheet(isPresented: $showEditForm) {
             CariFormView(cariToEdit: currentCari) { updated in
                 currentCari = updated
                 onUpdate?(updated)
+                Task { await loadAllCariDetails() }
             }
         }
         // PDF Ekstre Önizleme Modalı
@@ -309,21 +332,22 @@ public struct CariDetailView: View {
             
             Spacer()
             
-            // Hızlı Ekstre PDF Butonu
+            // Konsolide Cari Detay Raporu (Swiss Audit PDF - Masaüstü PrintCommand 1:1)
             Button {
-                exportEkstre(detayli: false)
+                exportCariDetayRaporuPDF()
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "printer.fill")
-                    Text("Ekstre")
+                    Text("Yazdır / PDF")
                 }
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(.white)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.white.opacity(0.1))
+                .background(Color(hex: "2563EB"))
                 .cornerRadius(8)
             }
+            .disabled(isGeneratingPDF)
         }
         .padding(.top, 6)
     }
@@ -345,80 +369,65 @@ public struct CariDetailView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(Color(hex: "8E8E93"))
             
-            // Bakiye Box (Borç / Alacak)
-            let netBakiye = currentCari.signedBakiye
-            HStack {
-                VStack(spacing: 2) {
-                    Text("Toplam Borç")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(Color(hex: "8E8E93"))
-                    Text(AppFormatters.money(netBakiye > 0 ? netBakiye : 0))
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(Color(hex: "EF4444"))
-                }
-                .frame(maxWidth: .infinity)
-                
-                Rectangle()
-                    .fill(Color.white.opacity(0.1))
-                    .frame(width: 1, height: 36)
-                
-                VStack(spacing: 2) {
-                    Text("Toplam Alacak")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(Color(hex: "8E8E93"))
-                    Text(AppFormatters.money(netBakiye < 0 ? abs(netBakiye) : 0))
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(Color(hex: "10B981"))
-                }
-                .frame(maxWidth: .infinity)
+            // 4 KPI Kartı (Masaüstü CariDetayWindow 1:1: Toplam Borç, Toplam Alacak, Net Bakiye, Geciken Toplam)
+            let netColor: Color = netBakiye > 0.001
+                ? Color(hex: "EF4444")
+                : (netBakiye < -0.001 ? Color(hex: "10B981") : Color(hex: "94A3B8"))
+            let netLabel: String = netBakiye > 0.001
+                ? "Borçlu"
+                : (netBakiye < -0.001 ? "Alacaklı" : "Dengede")
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                kpiSummaryCard(
+                    title: "Toplam Borç",
+                    value: AppFormatters.money(toplamBorc),
+                    subtitle: nil,
+                    valueColor: Color(hex: "EF4444")
+                )
+                kpiSummaryCard(
+                    title: "Toplam Alacak",
+                    value: AppFormatters.money(toplamAlacak),
+                    subtitle: nil,
+                    valueColor: Color(hex: "10B981")
+                )
+                kpiSummaryCard(
+                    title: "Net Bakiye",
+                    value: AppFormatters.money(netBakiye),
+                    subtitle: netLabel,
+                    valueColor: netColor
+                )
+                kpiSummaryCard(
+                    title: "Geciken Toplam",
+                    value: AppFormatters.money(gecikenBorcToplam),
+                    subtitle: (detailAging?.maksimumGecikmeGunu ?? 0) > 0 ? "En fazla \(detailAging?.maksimumGecikmeGunu ?? 0) gün" : "Gecikme yok",
+                    valueColor: gecikenBorcToplam > 0.001 ? Color(hex: "EF4444") : Color(hex: "10B981")
+                )
             }
-            .padding(.vertical, 10)
+
+            // Ödeme Performans Skoru Şeridi
+            HStack(spacing: 10) {
+                Text(performansSkoru)
+                    .font(.system(size: 15, weight: .black))
+                    .foregroundColor(performansSkoru.hasPrefix("A") ? Color(hex: "10B981") : (performansSkoru == "B" ? Color(hex: "F59E0B") : Color(hex: "EF4444")))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background((performansSkoru.hasPrefix("A") ? Color(hex: "10B981") : (performansSkoru == "B" ? Color(hex: "F59E0B") : Color(hex: "EF4444"))).opacity(0.16))
+                    .cornerRadius(8)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ödeme Performans Skoru")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(Color(hex: "8E8E93"))
+                    Text(performansMetni)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                }
+                Spacer()
+            }
+            .padding(10)
             .background(Color.white.opacity(0.04))
             .cornerRadius(12)
-            
-            // Geciken Borç & Performans Skoru (Masaüstü Birebir)
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "clock.badge.exclamationmark")
-                        .foregroundColor(gecikenBorcToplam > 0 ? Color(hex: "EF4444") : Color(hex: "10B981"))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Geciken Borç")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(Color(hex: "8E8E93"))
-                        Text(AppFormatters.money(gecikenBorcToplam))
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(gecikenBorcToplam > 0 ? Color(hex: "EF4444") : .white)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .background(Color.white.opacity(0.04))
-                .cornerRadius(10)
-                
-                HStack(spacing: 6) {
-                    Text(performansSkoru)
-                        .font(.system(size: 13, weight: .black))
-                        .foregroundColor(performansSkoru.hasPrefix("A") ? Color(hex: "10B981") : (performansSkoru == "B" ? Color(hex: "F59E0B") : Color(hex: "EF4444")))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.08))
-                        .cornerRadius(6)
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Ödeme Skoru")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(Color(hex: "8E8E93"))
-                        Text(performansMetni)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .background(Color.white.opacity(0.04))
-                .cornerRadius(10)
-            }
         }
         .padding(16)
         .background(Color(hex: "121216"))
@@ -483,21 +492,51 @@ public struct CariDetailView: View {
     }
     
     @ViewBuilder
+    private func kpiSummaryCard(title: String, value: String, subtitle: String?, valueColor: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(Color(hex: "8E8E93"))
+            Text(value)
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundColor(valueColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+            if let sub = subtitle, !sub.isEmpty {
+                Text(sub)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundColor(Color(hex: "94A3B8"))
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color.white.opacity(0.04))
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.06), lineWidth: 1))
+    }
+
+    @ViewBuilder
     private func renderTabbedLists() -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Tab Selector
-            HStack(spacing: 6) {
-                tabSelectorBtn(title: "Hareketler (\(hareketler.count))", index: 0)
-                tabSelectorBtn(title: "Faturalar (\(cariFaturalar.count))", index: 1)
-                tabSelectorBtn(title: "Çek/Senet (\(cariCekler.count))", index: 2)
+            // 4 Desktop Parity Tabs
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    tabSelectorBtn(title: "Hesap Ekstresi (\(filteredEkstreRows.count))", index: 0)
+                    tabSelectorBtn(title: "Fatura Vadeleri (\(cariFaturalar.count))", index: 1)
+                    tabSelectorBtn(title: "Çek / Senet (\(activeEvraklar.count))", index: 2)
+                    tabSelectorBtn(title: "Analiz & Grafikler", index: 3)
+                }
             }
-            
+
             if activeListTab == 0 {
                 renderHareketlerContent()
             } else if activeListTab == 1 {
                 renderFaturalarContent()
-            } else {
+            } else if activeListTab == 2 {
                 renderCekSenetContent()
+            } else {
+                renderAnalizGrafiklerContent()
             }
         }
         .padding(16)
@@ -505,34 +544,118 @@ public struct CariDetailView: View {
         .cornerRadius(20)
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.08), lineWidth: 1))
     }
-    
+
     private func tabSelectorBtn(title: String, index: Int) -> some View {
         let isSel = activeListTab == index
         return Button {
             activeListTab = index
+            HardwareService.shared.hapticSelection()
         } label: {
             Text(title)
                 .font(.system(size: 11, weight: isSel ? .bold : .medium))
                 .foregroundColor(isSel ? .white : Color(hex: "8E8E93"))
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(isSel ? Color(hex: "2563EB") : Color.white.opacity(0.05))
                 .cornerRadius(8)
         }
     }
-    
+
+    private var filteredEkstreRows: [CariEkstreRow] {
+        let cal = Calendar.current
+        let sDay = cal.startOfDay(for: min(ekstreStartDate, ekstreEndDate))
+        let eDay = cal.startOfDay(for: max(ekstreStartDate, ekstreEndDate))
+        return ekstreRows.filter { row in
+            switch ekstreFilterMode {
+            case "Sadece Borçlar":
+                if row.hareket.borc <= 0.0001 { return false }
+            case "Sadece Alacaklar":
+                if row.hareket.alacak <= 0.0001 { return false }
+            default:
+                break
+            }
+            if useEkstreDateFilter {
+                let d = cal.startOfDay(for: row.tarihDate)
+                if d < sDay || d > eDay { return false }
+            }
+            return true
+        }
+    }
+
     @ViewBuilder
     private func renderHareketlerContent() -> some View {
-        VStack(spacing: 8) {
-            if !hareketler.isEmpty {
+        let rows = filteredEkstreRows
+        VStack(spacing: 10) {
+            // Quick Filters (Tümü / Sadece Borçlar / Sadece Alacaklar + Tarih Aralığı)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(["Tümü", "Sadece Borçlar", "Sadece Alacaklar"], id: \.self) { mode in
+                        let isSel = ekstreFilterMode == mode
+                        Button {
+                            ekstreFilterMode = mode
+                            HardwareService.shared.hapticSelection()
+                        } label: {
+                            Text(mode)
+                                .font(.system(size: 10.5, weight: isSel ? .bold : .medium))
+                                .foregroundColor(isSel ? .white : Color(hex: "94A3B8"))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(isSel ? Color(hex: "1D4ED8") : Color.white.opacity(0.05))
+                                .cornerRadius(7)
+                        }
+                    }
+
+                    Button {
+                        useEkstreDateFilter.toggle()
+                        HardwareService.shared.hapticSelection()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "calendar")
+                            Text(useEkstreDateFilter ? "Tarih Açık" : "Tarih Aralığı")
+                        }
+                        .font(.system(size: 10.5, weight: useEkstreDateFilter ? .bold : .medium))
+                        .foregroundColor(useEkstreDateFilter ? .white : Color(hex: "94A3B8"))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(useEkstreDateFilter ? Color(hex: "0EA5E9").opacity(0.8) : Color.white.opacity(0.05))
+                        .cornerRadius(7)
+                    }
+                }
+            }
+
+            if useEkstreDateFilter {
+                HStack(spacing: 8) {
+                    DatePicker("Başlangıç", selection: $ekstreStartDate, displayedComponents: .date)
+                        .labelsHidden()
+                        .colorScheme(.dark)
+                    Text("—")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: "8E8E93"))
+                    DatePicker("Bitiş", selection: $ekstreEndDate, displayedComponents: .date)
+                        .labelsHidden()
+                        .colorScheme(.dark)
+                    Spacer()
+                    Button("Sıfırla") {
+                        ekstreFilterMode = "Tümü"
+                        useEkstreDateFilter = false
+                    }
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(Color(hex: "60A5FA"))
+                }
+                .padding(8)
+                .background(Color.white.opacity(0.04))
+                .cornerRadius(8)
+            }
+
+            if !rows.isEmpty {
                 HStack(spacing: 8) {
                     if isSelectionMode {
-                        let allSelected = selectedHareketIds.count == hareketler.count
+                        let allSelected = selectedHareketIds.count == rows.count
                         Button {
                             if allSelected {
                                 selectedHareketIds.removeAll()
                             } else {
-                                selectedHareketIds = Set(hareketler.map(\.id))
+                                selectedHareketIds = Set(rows.map { $0.hareket.id })
                             }
                             HardwareService.shared.hapticSelection()
                         } label: {
@@ -578,7 +701,7 @@ public struct CariDetailView: View {
                                 .padding(.vertical, 6)
                         }
                     } else {
-                        Text("İşlemler (\(hareketler.count))")
+                        Text("Tüm Hesap Hareketleri (\(rows.count) Kayıt)")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(Color(hex: "8E8E93"))
                         
@@ -602,17 +725,32 @@ public struct CariDetailView: View {
                         }
                     }
                 }
-                .padding(.bottom, 4)
+                .padding(.bottom, 2)
+
+                // Desktop Column Strip Header: Tarih | İşlem Türü | Açıklama | Borç | Alacak | Bakiye
+                HStack(spacing: 6) {
+                    Text("Tarih · İşlem Türü · Açıklama")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Borç / Alacak / Bakiye")
+                        .frame(alignment: .trailing)
+                }
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundColor(Color(hex: "64748B"))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.04))
+                .cornerRadius(6)
             }
             
-            if hareketler.isEmpty && !isLoadingHareketler {
-                Text("Henüz hareket kaydı bulunmuyor.")
+            if rows.isEmpty && !isLoadingHareketler {
+                Text(hareketler.isEmpty ? "Henüz hareket kaydı bulunmuyor." : "Seçili filtreye uygun hareket bulunamadı.")
                     .font(.system(size: 12))
                     .foregroundColor(Color(hex: "64748B"))
                     .padding(.vertical, 16)
                     .frame(maxWidth: .infinity, alignment: .center)
             } else {
-                ForEach(Array(hareketler.enumerated()), id: \.element.id) { idx, h in
+                ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                    let h = row.hareket
                     let isSelected = selectedHareketIds.contains(h.id)
                     Button {
                         if isSelectionMode {
@@ -627,33 +765,64 @@ public struct CariDetailView: View {
                             showHareketActionDialog = true
                         }
                     } label: {
-                        HStack(spacing: 10) {
+                        HStack(alignment: .top, spacing: 8) {
                             if isSelectionMode {
                                 Image(systemName: isSelected ? "checkmark.square.fill" : "square")
                                     .font(.system(size: 18))
                                     .foregroundColor(isSelected ? Color(hex: "3B82F6") : Color(hex: "64748B"))
+                                    .padding(.top, 2)
                             }
                             
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(h.islemTuru ?? "İşlem") • \(h.aciklama ?? "")")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(.white)
-                                    .lineLimit(1)
-                                Text("\(String((h.tarih ?? "-").prefix(10))) • \(h.belgeNo ?? "")")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(Color(hex: "8E8E93"))
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(row.tarihText)
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundColor(Color(hex: "94A3B8"))
+                                    Text(row.islemTuruText)
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                }
+
+                                Text(row.aciklamaText)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(Color(hex: "CBD5E1"))
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+
+                                HStack(spacing: 6) {
+                                    if let doc = h.belgeNo, !doc.isEmpty {
+                                        Text(doc)
+                                    }
+                                    if let vade = row.vadeText {
+                                        Text("Vade: \(vade)")
+                                            .foregroundColor(Color(hex: "F59E0B"))
+                                    }
+                                }
+                                .font(.system(size: 9.5))
+                                .foregroundColor(Color(hex: "64748B"))
                             }
                             
-                            Spacer()
+                            Spacer(minLength: 8)
                             
-                            let isBorc = h.borc > 0
-                            let val = isBorc ? h.borc : h.alacak
-                            Text("\(isBorc ? "-" : "+")\(AppFormatters.money(val))")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(isBorc ? Color(hex: "EF4444") : Color(hex: "10B981"))
+                            VStack(alignment: .trailing, spacing: 2) {
+                                if h.borc > 0 {
+                                    Text("B: \(AppFormatters.money(h.borc))")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundColor(Color(hex: "EF4444"))
+                                }
+                                if h.alacak > 0 {
+                                    Text("A: \(AppFormatters.money(h.alacak))")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundColor(Color(hex: "10B981"))
+                                }
+                                Text("Bky: \(AppFormatters.money(row.kalanBakiye))")
+                                    .font(.system(size: 10.5, weight: .heavy))
+                                    .foregroundColor(row.kalanBakiye > 0.001 ? Color(hex: "FCA5A5") : (row.kalanBakiye < -0.001 ? Color(hex: "6EE7B7") : Color(hex: "94A3B8")))
+                            }
                         }
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, isSelectionMode ? 6 : 0)
+                        .padding(.vertical, 9)
+                        .padding(.horizontal, isSelectionMode ? 6 : 2)
                         .background(isSelectionMode && isSelected ? Color(hex: "2563EB").opacity(0.12) : Color.clear)
                         .cornerRadius(8)
                     }
@@ -695,7 +864,7 @@ public struct CariDetailView: View {
                         }
                     }
                     
-                    if idx < hareketler.count - 1 {
+                    if idx < rows.count - 1 {
                         Divider().background(Color.white.opacity(0.06))
                     }
                 }
@@ -705,7 +874,21 @@ public struct CariDetailView: View {
     
     @ViewBuilder
     private func renderFaturalarContent() -> some View {
-        VStack(spacing: 0) {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        VStack(spacing: 8) {
+            if !cariFaturalar.isEmpty {
+                HStack {
+                    Text("Fatura Bazında Ödeme ve Kalan Durumları")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(Color(hex: "8E8E93"))
+                    Spacer()
+                    Text("\(cariFaturalar.count) Fatura")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(Color(hex: "60A5FA"))
+                }
+            }
+
             if cariFaturalar.isEmpty {
                 Text("Bu cariye ait fatura bulunamadı.")
                     .font(.system(size: 12))
@@ -714,33 +897,72 @@ public struct CariDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             } else {
                 ForEach(Array(cariFaturalar.enumerated()), id: \.element.id) { idx, f in
-                    let isAlis = f.faturaTuru.localizedCaseInsensitiveContains("alış") || f.faturaTuru.localizedCaseInsensitiveContains("alis")
-                    let vDate = AppFormatters.isoDate.date(from: f.vadeTarihi ?? "") ?? (AppFormatters.shortDate.date(from: f.vadeTarihi ?? "") ?? Date())
-                    let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: vDate)).day ?? 0
-                    
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(f.faturaNo) • \(isAlis ? "Alış Faturası" : "Satış Faturası")")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(.white)
-                            Text("\(String(f.tarih.prefix(10))) • Vade: \(String((f.vadeTarihi ?? "-").prefix(10)))")
-                                .font(.system(size: 10))
-                                .foregroundColor(Color(hex: "8E8E93"))
+                    let isAlis = f.faturaTuru.lowercased(with: Locale(identifier: "tr_TR")).contains("alış") ||
+                                 f.faturaTuru.lowercased(with: Locale(identifier: "tr_TR")).contains("alis")
+                    let odenen = f.effectiveOdenen
+                    let kalan = f.kalanTutar
+                    let odemeDurum = f.effectiveOdemeDurumu
+                    let isPaid = kalan <= 0.01
+
+                    let vDate = parseFlexibleDate(f.vadeTarihi) ?? parseFlexibleDate(f.tarih) ?? today
+                    let days = cal.dateComponents([.day], from: today, to: cal.startOfDay(for: vDate)).day ?? 0
+
+                    let vadeText: String = isPaid
+                        ? "Ödendi"
+                        : (days < 0 ? "\(abs(days)) GÜN GECİKTİ" : (days == 0 ? "BUGÜN" : "\(days) Gün Kaldı"))
+                    let vadeColor: Color = isPaid
+                        ? Color(hex: "94A3B8")
+                        : (days < 0 ? Color(hex: "EF4444") : Color(hex: "10B981"))
+                    let durumBadgeColor: Color = isPaid
+                        ? Color(hex: "10B981")
+                        : (odenen > 0.01 ? Color(hex: "F59E0B") : Color(hex: "EF4444"))
+
+                    VStack(spacing: 6) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(f.faturaNo) • \(isAlis ? "Alış Faturası" : "Satış Faturası")")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white)
+                                Text("Tarih: \(formatShortDisplayDate(f.tarih)) • Vade: \(formatShortDisplayDate(f.vadeTarihi ?? f.tarih))")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(Color(hex: "8E8E93"))
+                            }
+
+                            Spacer()
+
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text(odemeDurum)
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(durumBadgeColor)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(durumBadgeColor.opacity(0.14))
+                                    .cornerRadius(5)
+
+                                Text(vadeText)
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(vadeColor)
+                            }
                         }
-                        
-                        Spacer()
-                        
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(AppFormatters.money(f.genelToplam))
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(isAlis ? Color(hex: "D97706") : Color(hex: "10B981"))
-                            
-                            Text(days < 0 ? "\(abs(days)) GÜN GECİKTİ" : (days == 0 ? "BUGÜN" : "\(days) Gün Kaldı"))
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(days < 0 ? Color(hex: "EF4444") : Color(hex: "10B981"))
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Toplam").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
+                                Text(AppFormatters.money(f.genelToplam)).font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "CBD5E1"))
+                            }
+                            Spacer()
+                            VStack(alignment: .center, spacing: 1) {
+                                Text("Ödenen").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
+                                Text(AppFormatters.money(odenen)).font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "10B981"))
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 1) {
+                                Text("Kalan").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
+                                Text(AppFormatters.money(kalan)).font(.system(size: 11.5, weight: .heavy)).foregroundColor(isPaid ? Color(hex: "94A3B8") : .white)
+                            }
                         }
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 8)
                     
                     if idx < cariFaturalar.count - 1 {
                         Divider().background(Color.white.opacity(0.06))
@@ -752,48 +974,327 @@ public struct CariDetailView: View {
     
     @ViewBuilder
     private func renderCekSenetContent() -> some View {
-        VStack(spacing: 0) {
-            if cariCekler.isEmpty {
-                Text("Bu cariye ait bekleyen çek / senet bulunamadı.")
+        VStack(spacing: 8) {
+            if !activeEvraklar.isEmpty {
+                HStack {
+                    Text("Portföydeki ve Borçlu Evraklar")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(Color(hex: "8E8E93"))
+                    Spacer()
+                    Text("\(activeEvraklar.count) Evrak")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(Color(hex: "60A5FA"))
+                }
+            }
+
+            if activeEvraklar.isEmpty {
+                Text("Bu cariye ait aktif çek / senet bulunamadı.")
                     .font(.system(size: 12))
                     .foregroundColor(Color(hex: "64748B"))
                     .padding(.vertical, 16)
                     .frame(maxWidth: .infinity, alignment: .center)
             } else {
-                ForEach(Array(cariCekler.enumerated()), id: \.element.id) { idx, c in
-                    let vDate = AppFormatters.isoDate.date(from: c.vadeTarihi) ?? (AppFormatters.shortDate.date(from: c.vadeTarihi) ?? Date())
-                    let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: Calendar.current.startOfDay(for: vDate)).day ?? 0
-                    
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(c.cekSenetNo) • \(c.banka ?? (c.borclu ?? "Evrak"))")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(.white)
-                            Text("Vade: \(String(c.vadeTarihi.prefix(10))) • \(c.durum)")
+                ForEach(Array(activeEvraklar.enumerated()), id: \.element.id) { idx, ev in
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(ev.type)
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(Color(hex: "60A5FA"))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color(hex: "2563EB").opacity(0.16))
+                                    .cornerRadius(4)
+
+                                Text(ev.yon)
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(ev.yon == "Alınan" ? Color(hex: "10B981") : Color(hex: "EF4444"))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background((ev.yon == "Alınan" ? Color(hex: "10B981") : Color(hex: "EF4444")).opacity(0.14))
+                                    .cornerRadius(4)
+
+                                Text(ev.no)
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white)
+                            }
+
+                            Text("Vade: \(ev.vadeText) • Banka: \(ev.banka)")
                                 .font(.system(size: 10))
-                                .foregroundColor(Color(hex: "8E8E93"))
+                                .foregroundColor(Color(hex: "94A3B8"))
+
+                            Text("Durum: \(ev.durum)")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundColor(Color(hex: "64748B"))
                         }
-                        
+
                         Spacer()
-                        
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(AppFormatters.money(c.tutar))
-                                .font(.system(size: 13, weight: .bold))
+
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(AppFormatters.money(ev.tutar))
+                                .font(.system(size: 13, weight: .heavy))
                                 .foregroundColor(Color(hex: "3B82F6"))
-                            
-                            Text(days < 0 ? "\(abs(days)) GÜN GECİKTİ" : (days == 0 ? "BUGÜN" : "\(days) Gün Kaldı"))
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(days < 0 ? Color(hex: "EF4444") : Color(hex: "10B981"))
+
+                            Text(ev.kalanGunText)
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(ev.isOverdue ? Color(hex: "EF4444") : Color(hex: "10B981"))
                         }
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 8)
                     
-                    if idx < cariCekler.count - 1 {
+                    if idx < activeEvraklar.count - 1 {
                         Divider().background(Color.white.opacity(0.06))
                     }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func renderAnalizGrafiklerContent() -> some View {
+        let bins = detailAging?.futureTimelineBins ?? [
+            CariFutureTimelineBin(id: "0-7 Gün", label: "0-7 Gün", incoming: 0, outgoing: 0),
+            CariFutureTimelineBin(id: "8-14 Gün", label: "8-14 Gün", incoming: 0, outgoing: 0),
+            CariFutureTimelineBin(id: "15-21 Gün", label: "15-21 Gün", incoming: 0, outgoing: 0),
+            CariFutureTimelineBin(id: "22-30 Gün", label: "22-30 Gün", incoming: 0, outgoing: 0),
+            CariFutureTimelineBin(id: "30+ Gün", label: "30+ Gün", incoming: 0, outgoing: 0)
+        ]
+        let buckets = detailAging?.overdueBuckets ?? []
+        let overdueTotal = detailAging?.gecikenToplam ?? gecikenBorcToplam
+        let maxDelay = detailAging?.maksimumGecikmeGunu ?? 0
+
+        VStack(spacing: 14) {
+            renderFutureScheduleChart(bins: bins)
+            renderOverdueAgingChart(buckets: buckets, overdueTotal: overdueTotal, maxDelay: maxDelay)
+        }
+    }
+
+    @ViewBuilder
+    private func renderFutureScheduleChart(bins: [CariFutureTimelineBin]) -> some View {
+        let maxVal = max(1.0, bins.map { max($0.incoming, $0.outgoing) }.max() ?? 1.0)
+        let hasAnyFuture = bins.contains { $0.incoming > 0 || $0.outgoing > 0 }
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "calendar.badge.clock")
+                    .foregroundColor(Color(hex: "10B981"))
+                Text("Ödeme / Tahsilat Takvimi (Gelecek)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white)
+            }
+
+            HStack(spacing: 14) {
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 3).fill(Color(hex: "10B981")).frame(width: 10, height: 10)
+                    Text("Gelecek Tahsilat").font(.system(size: 10.5, weight: .semibold)).foregroundColor(Color(hex: "CBD5E1"))
+                }
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 3).fill(Color(hex: "EF4444")).frame(width: 10, height: 10)
+                    Text("Gelecek Ödeme").font(.system(size: 10.5, weight: .semibold)).foregroundColor(Color(hex: "CBD5E1"))
+                }
+                Spacer()
+            }
+
+            VStack(spacing: 6) {
+                GeometryReader { geo in
+                    let chartHeight = max(80.0, geo.size.height - 24.0)
+                    ZStack(alignment: .bottomLeading) {
+                        VStack {
+                            HStack(spacing: 4) {
+                                Text(hasAnyFuture ? compactTl(maxVal) : "0 ₺")
+                                    .font(.system(size: 8.5))
+                                    .foregroundColor(Color(hex: "64748B"))
+                                    .frame(width: 44, alignment: .trailing)
+                                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+                            }
+                            Spacer()
+                            HStack(spacing: 4) {
+                                Text(hasAnyFuture ? compactTl(maxVal / 2.0) : "")
+                                    .font(.system(size: 8.5))
+                                    .foregroundColor(Color(hex: "64748B"))
+                                    .frame(width: 44, alignment: .trailing)
+                                Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
+                            }
+                            Spacer()
+                            HStack(spacing: 4) {
+                                Text("0 ₺")
+                                    .font(.system(size: 8.5))
+                                    .foregroundColor(Color(hex: "64748B"))
+                                    .frame(width: 44, alignment: .trailing)
+                                Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1)
+                            }
+                        }
+                        .frame(height: chartHeight)
+                        .offset(y: -24)
+
+                        HStack(alignment: .bottom, spacing: 8) {
+                            Spacer().frame(width: 48)
+                            ForEach(bins) { bin in
+                                let incH = hasAnyFuture && bin.incoming > 0
+                                    ? max(6.0, CGFloat(bin.incoming / maxVal) * (chartHeight - 10))
+                                    : 2.0
+                                let outH = hasAnyFuture && bin.outgoing > 0
+                                    ? max(6.0, CGFloat(bin.outgoing / maxVal) * (chartHeight - 10))
+                                    : 2.0
+                                Button {
+                                    selectedFutureBinId = (selectedFutureBinId == bin.id) ? nil : bin.id
+                                } label: {
+                                    VStack(spacing: 6) {
+                                        HStack(alignment: .bottom, spacing: 4) {
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .fill(Color(hex: "10B981"))
+                                                .frame(width: 14, height: incH)
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .fill(Color(hex: "EF4444"))
+                                                .frame(width: 14, height: outH)
+                                        }
+                                        .frame(height: chartHeight, alignment: .bottom)
+
+                                        Text(bin.label)
+                                            .font(.system(size: 9, weight: selectedFutureBinId == bin.id ? .bold : .medium))
+                                            .foregroundColor(selectedFutureBinId == bin.id ? .white : Color(hex: "94A3B8"))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .frame(height: 145)
+
+                if let selId = selectedFutureBinId, let sel = bins.first(where: { $0.id == selId }) {
+                    HStack {
+                        Text(sel.label)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        Text("Tahsilat: \(AppFormatters.money(sel.incoming))")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(Color(hex: "10B981"))
+                        Text("•")
+                            .foregroundColor(Color(hex: "64748B"))
+                        Text("Ödeme: \(AppFormatters.money(sel.outgoing))")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(Color(hex: "EF4444"))
+                    }
+                    .padding(8)
+                    .background(Color.white.opacity(0.05))
+                    .cornerRadius(8)
+                } else if !hasAnyFuture {
+                    Text("Gelecek vadeli açık fatura veya evrak bulunmuyor.")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Color(hex: "64748B"))
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.03))
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.07), lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func renderOverdueAgingChart(buckets: [CariAgingBucket], overdueTotal: Double, maxDelay: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .foregroundColor(Color(hex: "F59E0B"))
+                Text("Vade Yaşlandırma Analizi (Geciken)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white)
+                Spacer()
+                if maxDelay > 0 {
+                    Text("Maks: \(maxDelay) gün")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(Color(hex: "F59E0B"))
+                }
+            }
+
+            if overdueTotal <= 0.01 {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .stroke(Color(hex: "10B981").opacity(0.45), lineWidth: 10)
+                            .frame(width: 56, height: 56)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(Color(hex: "10B981"))
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Vadesi Geçen Borç/Alacak Yok")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(Color(hex: "10B981"))
+                        Text("FIFO açık bakiye analizine göre gecikmiş bakiye bulunmamaktadır.")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(Color(hex: "94A3B8"))
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .background(Color(hex: "10B981").opacity(0.08))
+                .cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: "10B981").opacity(0.25), lineWidth: 1))
+            } else {
+                let donutSlices = agingDonutSegments(from: buckets)
+                HStack(spacing: 16) {
+                    ZStack {
+                        Circle()
+                            .stroke(Color.white.opacity(0.07), lineWidth: 16)
+                            .frame(width: 112, height: 112)
+
+                        ForEach(donutSlices) { seg in
+                            Circle()
+                                .trim(from: seg.startFraction, to: seg.endFraction)
+                                .stroke(seg.color, style: StrokeStyle(lineWidth: 16, lineCap: .butt))
+                                .frame(width: 112, height: 112)
+                                .rotationEffect(.degrees(-90))
+                        }
+
+                        VStack(spacing: 2) {
+                            Text("GECİKEN")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundColor(Color(hex: "94A3B8"))
+                            Text(compactTl(overdueTotal))
+                                .font(.system(size: 12.5, weight: .heavy))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .frame(width: 74)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(buckets) { bucket in
+                            let pctStr = formatTrPercent(bucket.ratio * 100.0)
+                            HStack(spacing: 7) {
+                                Circle()
+                                    .fill(Color(hex: bucket.colorHex))
+                                    .frame(width: 9, height: 9)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(bucket.displayTitle)
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(.white)
+                                    Text("%\(pctStr) • \(bucket.itemCount) kalem")
+                                        .font(.system(size: 9.5))
+                                        .foregroundColor(Color(hex: "94A3B8"))
+                                }
+                                Spacer()
+                                Text(AppFormatters.money(bucket.amount))
+                                    .font(.system(size: 11, weight: .heavy))
+                                    .foregroundColor(Color(hex: bucket.colorHex))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.03))
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.07), lineWidth: 1))
     }
     
     @ViewBuilder
@@ -841,10 +1342,13 @@ public struct CariDetailView: View {
     
     @ViewBuilder
     private func renderRiskDurum() -> some View {
-        let bakiyeVal = max(0.0, currentCari.signedBakiye)
-        let limit = currentCari.riskLimiti ?? 50000.0
-        let pct = limit > 0 ? min(max(0.0, bakiyeVal / limit), 1.0) : 0.0
-        let isCritical = pct > 0.85
+        let limit = currentCari.riskLimiti ?? 0.0
+        let hasLimit = limit > 0.001
+        let usedAmount = max(0.0, netBakiye)
+        let riskOrani = (hasLimit && netBakiye > 0) ? (netBakiye / limit) * 100.0 : 0.0
+        let clampedProgress = hasLimit ? min(max(0.0, riskOrani / 100.0), 1.0) : 0.0
+        let isExceeded = hasLimit && netBakiye > limit
+        let isCritical = isExceeded || riskOrani > 85.0
         
         VStack(alignment: .leading, spacing: 12) {
             Text("Risk ve Limit Durumu")
@@ -852,35 +1356,68 @@ public struct CariDetailView: View {
                 .foregroundColor(.white)
             
             HStack {
-                Text("Kullanılan Limit")
+                Text("Risk Limiti")
                     .font(.system(size: 12))
                     .foregroundColor(Color(hex: "8E8E93"))
                 Spacer()
-                Text("\(AppFormatters.money(bakiyeVal)) / \(AppFormatters.money(limit))")
+                Text(hasLimit ? AppFormatters.money(limit) : "Risk Limiti Tanımlanmamış")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(hasLimit ? .white : Color(hex: "94A3B8"))
             }
-            
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.white.opacity(0.08))
-                        .frame(height: 8)
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(isCritical ? Color(hex: "EF4444") : Color(hex: "10B981"))
-                        .frame(width: max(geo.size.width * CGFloat(pct), 6), height: 8)
+
+            if hasLimit {
+                HStack {
+                    Text("Kullanılan Risk")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Color(hex: "8E8E93"))
+                    Spacer()
+                    Text("\(AppFormatters.money(usedAmount)) / \(AppFormatters.money(limit))")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(.white)
                 }
-            }
-            .frame(height: 8)
-            
-            HStack {
-                Text("Doluluk: %\(Int(pct * 100))")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(isCritical ? Color(hex: "EF4444") : Color(hex: "10B981"))
-                Spacer()
-                Text("Kalan: \(AppFormatters.money(max(0, limit - bakiyeVal)))")
-                    .font(.system(size: 11))
-                    .foregroundColor(Color(hex: "8E8E93"))
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.white.opacity(0.08))
+                            .frame(height: 8)
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(isCritical ? Color(hex: "EF4444") : Color(hex: "10B981"))
+                            .frame(width: clampedProgress > 0 ? max(geo.size.width * CGFloat(clampedProgress), 6) : 0, height: 8)
+                    }
+                }
+                .frame(height: 8)
+
+                HStack {
+                    Text("Kullanım: %\(formatTrPercent(riskOrani))")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(isCritical ? Color(hex: "EF4444") : Color(hex: "10B981"))
+                    Spacer()
+                    Text("Kalan: \(AppFormatters.money(max(0, limit - usedAmount)))")
+                        .font(.system(size: 11))
+                        .foregroundColor(Color(hex: "8E8E93"))
+                }
+
+                if isExceeded {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(Color(hex: "EF4444"))
+                        Text("Risk Limiti Aşılmıştır!")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(Color(hex: "EF4444"))
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(hex: "EF4444").opacity(0.12))
+                    .cornerRadius(8)
+                }
+            } else {
+                ProgressView(value: 0.0, total: 1.0)
+                    .tint(Color(hex: "64748B"))
+                Text("Cari kart düzenleme ekranından risk limiti tanımlayabilirsiniz.")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(Color(hex: "64748B"))
             }
         }
         .padding(16)
@@ -969,84 +1506,219 @@ public struct CariDetailView: View {
     }
     
     // MARK: - Live Supabase Hareketler & Detaylar Çekimi
+    private func parseFlexibleDate(_ raw: String?) -> Date? {
+        guard let str = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !str.isEmpty else { return nil }
+        return AppFormatters.parseDate(String(str.prefix(10))) ?? AppFormatters.parseDate(str)
+    }
+
+    private func formatShortDisplayDate(_ raw: String?) -> String {
+        guard let d = parseFlexibleDate(raw) else {
+            let s = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return s.isEmpty ? "-" : String(s.prefix(10))
+        }
+        return AppFormatters.shortDate.string(from: d)
+    }
+
+    private func formatTrPercent(_ value: Double) -> String {
+        let fmt = NumberFormatter()
+        fmt.locale = Locale(identifier: "tr_TR")
+        fmt.numberStyle = .decimal
+        fmt.minimumFractionDigits = 1
+        fmt.maximumFractionDigits = 1
+        return fmt.string(from: NSNumber(value: value)) ?? String(format: "%.1f", value)
+    }
+
+    private func compactTl(_ value: Double) -> String {
+        let absVal = abs(value)
+        if absVal >= 1_000_000 {
+            return "\(formatTrPercent(value / 1_000_000))M ₺"
+        }
+        if absVal >= 1_000 {
+            return "\(formatTrPercent(value / 1_000))B ₺"
+        }
+        return "\(Int(value.rounded())) ₺"
+    }
+
+    private func agingDonutSegments(from buckets: [CariAgingBucket]) -> [AgingDonutSegment] {
+        var current: Double = 0.0
+        var segments: [AgingDonutSegment] = []
+        for b in buckets where b.amount > 0 && b.ratio > 0 {
+            let start = current
+            let end = min(1.0, start + b.ratio)
+            segments.append(AgingDonutSegment(
+                id: b.id,
+                startFraction: start,
+                endFraction: end,
+                color: Color(hex: b.colorHex)
+            ))
+            current = end
+        }
+        return segments
+    }
+
     private func loadAllCariDetails() async {
-        isLoadingHareketler = true
-        do {
-            let fetched = try await SupabaseService.shared.fetchCariHareketler(cariId: currentCari.id)
-            
-            // Faturalar
-            let faturalar = DataStore.shared.faturalar.filter { f in
-                !f.isDeleted && (f.cariId == currentCari.id || (f.cariUnvan ?? "").localizedCaseInsensitiveContains(currentCari.unvan))
-            }.sorted { $0.tarih > $1.tarih }
-            
-            // Çek & Senetler
-            var cekList: [Cek] = []
-            if let intId = Int(currentCari.id) {
-                let fetchedCekler: [Cek] = (try? await SupabaseService.shared.fetch(from: "cekler", filters: ["cari_id": "eq.\(intId)"])) ?? []
-                let fetchedSenetler: [Cek] = (try? await SupabaseService.shared.fetch(from: "senetler", filters: ["cari_id": "eq.\(intId)"])) ?? []
-                cekList = fetchedCekler + fetchedSenetler
+        await MainActor.run { isLoadingHareketler = true }
+        let targetCariId = currentCari.id
+        let targetCariGuid = (currentCari.syncGuid ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        async let freshCariTask: [CariKart]? = {
+            let filterKey = Int(targetCariId) != nil ? "id" : "uuid"
+            return try? await SupabaseService.shared.fetch(
+                from: "cariler",
+                filters: [filterKey: "eq.\(targetCariId)"],
+                limit: 1
+            )
+        }()
+        async let hareketTask: [CariHareket]? = {
+            if Int(targetCariId) != nil {
+                return try? await SupabaseService.shared.fetchCariHareketler(cariId: targetCariId)
             }
-            
-            // Geciken Borç & Performans Skoru Hesaplama (Masaüstü Birebir)
-            let today = Calendar.current.startOfDay(for: Date())
-            var overdueSum: Double = 0.0
-            var overdueFaturalar: [Fatura] = []
-            
-            for f in faturalar where !f.isKapaliOrPaid {
-                let isAlis = f.faturaTuru.localizedCaseInsensitiveContains("alış") || f.faturaTuru.localizedCaseInsensitiveContains("alis")
-                // Müşteri için satış faturaları borç oluşturur
-                if !isAlis {
-                    let vDate = AppFormatters.isoDate.date(from: f.vadeTarihi ?? "") ?? (AppFormatters.shortDate.date(from: f.vadeTarihi ?? "") ?? Date())
-                    let days = Calendar.current.dateComponents([.day], from: today, to: Calendar.current.startOfDay(for: vDate)).day ?? 0
-                    if days < 0 {
-                        overdueSum += f.genelToplam
-                        overdueFaturalar.append(f)
-                    }
-                }
+            return try? await SupabaseService.shared.fetch(
+                from: "cari_hareketler",
+                filters: ["cari_uuid": "eq.\(targetCariId)"],
+                orderBy: "tarih.desc",
+                limit: 2000
+            )
+        }()
+        async let faturaTask: [Fatura]? = {
+            let filterKey = Int(targetCariId) != nil ? "cari_id" : "cari_uuid"
+            return try? await SupabaseService.shared.fetch(
+                from: "faturalar",
+                filters: [filterKey: "eq.\(targetCariId)"],
+                orderBy: "tarih.desc",
+                limit: 2000
+            )
+        }()
+        async let cekTask: [Cek]? = {
+            guard let intId = Int(targetCariId) else { return nil }
+            return try? await SupabaseService.shared.fetch(from: "cekler", filters: ["cari_id": "eq.\(intId)"])
+        }()
+        async let senetTask: [Senet]? = {
+            guard let intId = Int(targetCariId) else { return nil }
+            return try? await SupabaseService.shared.fetch(from: "senetler", filters: ["cari_id": "eq.\(intId)"])
+        }()
+
+        let resolvedCari = (await freshCariTask)?.first ?? currentCari
+        let fetchedHareketler = ((await hareketTask) ?? []).filter { !$0.isDeleted }
+
+        let remoteFaturalar = await faturaTask
+        let storeFaturalar = await MainActor.run { DataStore.shared.faturalar }
+        let rawFaturalar = remoteFaturalar ?? storeFaturalar
+        let trLocale = Locale(identifier: "tr_TR")
+        let filteredFaturalar = rawFaturalar.filter { f in
+            guard !f.isDeleted, !f.iptalMi else { return false }
+            let d = f.durum.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(with: trLocale)
+            if d == "IPTAL" || d == "İPTAL" { return false }
+            if let fCid = f.cariId, !fCid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return fCid == resolvedCari.id
             }
-            
-            let score: String
-            let desc: String
-            if overdueFaturalar.isEmpty {
-                score = "A+"
-                desc = "Zamanında Öder / Gecikme Yok"
+            if !targetCariGuid.isEmpty, let fUnvan = f.cariUnvan, fUnvan.caseInsensitiveCompare(resolvedCari.unvan) == .orderedSame {
+                return true
+            }
+            return (f.cariUnvan ?? "").caseInsensitiveCompare(resolvedCari.unvan) == .orderedSame
+        }.sorted {
+            let d1 = parseFlexibleDate($0.tarih) ?? .distantPast
+            let d2 = parseFlexibleDate($1.tarih) ?? .distantPast
+            if d1 != d2 { return d1 > d2 }
+            return (Int($0.id) ?? 0) > (Int($1.id) ?? 0)
+        }
+
+        let fetchedCekler = (await cekTask) ?? []
+        let fetchedSenetler = (await senetTask) ?? []
+
+        // Chronological sort (oldest-first) to compute cumulative running balance (kalanBakiye)
+        let chronological = fetchedHareketler.sorted { lhs, rhs in
+            let d1 = parseFlexibleDate(lhs.tarih) ?? .distantPast
+            let d2 = parseFlexibleDate(rhs.tarih) ?? .distantPast
+            if d1 != d2 { return d1 < d2 }
+            let i1 = Int(lhs.id) ?? 0
+            let i2 = Int(rhs.id) ?? 0
+            if i1 != i2 { return i1 < i2 }
+            return lhs.id < rhs.id
+        }
+
+        var runningBalance = 0.0
+        var builtEkstre: [CariEkstreRow] = []
+        builtEkstre.reserveCapacity(chronological.count)
+        for h in chronological {
+            runningBalance += (h.borc - h.alacak)
+            let tDate = parseFlexibleDate(h.tarih) ?? Date()
+            let vStr = (h.vadeTarihi?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                ? formatShortDisplayDate(h.vadeTarihi)
+                : nil
+            builtEkstre.append(CariEkstreRow(
+                hareket: h,
+                tarihDate: tDate,
+                tarihText: formatShortDisplayDate(h.tarih),
+                vadeText: vStr,
+                islemTuruText: (h.islemTuru ?? "").isEmpty ? "İşlem" : h.islemTuru!,
+                aciklamaText: (h.aciklama ?? "").isEmpty ? "-" : h.aciklama!,
+                kalanBakiye: runningBalance
+            ))
+        }
+        let newestFirstEkstre = Array(builtEkstre.reversed())
+        let newestFirstHareketler = Array(chronological.reversed())
+
+        let evrakItems = CariVadeAgingService.buildActiveEvrakList(cekler: fetchedCekler, senetler: fetchedSenetler)
+        let aging = CariVadeAgingService.calculateDetailAging(
+            cari: resolvedCari,
+            hareketler: fetchedHareketler,
+            faturalar: filteredFaturalar,
+            cekler: fetchedCekler,
+            senetler: fetchedSenetler
+        )
+
+        // Ödeme Performans Skoru: strictly evaluate genuinely unpaid overdue invoices (kalan > 0.01 && vadeTarihi < today)
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        var overdueInvoiceDelays: [Int] = []
+        for f in filteredFaturalar where f.kalanTutar > 0.01 {
+            let vDate = cal.startOfDay(for: parseFlexibleDate(f.vadeTarihi) ?? parseFlexibleDate(f.tarih) ?? today)
+            if vDate < today {
+                let delay = cal.dateComponents([.day], from: vDate, to: today).day ?? 0
+                if delay > 0 { overdueInvoiceDelays.append(delay) }
+            }
+        }
+
+        let score: String
+        let desc: String
+        if overdueInvoiceDelays.isEmpty {
+            score = "A+"
+            desc = "Zamanında Öder / Gecikme Yok"
+        } else {
+            let avgDelay = Double(overdueInvoiceDelays.reduce(0, +)) / Double(overdueInvoiceDelays.count)
+            let roundedDelay = Int(avgDelay.rounded())
+            if avgDelay <= 5 {
+                score = "A"
+                desc = "Güvenilir (Ortalama \(roundedDelay) gün gecikmeli)"
+            } else if avgDelay <= 15 {
+                score = "B"
+                desc = "Standart (Ortalama \(roundedDelay) gün gecikmeli)"
+            } else if avgDelay <= 30 {
+                score = "C"
+                desc = "Riskli (Ortalama \(roundedDelay) gün gecikmeli)"
             } else {
-                var totalDelayDays = 0
-                for f in overdueFaturalar {
-                    let vDate = AppFormatters.isoDate.date(from: f.vadeTarihi ?? "") ?? (AppFormatters.shortDate.date(from: f.vadeTarihi ?? "") ?? Date())
-                    let days = abs(Calendar.current.dateComponents([.day], from: today, to: Calendar.current.startOfDay(for: vDate)).day ?? 0)
-                    totalDelayDays += days
-                }
-                let avgDelay = Double(totalDelayDays) / Double(overdueFaturalar.count)
-                if avgDelay <= 5 {
-                    score = "A"
-                    desc = "Güvenilir (Ort. \(Int(avgDelay)) gün gecikmeli)"
-                } else if avgDelay <= 15 {
-                    score = "B"
-                    desc = "Standart (Ort. \(Int(avgDelay)) gün gecikmeli)"
-                } else if avgDelay <= 30 {
-                    score = "C"
-                    desc = "Riskli (Ort. \(Int(avgDelay)) gün gecikmeli)"
-                } else {
-                    score = "F"
-                    desc = "Kritik (Ort. \(Int(avgDelay)) gün gecikmeli)"
-                }
+                score = "F"
+                desc = "Kritik (Ortalama \(roundedDelay) gün gecikmeli)"
             }
-            
-            await MainActor.run {
-                self.hareketler = fetched
-                self.cariFaturalar = faturalar
-                self.cariCekler = cekList
-                self.gecikenBorcToplam = overdueSum
-                self.performansSkoru = score
-                self.performansMetni = desc
-                self.isLoadingHareketler = false
-            }
-        } catch {
-            print("[CariDetail] Detaylar çekilemedi: \(error)")
-            await MainActor.run {
-                self.isLoadingHareketler = false
-            }
+        }
+
+        await MainActor.run {
+            self.currentCari = resolvedCari
+            self.hareketler = newestFirstHareketler
+            self.ekstreRows = newestFirstEkstre
+            self.cariFaturalar = filteredFaturalar
+            self.cariCekler = fetchedCekler
+            self.cariSenetler = fetchedSenetler
+            self.activeEvraklar = evrakItems
+            self.detailAging = aging
+            self.toplamBorc = aging.toplamBorc
+            self.toplamAlacak = aging.toplamAlacak
+            self.netBakiye = aging.netBakiye
+            self.gecikenBorcToplam = aging.gecikenToplam
+            self.performansSkoru = score
+            self.performansMetni = desc
+            self.isLoadingHareketler = false
         }
     }
     
@@ -1060,9 +1732,9 @@ public struct CariDetailView: View {
             formattedPhone = "90" + formattedPhone
         }
         
-        let netBakiye = currentCari.signedBakiye
-        let bakiyeTuruMetin = netBakiye < 0 ? "Alacak" : "Borç"
-        let bakiyeStr = AppFormatters.money(abs(netBakiye))
+        let currentNet = netBakiye
+        let bakiyeTuruMetin = currentNet < 0 ? "Alacak" : "Borç"
+        let bakiyeStr = AppFormatters.money(abs(currentNet))
         var msg = "Sayın \(currentCari.unvan),\n\(currentCari.cariKodu ?? "") nolu cari hesabınızın güncel bakiyesi: \(bakiyeStr) (\(bakiyeTuruMetin)).\n"
         if gecikenBorcToplam > 0 {
             msg += "Geciken Toplam Borç Tutarı: \(AppFormatters.money(gecikenBorcToplam))\n"
@@ -1081,9 +1753,158 @@ public struct CariDetailView: View {
         #endif
     }
     
+    // MARK: - Konsolide Cari Detay Raporu (Swiss Audit PDF - Masaüstü PrintCommand 1:1)
+    private func exportCariDetayRaporuPDF() {
+        #if canImport(UIKit)
+        guard !isGeneratingPDF else { return }
+        Task { @MainActor in
+            self.isGeneratingPDF = true
+            _ = await PDFService.shared.resolveFirmaProfili()
+
+            let reportTitle = "Cari Detay Raporu - \(currentCari.unvan)"
+            let limit = currentCari.riskLimiti ?? 0.0
+            let riskStatusText = limit > 0 ? AppFormatters.money(limit) : "Risk Limiti Tanımlanmamış"
+            let riskOrani = (limit > 0 && netBakiye > 0) ? (netBakiye / limit) * 100.0 : 0.0
+
+            var sections: [[String: Any]] = [
+                [
+                    "Title": "Finansal Durum",
+                    "KeyMetrics": [
+                        ["Label": "Toplam Borç", "Actual": toplamBorc, "Target": 0.0],
+                        ["Label": "Toplam Alacak", "Actual": toplamAlacak, "Target": 0.0],
+                        ["Label": "Net Bakiye", "Actual": abs(netBakiye), "Target": 0.0],
+                        ["Label": "Geciken Toplam", "Actual": gecikenBorcToplam, "Target": 0.0]
+                    ],
+                    "NewPage": false
+                ],
+                [
+                    "Title": "Risk Limiti & Performans",
+                    "Headers": ["Bilgi", "Değer"],
+                    "Rows": [
+                        ["Risk Limiti Durumu", riskStatusText],
+                        ["Kullanılan Risk", "% \(formatTrPercent(riskOrani))"],
+                        ["Ödeme Performans Skoru", performansSkoru],
+                        ["Performans Değerlendirmesi", performansMetni]
+                    ],
+                    "NewPage": false
+                ],
+                [
+                    "Title": "İletişim Bilgileri",
+                    "Headers": ["Bilgi", "Detay"],
+                    "Rows": [
+                        ["Telefon", currentCari.telefon ?? "-"],
+                        ["Cep Telefonu", currentCari.gsm ?? "-"],
+                        ["E-Posta", currentCari.email ?? "-"],
+                        ["İl / İlçe", "\(currentCari.sehir ?? "-") / \(currentCari.ilce ?? "-")"],
+                        ["Açık Adres", currentCari.adres ?? "-"]
+                    ],
+                    "NewPage": false
+                ]
+            ]
+
+            let buckets = detailAging?.overdueBuckets ?? []
+            if !buckets.isEmpty {
+                sections.append([
+                    "Title": "Analiz & Grafikler (Vade Yaşlandırma)",
+                    "LeftChartTitle": "VADE YAŞLANDIRMA",
+                    "ChartData": buckets.map { b in
+                        ["Label": b.displayTitle, "Actual": b.amount, "Target": 0.0]
+                    },
+                    "NewPage": false
+                ])
+            }
+
+            if !ekstreRows.isEmpty {
+                let ekstrePdfRows: [[String]] = ekstreRows.map { r in
+                    [
+                        r.tarihText,
+                        r.islemTuruText,
+                        r.aciklamaText,
+                        AppFormatters.money(r.hareket.borc),
+                        AppFormatters.money(r.hareket.alacak),
+                        AppFormatters.money(r.kalanBakiye)
+                    ]
+                }
+                sections.append([
+                    "Title": "Hesap Ekstresi",
+                    "Headers": ["Tarih", "İşlem Türü", "Açıklama", "Borç", "Alacak", "Bakiye"],
+                    "Rows": ekstrePdfRows,
+                    "NewPage": false
+                ])
+            }
+
+            if !cariFaturalar.isEmpty {
+                let cal = Calendar.current
+                let today = cal.startOfDay(for: Date())
+                let faturaPdfRows: [[String]] = cariFaturalar.map { f in
+                    let odenen = f.effectiveOdenen
+                    let kalan = f.kalanTutar
+                    let vDate = parseFlexibleDate(f.vadeTarihi) ?? parseFlexibleDate(f.tarih) ?? today
+                    let days = cal.dateComponents([.day], from: today, to: cal.startOfDay(for: vDate)).day ?? 0
+                    let vadeDurum = kalan <= 0.01
+                        ? "Ödendi"
+                        : (days < 0 ? "\(abs(days)) GÜN GECİKTİ" : (days == 0 ? "BUGÜN" : "\(days) Gün Kaldı"))
+                    return [
+                        f.faturaNo,
+                        formatShortDisplayDate(f.tarih),
+                        formatShortDisplayDate(f.vadeTarihi ?? f.tarih),
+                        AppFormatters.money(f.genelToplam),
+                        AppFormatters.money(odenen),
+                        AppFormatters.money(kalan),
+                        f.effectiveOdemeDurumu,
+                        vadeDurum
+                    ]
+                }
+                sections.append([
+                    "Title": "Fatura Vadeleri",
+                    "Headers": ["Fatura No", "Tarih", "Vade Tarihi", "Genel Toplam", "Ödenen", "Kalan Tutar", "Durum", "Vade Durumu"],
+                    "Rows": faturaPdfRows,
+                    "NewPage": true
+                ])
+            }
+
+            if !activeEvraklar.isEmpty {
+                let evrakPdfRows: [[String]] = activeEvraklar.map { ev in
+                    [
+                        ev.type,
+                        ev.no,
+                        ev.vadeText,
+                        AppFormatters.money(ev.tutar),
+                        ev.yon,
+                        ev.durum,
+                        ev.kalanGunText
+                    ]
+                }
+                sections.append([
+                    "Title": "Bekleyen Evraklar (Çek / Senet)",
+                    "Headers": ["Tür", "Seri/Evrak No", "Vade Tarihi", "Tutar", "Yönü", "Durum", "Vade Durumu"],
+                    "Rows": evrakPdfRows,
+                    "NewPage": true
+                ])
+            }
+
+            let pdfData: Data
+            if let remoteData = await PDFService.shared.fetchRemoteConsolidatedReportPDF(title: reportTitle, sections: sections) {
+                pdfData = remoteData
+            } else {
+                pdfData = PDFService.shared.generateConsolidatedReportPDF(title: reportTitle, sections: sections)
+            }
+
+            self.isGeneratingPDF = false
+            let safeKod = (currentCari.cariKodu ?? "Cari").replacingOccurrences(of: "/", with: "_")
+            self.pdfPreviewItem = PDFPreviewItem(
+                title: reportTitle,
+                data: pdfData,
+                fileName: "CariDetay_\(safeKod)_\(ISO8601DateFormatter().string(from: Date()).prefix(10)).pdf"
+            )
+        }
+        #endif
+    }
+
     // MARK: - PDF Ekstre Üretimi & Önizleme (QuestPDF Destekli)
     private func exportEkstre(detayli: Bool) {
         #if canImport(UIKit)
+        guard !isGeneratingPDF else { return }
         Task { @MainActor in
             self.isGeneratingPDF = true
             let title = "\(currentCari.unvan) (\(detayli ? "Detaylı Ekstre" : "Hesap Ekstresi"))"
@@ -1109,9 +1930,10 @@ public struct CariDetailView: View {
         #if canImport(UIKit)
         // UTF-8 BOM ekleyerek Excel'de Türkçe karakterlerin düzgün açılmasını sağlıyoruz
         let bom = "\u{FEFF}"
-        let header = "Tarih;Belge No;İşlem Türü;Açıklama;Borç;Alacak\n"
-        let rows = hareketler.map { h in
-            "\(h.tarih ?? "");\(h.belgeNo ?? "");\(h.islemTuru ?? "");\(h.aciklama ?? "");\(String(format: "%.2f", h.borc));\(String(format: "%.2f", h.alacak))"
+        let header = "Tarih;Belge No;İşlem Türü;Açıklama;Borç;Alacak;Bakiye\n"
+        let rows = ekstreRows.map { r in
+            let h = r.hareket
+            return "\(r.tarihText);\(h.belgeNo ?? "");\(r.islemTuruText);\(r.aciklamaText);\(String(format: "%.2f", h.borc));\(String(format: "%.2f", h.alacak));\(String(format: "%.2f", r.kalanBakiye))"
         }.joined(separator: "\n")
         
         let csvContent = bom + header + rows
@@ -1140,9 +1962,9 @@ public struct CariDetailView: View {
     
     // MARK: - Silme İşlemi (Canlı Supabase & UI)
     private func performDelete() {
-        let netBakiye = currentCari.signedBakiye
-        if abs(netBakiye) > 0.01 {
-            deleteErrorMessage = "Bakiyesi sıfır olmayan (\(AppFormatters.money(abs(netBakiye)))) cari kart silinemez."
+        let currentNet = netBakiye
+        if abs(currentNet) > 0.01 {
+            deleteErrorMessage = "Bakiyesi sıfır olmayan (\(AppFormatters.money(abs(currentNet)))) cari kart silinemez."
             return
         }
         let cariId = currentCari.id
@@ -1345,8 +2167,8 @@ public struct CariDetailView: View {
         let doc = h.belgeNo ?? "-"
         let tutar = h.borc > 0 ? h.borc : h.alacak
         let yon = h.borc > 0 ? "Borç" : "Alacak"
-        let netBakiye = currentCari.signedBakiye
-        let bakiyeYon = netBakiye < 0 ? "Alacak" : "Borç"
+        let currentNet = netBakiye
+        let bakiyeYon = currentNet < 0 ? "Alacak" : "Borç"
         var lines = [
             "Sayın \(currentCari.unvan),",
             "Tarih: \(tarih)",
@@ -1357,7 +2179,7 @@ public struct CariDetailView: View {
         if let ack = h.aciklama, !ack.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             lines.append("Açıklama: \(ack)")
         }
-        lines.append("Güncel Bakiye: \(AppFormatters.money(abs(netBakiye))) (\(bakiyeYon))")
+        lines.append("Güncel Bakiye: \(AppFormatters.money(abs(currentNet))) (\(bakiyeYon))")
         lines.append("İyi çalışmalar dileriz.")
         return lines.joined(separator: "\n")
     }
@@ -1663,4 +2485,22 @@ private struct CariHareketPreviewSheet: View {
                 .multilineTextAlignment(.trailing)
         }
     }
+}
+
+private struct CariEkstreRow: Identifiable, Hashable {
+    var id: String { hareket.id }
+    let hareket: CariHareket
+    let tarihDate: Date
+    let tarihText: String
+    let vadeText: String?
+    let islemTuruText: String
+    let aciklamaText: String
+    let kalanBakiye: Double
+}
+
+private struct AgingDonutSegment: Identifiable {
+    let id: String
+    let startFraction: Double
+    let endFraction: Double
+    let color: Color
 }

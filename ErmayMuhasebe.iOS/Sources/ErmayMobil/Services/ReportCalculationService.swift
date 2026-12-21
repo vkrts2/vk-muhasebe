@@ -32,6 +32,173 @@ public struct SatisHedefRow: Codable {
     }
 }
 
+public struct ReportTableDependency: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+    public static let cariler               = ReportTableDependency(rawValue: 1 << 0)
+    public static let stoklar               = ReportTableDependency(rawValue: 1 << 1)
+    public static let faturalar             = ReportTableDependency(rawValue: 1 << 2)
+    public static let kasaHareketler        = ReportTableDependency(rawValue: 1 << 3)
+    public static let cariHareketler        = ReportTableDependency(rawValue: 1 << 4)
+    public static let bankalar              = ReportTableDependency(rawValue: 1 << 5)
+    public static let kasalar               = ReportTableDependency(rawValue: 1 << 6)
+    public static let cekler                = ReportTableDependency(rawValue: 1 << 7)
+    public static let stokHareketler        = ReportTableDependency(rawValue: 1 << 8)
+    public static let krediKartiIslemler    = ReportTableDependency(rawValue: 1 << 9)
+    public static let eftIslemler           = ReportTableDependency(rawValue: 1 << 10)
+    public static let faturaDetaylar        = ReportTableDependency(rawValue: 1 << 11)
+    public static let satisHedefleri        = ReportTableDependency(rawValue: 1 << 12)
+    public static let yillikSatisHedefleri  = ReportTableDependency(rawValue: 1 << 13)
+    public static let haftalikSatisHedefleri = ReportTableDependency(rawValue: 1 << 14)
+
+    public static let allGenelOzet: ReportTableDependency = [
+        .cariler, .stoklar, .faturalar, .kasaHareketler, .cariHareketler,
+        .bankalar, .kasalar, .cekler, .stokHareketler, .krediKartiIslemler,
+        .eftIslemler, .faturaDetaylar, .satisHedefleri, .yillikSatisHedefleri,
+        .haftalikSatisHedefleri
+    ]
+
+    public static let budgetCharts: ReportTableDependency = [
+        .faturalar, .satisHedefleri, .yillikSatisHedefleri, .haftalikSatisHedefleri
+    ]
+
+    public static func dependencies(for reportTitle: String) -> ReportTableDependency {
+        switch reportTitle {
+        case "Genel Özet":
+            return [.cariler, .stoklar, .cariHareketler, .bankalar, .kasalar, .stokHareketler]
+        case "Aylık Tahsilat ve Ödeme Analizi":
+            return [.kasaHareketler, .krediKartiIslemler, .eftIslemler, .cekler]
+        case "Kredi Kartı Detay Raporu":
+            return [.krediKartiIslemler]
+        case "Nakit İşlem Detay Raporu":
+            return [.kasaHareketler]
+        case "Çek Detay Raporu":
+            return [.cekler]
+        case "Havale / EFT Detay Raporu":
+            return [.eftIslemler]
+        case "Cari Bakiye Raporu", "Cari Hareket Dökümü", "Yaşlandırma Raporu", "Hareketsiz Cariler", "Müşteri Kayıp (Churn)":
+            return [.cariler, .cariHareketler]
+        case "Vadesi Geçmiş Alacaklar", "Tahsilat Süresi (DSO)":
+            return [.cariler, .cariHareketler, .faturalar]
+        case "Stok Mevcudu", "Stok Hareketleri", "Stok Devir Hızı", "En Çok Satan Ürünler", "Fiyat Dalgalanma Raporu":
+            return [.stoklar, .stokHareketler]
+        case "Kritik Stok Seviyesi", "Ölü Stok Raporu", "Ürün Karlılık Raporu":
+            return [.stoklar]
+        case "Satış Faturası Dökümü", "Müşteri ABC Analizi", "Kar-Zarar Mukayesesi":
+            return [.faturalar]
+        case "Müşteri Karlılık Analizi", "Gelir Tablosu":
+            return [.stoklar, .faturalar, .faturaDetaylar]
+        case "Detaylı Gelir ve Maliyet Analizi":
+            return [.stoklar, .faturalar, .faturaDetaylar, .cariHareketler]
+        case "Nakit Akış Tablosu":
+            return [.kasaHareketler]
+        case "Müşteri Sadakat (LTV)":
+            return [.cariler, .faturalar]
+        case "Finansal Isı Haritası":
+            return [.faturalar, .kasaHareketler]
+        case "Bütçe / Hedef Takibi":
+            return [.faturalar, .satisHedefleri]
+        default:
+            return [.cariler, .stoklar, .faturalar, .kasaHareketler, .cariHareketler, .bankalar, .kasalar, .cekler]
+        }
+    }
+}
+
+public struct ReportDataSnapshot {
+    public let cariler: [CariKart]
+    public let stoklar: [StokKart]
+    public let faturalar: [Fatura]
+    public let kasaHareketler: [KasaHareket]
+    public let cariHareketler: [CariHareket]
+    public let bankalar: [BankaKart]
+    public let kasalar: [KasaBanka]
+    public let cekler: [Cek]
+    public let stokHareketler: [StokHareket]
+    public let krediKartiIslemler: [KrediKartiIslem]
+    public let eftIslemler: [EftIslem]
+    public let faturaDetaylar: [FaturaKalem]
+    public let satisHedefleri: [SatisHedefRow]
+    public let yillikSatisHedefleri: [SatisHedefRow]
+    public let haftalikSatisHedefleri: [SatisHedefRow]
+
+    // Pre-indexed O(1) lookup dictionaries
+    public let cariById: [String: CariKart]
+    public let stokById: [String: StokKart]
+    public let faturalarById: [String: Fatura]
+    public let detaylarByFaturaId: [String: [FaturaKalem]]
+    public let detaylarByStokId: [String: [FaturaKalem]]
+    public let hareketlerByCariId: [String: [CariHareket]]
+    public let faturalarByCariId: [String: [Fatura]]
+
+    public init(
+        cariler: [CariKart] = [],
+        stoklar: [StokKart] = [],
+        faturalar: [Fatura] = [],
+        kasaHareketler: [KasaHareket] = [],
+        cariHareketler: [CariHareket] = [],
+        bankalar: [BankaKart] = [],
+        kasalar: [KasaBanka] = [],
+        cekler: [Cek] = [],
+        stokHareketler: [StokHareket] = [],
+        krediKartiIslemler: [KrediKartiIslem] = [],
+        eftIslemler: [EftIslem] = [],
+        faturaDetaylar: [FaturaKalem] = [],
+        satisHedefleri: [SatisHedefRow] = [],
+        yillikSatisHedefleri: [SatisHedefRow] = [],
+        haftalikSatisHedefleri: [SatisHedefRow] = []
+    ) {
+        self.cariler = cariler
+        self.stoklar = stoklar
+        self.faturalar = faturalar
+        self.kasaHareketler = kasaHareketler
+        self.cariHareketler = cariHareketler
+        self.bankalar = bankalar
+        self.kasalar = kasalar
+        self.cekler = cekler
+        self.stokHareketler = stokHareketler
+        self.krediKartiIslemler = krediKartiIslemler
+        self.eftIslemler = eftIslemler
+        self.faturaDetaylar = faturaDetaylar
+        self.satisHedefleri = satisHedefleri
+        self.yillikSatisHedefleri = yillikSatisHedefleri
+        self.haftalikSatisHedefleri = haftalikSatisHedefleri
+
+        self.cariById = Dictionary(cariler.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.stokById = Dictionary(stoklar.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.faturalarById = Dictionary(faturalar.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        var dByF: [String: [FaturaKalem]] = [:]
+        var dByS: [String: [FaturaKalem]] = [:]
+        for d in faturaDetaylar {
+            if let fid = d.faturaId, !fid.isEmpty {
+                dByF[fid, default: []].append(d)
+            }
+            if let sid = d.stokId, !sid.isEmpty {
+                dByS[sid, default: []].append(d)
+            }
+        }
+        self.detaylarByFaturaId = dByF
+        self.detaylarByStokId = dByS
+
+        var hByC: [String: [CariHareket]] = [:]
+        for h in cariHareketler {
+            if let cid = h.cariId, !cid.isEmpty {
+                hByC[cid, default: []].append(h)
+            }
+        }
+        self.hareketlerByCariId = hByC
+
+        var fByC: [String: [Fatura]] = [:]
+        for f in faturalar {
+            if let cid = f.cariId, !cid.isEmpty {
+                fByC[cid, default: []].append(f)
+            }
+        }
+        self.faturalarByCariId = fByC
+    }
+}
+
 public final class ReportCalculationService {
     public static let shared = ReportCalculationService()
 
@@ -226,28 +393,138 @@ public final class ReportCalculationService {
         return res.rows
     }
 
-    public func calculateReportData(
+    public func fetchSnapshot(dependencies: ReportTableDependency) async -> ReportDataSnapshot {
+        let needsCariler = dependencies.contains(.cariler)
+        let needsStoklar = dependencies.contains(.stoklar)
+        let needsFaturalar = dependencies.contains(.faturalar)
+
+        var defaultCariler: [CariKart] = []
+        var defaultStoklar: [StokKart] = []
+        var defaultFaturalar: [Fatura] = []
+        if needsCariler || needsStoklar || needsFaturalar {
+            let defaults = await MainActor.run {
+                (
+                    needsCariler ? DataStore.shared.cariler : [],
+                    needsStoklar ? DataStore.shared.stoklar : [],
+                    needsFaturalar ? DataStore.shared.faturalar : []
+                )
+            }
+            defaultCariler = defaults.0
+            defaultStoklar = defaults.1
+            defaultFaturalar = defaults.2
+        }
+
+        async let carilerTask: [CariKart] = needsCariler
+            ? ((try? await SupabaseService.shared.fetchCariler()) ?? defaultCariler).filter { !$0.isDeleted }
+            : []
+        async let stoklarTask: [StokKart] = needsStoklar
+            ? ((try? await SupabaseService.shared.fetchStoklar()) ?? defaultStoklar).filter { !$0.isDeleted }
+            : []
+        async let faturalarTask: [Fatura] = needsFaturalar
+            ? ((try? await SupabaseService.shared.fetchFaturalar()) ?? defaultFaturalar).filter { isActiveInvoice($0) }
+            : []
+        async let kasaHarTask: [KasaHareket] = dependencies.contains(.kasaHareketler)
+            ? ((try? await SupabaseService.shared.fetch(from: "kasa_hareketler")) ?? [])
+            : []
+        async let cariHarTask: [CariHareket] = dependencies.contains(.cariHareketler)
+            ? ((try? await SupabaseService.shared.fetch(from: "cari_hareketler", orderBy: "tarih.asc", limit: 10000)) ?? []).filter { !$0.isDeleted }
+            : []
+        async let bankalarTask: [BankaKart] = dependencies.contains(.bankalar)
+            ? ((try? await SupabaseService.shared.fetch(from: "bankalar")) ?? [])
+            : []
+        async let kasalarTask: [KasaBanka] = dependencies.contains(.kasalar)
+            ? ((try? await SupabaseService.shared.fetch(from: "kasalar")) ?? [])
+            : []
+        async let ceklerTask: [Cek] = dependencies.contains(.cekler)
+            ? ((try? await SupabaseService.shared.fetch(from: "cekler")) ?? [])
+            : []
+        async let stokHarTask: [StokHareket] = dependencies.contains(.stokHareketler)
+            ? ((try? await SupabaseService.shared.fetch(from: "stok_hareketler")) ?? [])
+            : []
+        async let kkTask: [KrediKartiIslem] = dependencies.contains(.krediKartiIslemler)
+            ? ((try? await SupabaseService.shared.fetch(from: "kredi_karti_islemler")) ?? [])
+            : []
+        async let eftTask: [EftIslem] = dependencies.contains(.eftIslemler)
+            ? ((try? await SupabaseService.shared.fetch(from: "eft_islemler")) ?? [])
+            : []
+        async let detayTask: [FaturaKalem] = dependencies.contains(.faturaDetaylar)
+            ? ((try? await SupabaseService.shared.fetch(from: "fatura_detaylar")) ?? [])
+            : []
+        async let satisHedefTask: [SatisHedefRow] = dependencies.contains(.satisHedefleri)
+            ? ((try? await SupabaseService.shared.fetch(from: "satis_hedefleri")) ?? [])
+            : []
+        async let yillikHedefTask: [SatisHedefRow] = dependencies.contains(.yillikSatisHedefleri)
+            ? ((try? await SupabaseService.shared.fetch(from: "yillik_satis_hedefleri")) ?? [])
+            : []
+        async let haftalikHedefTask: [SatisHedefRow] = dependencies.contains(.haftalikSatisHedefleri)
+            ? ((try? await SupabaseService.shared.fetch(from: "haftalik_satis_hedefleri")) ?? [])
+            : []
+
+        return await ReportDataSnapshot(
+            cariler: carilerTask,
+            stoklar: stoklarTask,
+            faturalar: faturalarTask,
+            kasaHareketler: kasaHarTask,
+            cariHareketler: cariHarTask,
+            bankalar: bankalarTask,
+            kasalar: kasalarTask,
+            cekler: ceklerTask,
+            stokHareketler: stokHarTask,
+            krediKartiIslemler: kkTask,
+            eftIslemler: eftTask,
+            faturaDetaylar: detayTask,
+            satisHedefleri: satisHedefTask,
+            yillikSatisHedefleri: yillikHedefTask,
+            haftalikSatisHedefleri: haftalikHedefTask
+        )
+    }
+
+    public func calculateReportDataWithSnapshot(
         for title: String,
         filter: String = "Yearly",
         selectedCari: CariKart? = nil,
         customStart: Date? = nil,
         customEnd: Date? = nil
+    ) async -> (title: String, headers: [String], rows: [[String]], snapshot: ReportDataSnapshot) {
+        let deps = ReportTableDependency.dependencies(for: title)
+        let snap = await fetchSnapshot(dependencies: deps)
+        let res = await calculateReportData(
+            for: title,
+            filter: filter,
+            selectedCari: selectedCari,
+            customStart: customStart,
+            customEnd: customEnd,
+            snapshot: snap
+        )
+        return (res.title, res.headers, res.rows, snap)
+    }
+
+    public func calculateReportData(
+        for title: String,
+        filter: String = "Yearly",
+        selectedCari: CariKart? = nil,
+        customStart: Date? = nil,
+        customEnd: Date? = nil,
+        snapshot: ReportDataSnapshot? = nil
     ) async -> (title: String, headers: [String], rows: [[String]]) {
         let (startDay, endDay, isAll) = parseDateRange(filter: filter, customStart: customStart, customEnd: customEnd)
         let dateSuffix = isAll ? "" : " (\(AppFormatters.shortDate.string(from: startDay)) - \(AppFormatters.shortDate.string(from: endDay)))"
 
-        let defaultCariler = await MainActor.run { DataStore.shared.cariler }
-        let defaultStoklar = await MainActor.run { DataStore.shared.stoklar }
-        let defaultFaturalar = await MainActor.run { DataStore.shared.faturalar }
+        let snap: ReportDataSnapshot
+        if let provided = snapshot {
+            snap = provided
+        } else {
+            snap = await fetchSnapshot(dependencies: ReportTableDependency.dependencies(for: title))
+        }
 
-        let cariler = ((try? await SupabaseService.shared.fetchCariler()) ?? defaultCariler).filter { !$0.isDeleted }
-        let stoklar = ((try? await SupabaseService.shared.fetchStoklar()) ?? defaultStoklar).filter { !$0.isDeleted }
-        let faturalar = ((try? await SupabaseService.shared.fetchFaturalar()) ?? defaultFaturalar).filter { isActiveInvoice($0) }
-        let kasaHareketler: [KasaHareket] = (try? await SupabaseService.shared.fetch(from: "kasa_hareketler")) ?? []
-        let cariHareketler: [CariHareket] = ((try? await SupabaseService.shared.fetch(from: "cari_hareketler", orderBy: "tarih.asc", limit: 10000)) ?? []).filter { !$0.isDeleted }
-        let bankalar: [BankaKart] = (try? await SupabaseService.shared.fetch(from: "bankalar")) ?? []
-        let kasalar: [KasaBanka] = (try? await SupabaseService.shared.fetch(from: "kasalar")) ?? []
-        let cekler: [Cek] = (try? await SupabaseService.shared.fetch(from: "cekler")) ?? []
+        let cariler = snap.cariler
+        let stoklar = snap.stoklar
+        let faturalar = snap.faturalar
+        let kasaHareketler = snap.kasaHareketler
+        let cariHareketler = snap.cariHareketler
+        let bankalar = snap.bankalar
+        let kasalar = snap.kasalar
+        let cekler = snap.cekler
 
         var reportTitle = title
         var headers: [String] = []
@@ -257,7 +534,7 @@ public final class ReportCalculationService {
         switch title {
         case "Genel Özet":
             headers = ["Rapor Kalemi", "Tutar"]
-            let stokHareketler: [StokHareket] = (try? await SupabaseService.shared.fetch(from: "stok_hareketler")) ?? []
+            let stokHareketler = snap.stokHareketler
             let donemStokH = isAll ? stokHareketler : stokHareketler.filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: false) }
             let aktifStokIdler = Set(donemStokH.map { $0.stokId })
             let aktifStoklar = stoklar.filter { aktifStokIdler.contains($0.id) }
@@ -286,58 +563,74 @@ public final class ReportCalculationService {
 
         case "Aylık Tahsilat ve Ödeme Analizi":
             headers = ["Ay/Yıl", "Nakit (Alınan)", "Nakit (Yönl.)", "K.Kartı (Alınan)", "K.Kartı (Yönl.)", "Havale (Alınan)", "Havale (Yönl.)", "Çek (Alınan)", "Çek (Yönl.)"]
-            let kkList: [KrediKartiIslem] = (try? await SupabaseService.shared.fetch(from: "kredi_karti_islemler")) ?? []
-            let eftList: [EftIslem] = (try? await SupabaseService.shared.fetch(from: "eft_islemler")) ?? []
+            let kkList = snap.krediKartiIslemler
+            let eftList = snap.eftIslemler
 
-            let kkRange = kkList.filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
-            let nakitRange = kasaHareketler.filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) && isNakitMovement($0.islemTuru) }
-            let eftRange = eftList.filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
-            let cekRange = cekler.filter { isDateInRange($0.vadeTarihi, startDay: startDay, endDay: endDay, isAll: isAll) }
-
-            var monthSet = Set<Date>()
-            for d in kkRange.compactMap({ parseDate($0.tarih) })
-                + nakitRange.compactMap({ parseDate($0.tarih) })
-                + eftRange.compactMap({ parseDate($0.tarih) })
-                + cekRange.compactMap({ parseDate($0.vadeTarihi) }) {
-                if let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: d)) {
-                    monthSet.insert(monthStart)
-                }
+            struct MonthTotals {
+                var nGiren = 0.0
+                var nCikan = 0.0
+                var kkAlinan = 0.0
+                var kkYonl = 0.0
+                var eftAlinan = 0.0
+                var eftYonl = 0.0
+                var cekAlinan = 0.0
+                var cekYonl = 0.0
             }
-            let sortedMonths = monthSet.sorted(by: >).prefix(24)
 
-            for monthStart in sortedMonths {
-                let nextMonth = cal.date(byAdding: .month, value: 1, to: monthStart) ?? monthStart
-                let inMonth: (String?) -> Bool = { raw in
-                    guard let d = self.parseDate(raw) else { return false }
-                    return d >= monthStart && d < nextMonth
+            var byMonth: [Date: MonthTotals] = [:]
+            func monthKey(_ raw: String?) -> Date? {
+                guard let d = parseDate(raw) else { return nil }
+                let day = cal.startOfDay(for: d)
+                guard isAll || (day >= startDay && day <= endDay) else { return nil }
+                return cal.date(from: cal.dateComponents([.year, .month], from: day))
+            }
+
+            for h in kasaHareketler where isNakitMovement(h.islemTuru) {
+                guard let m = monthKey(h.tarih) else { continue }
+                var t = byMonth[m] ?? MonthTotals()
+                t.nGiren += h.giren
+                t.nCikan += h.cikan
+                byMonth[m] = t
+            }
+            for k in kkList {
+                guard let m = monthKey(k.tarih) else { continue }
+                var t = byMonth[m] ?? MonthTotals()
+                t.kkAlinan += k.tutar
+                if k.yonlendirilenCariId != nil { t.kkYonl += k.tutar }
+                byMonth[m] = t
+            }
+            for e in eftList {
+                guard let m = monthKey(e.tarih) else { continue }
+                var t = byMonth[m] ?? MonthTotals()
+                t.eftAlinan += e.tutar
+                if e.yonlendirilenCariId != nil { t.eftYonl += e.tutar }
+                byMonth[m] = t
+            }
+            for c in cekler {
+                guard let m = monthKey(c.vadeTarihi) else { continue }
+                var t = byMonth[m] ?? MonthTotals()
+                t.cekAlinan += c.tutar
+                if c.durum.localizedCaseInsensitiveContains("ciro") || c.durum.localizedCaseInsensitiveContains("tedarikçi") || c.durum.localizedCaseInsensitiveContains("tedarikci") {
+                    t.cekYonl += c.tutar
                 }
+                byMonth[m] = t
+            }
 
-                let nGiren = nakitRange.filter { inMonth($0.tarih) }.reduce(0.0) { $0 + $1.giren }
-                let nCikan = nakitRange.filter { inMonth($0.tarih) }.reduce(0.0) { $0 + $1.cikan }
-                let kkAlinan = kkRange.filter { inMonth($0.tarih) }.reduce(0.0) { $0 + $1.tutar }
-                let kkYonl = kkRange.filter { inMonth($0.tarih) && $0.yonlendirilenCariId != nil }.reduce(0.0) { $0 + $1.tutar }
-                let eftAlinan = eftRange.filter { inMonth($0.tarih) }.reduce(0.0) { $0 + $1.tutar }
-                let eftYonl = eftRange.filter { inMonth($0.tarih) && $0.yonlendirilenCariId != nil }.reduce(0.0) { $0 + $1.tutar }
-                let cekAlinan = cekRange.filter { inMonth($0.vadeTarihi) }.reduce(0.0) { $0 + $1.tutar }
-                let cekYonl = cekRange.filter {
-                    inMonth($0.vadeTarihi) &&
-                    ($0.durum.localizedCaseInsensitiveContains("ciro") || $0.durum.localizedCaseInsensitiveContains("tedarikçi") || $0.durum.localizedCaseInsensitiveContains("tedarikci"))
-                }.reduce(0.0) { $0 + $1.tutar }
-
+            for monthStart in byMonth.keys.sorted(by: >).prefix(24) {
+                let t = byMonth[monthStart] ?? MonthTotals()
                 let ym = String(format: "%02d/%04d", cal.component(.month, from: monthStart), cal.component(.year, from: monthStart))
                 rows.append([
                     ym,
-                    formatCurrency(nGiren), formatCurrency(nCikan),
-                    formatCurrency(kkAlinan), formatCurrency(kkYonl),
-                    formatCurrency(eftAlinan), formatCurrency(eftYonl),
-                    formatCurrency(cekAlinan), formatCurrency(cekYonl)
+                    formatCurrency(t.nGiren), formatCurrency(t.nCikan),
+                    formatCurrency(t.kkAlinan), formatCurrency(t.kkYonl),
+                    formatCurrency(t.eftAlinan), formatCurrency(t.eftYonl),
+                    formatCurrency(t.cekAlinan), formatCurrency(t.cekYonl)
                 ])
             }
 
         case "Kredi Kartı Detay Raporu":
             headers = ["Tarih", "Kimden Alındı", "Banka/Kart", "Kime Yönlendirildi", "Tutar", "Durum"]
-            let kkList: [KrediKartiIslem] = (try? await SupabaseService.shared.fetch(from: "kredi_karti_islemler")) ?? []
-            let filtered = kkList
+            let filtered = snap.krediKartiIslemler
                 .filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
                 .sorted { ($0.tarih) > ($1.tarih) }
             for k in filtered {
@@ -385,8 +678,7 @@ public final class ReportCalculationService {
 
         case "Havale / EFT Detay Raporu":
             headers = ["Tarih", "Müşteri", "Banka/Hesap", "Dekont No", "Tutar", "Durum"]
-            let eftList: [EftIslem] = (try? await SupabaseService.shared.fetch(from: "eft_islemler")) ?? []
-            let filtered = eftList
+            let filtered = snap.eftIslemler
                 .filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
                 .sorted { $0.tarih > $1.tarih }
             for e in filtered {
@@ -452,7 +744,7 @@ public final class ReportCalculationService {
                 reportTitle = "\(sel.unvan) - Hareket Dökümü"
             }
             for h in filtered.sorted(by: { (parseDate($0.tarih) ?? .distantPast) > (parseDate($1.tarih) ?? .distantPast) }).prefix(1000) {
-                let unvan = h.cariUnvan ?? cariler.first(where: { $0.id == h.cariId })?.unvan ?? "-"
+                let unvan = h.cariUnvan ?? (h.cariId.flatMap { snap.cariById[$0]?.unvan }) ?? "-"
                 rows.append([formatDisplayDate(h.tarih), unvan, h.islemTuru ?? "", formatCurrency(h.borc), formatCurrency(h.alacak)])
             }
 
@@ -460,18 +752,14 @@ public final class ReportCalculationService {
             headers = ["Ünvan", "0-30 Gün", "31-60 Gün", "61-90 Gün", "90+ Gün", "Toplam"]
             let refDate = min(endDay, cal.startOfDay(for: Date()))
             for c in cariler where c.signedBakiye > 0 {
-                let cHar = cariHareketler.filter { h in
-                    guard h.cariId == c.id, (h.borc - h.alacak) > 0 else { return false }
-                    if let d = parseDate(h.tarih) {
-                        return cal.startOfDay(for: d) <= endDay
-                    }
-                    return false
-                }
+                let cHar = snap.hareketlerByCariId[c.id] ?? []
                 var d0_30 = 0.0, d31_60 = 0.0, d61_90 = 0.0, d90plus = 0.0
                 for h in cHar {
                     let net = h.borc - h.alacak
-                    guard let d = parseDate(h.tarih) else { continue }
-                    let days = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: refDate).day ?? 0
+                    guard net > 0, let d = parseDate(h.tarih) else { continue }
+                    let day = cal.startOfDay(for: d)
+                    guard day <= endDay else { continue }
+                    let days = cal.dateComponents([.day], from: day, to: refDate).day ?? 0
                     if days < 0 { continue }
                     if days <= 30 { d0_30 += net }
                     else if days <= 60 { d31_60 += net }
@@ -487,25 +775,31 @@ public final class ReportCalculationService {
         case "Hareketsiz Cariler":
             headers = ["Ünvan", "Grup", "Telefon", "Son İşlem", "Gün"]
             let now = Date()
-            for c in cariler {
-                let hasMovementInPeriod = cariHareketler.contains {
-                    $0.cariId == c.id && isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll)
+            var hasPeriodMove = Set<String>()
+            var lastTxByCari: [String: (tx: CariHareket, date: Date)] = [:]
+            for h in cariHareketler {
+                guard let cid = h.cariId, !cid.isEmpty else { continue }
+                if isDateInRange(h.tarih, startDay: startDay, endDay: endDay, isAll: isAll) {
+                    hasPeriodMove.insert(cid)
                 }
-                if !hasMovementInPeriod {
-                    let lastTx = cariHareketler
-                        .filter { $0.cariId == c.id }
-                        .sorted { (parseDate($0.tarih) ?? .distantPast) > (parseDate($1.tarih) ?? .distantPast) }
-                        .first
-                    let daysSinceStr: String
-                    if let lDate = parseDate(lastTx?.tarih) {
-                        daysSinceStr = "\(cal.dateComponents([.day], from: lDate, to: now).day ?? 0)"
-                    } else if let kDate = parseDate(c.kayitTarihi ?? c.olusturmaTarihi), cal.component(.year, from: kDate) > 2000 {
-                        daysSinceStr = "\(cal.dateComponents([.day], from: kDate, to: now).day ?? 0)"
-                    } else {
-                        daysSinceStr = "İşlem Yok"
-                    }
-                    rows.append([c.unvan, c.grup ?? "-", c.telefon ?? "-", lastTx != nil ? formatDisplayDate(lastTx?.tarih) : "Hiç", daysSinceStr])
+                let d = parseDate(h.tarih) ?? .distantPast
+                if let existing = lastTxByCari[cid] {
+                    if d > existing.date { lastTxByCari[cid] = (h, d) }
+                } else {
+                    lastTxByCari[cid] = (h, d)
                 }
+            }
+            for c in cariler where !hasPeriodMove.contains(c.id) {
+                let lastTx = lastTxByCari[c.id]?.tx
+                let daysSinceStr: String
+                if let lDate = parseDate(lastTx?.tarih) {
+                    daysSinceStr = "\(cal.dateComponents([.day], from: lDate, to: now).day ?? 0)"
+                } else if let kDate = parseDate(c.kayitTarihi ?? c.olusturmaTarihi), cal.component(.year, from: kDate) > 2000 {
+                    daysSinceStr = "\(cal.dateComponents([.day], from: kDate, to: now).day ?? 0)"
+                } else {
+                    daysSinceStr = "İşlem Yok"
+                }
+                rows.append([c.unvan, c.grup ?? "-", c.telefon ?? "-", lastTx != nil ? formatDisplayDate(lastTx?.tarih) : "Hiç", daysSinceStr])
             }
 
         case "Vadesi Geçmiş Alacaklar":
@@ -531,7 +825,7 @@ public final class ReportCalculationService {
 
         case "Stok Mevcudu":
             headers = ["Stok Kodu", "Stok Adı", "Kategori", "Miktar", "Ort. Alış F.", "Ort. Satış F.", "Satış F."]
-            let stokHareketler: [StokHareket] = (try? await SupabaseService.shared.fetch(from: "stok_hareketler")) ?? []
+            let stokHareketler = snap.stokHareketler
             let donemH = isAll ? stokHareketler : stokHareketler.filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: false) }
             let aktifIds = Set(donemH.map { $0.stokId })
             let aktifStoklar = stoklar.filter { aktifIds.contains($0.id) }
@@ -549,10 +843,11 @@ public final class ReportCalculationService {
 
         case "Stok Hareketleri":
             headers = ["Tarih", "Stok Adı", "İşlem", "Giren", "Çıkan", "Birim Fiyat", "Kalan"]
-            let stokHareketler: [StokHareket] = (try? await SupabaseService.shared.fetch(from: "stok_hareketler")) ?? []
+            let stokHareketler = snap.stokHareketler
             let ordered = stokHareketler.sorted { (parseDate($0.tarih) ?? .distantPast) < (parseDate($1.tarih) ?? .distantPast) }
             var balances: [String: Double] = [:]
             var enriched: [(h: StokHareket, giren: Double, cikan: Double, kalan: Double)] = []
+            enriched.reserveCapacity(ordered.count)
             for h in ordered {
                 let isGiris = h.giren > 0 || (h.cikan == 0 && !(h.islemTuru ?? "").localizedCaseInsensitiveContains("çıkış") && !(h.islemTuru ?? "").localizedCaseInsensitiveContains("satış"))
                 let g = h.giren > 0 ? h.giren : (isGiris ? h.miktar : 0.0)
@@ -563,7 +858,7 @@ public final class ReportCalculationService {
             }
             let filtered = enriched.filter { isDateInRange($0.h.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }.reversed().prefix(1000)
             for item in filtered {
-                let sAdi = item.h.stokAdi ?? stoklar.first(where: { $0.id == item.h.stokId })?.stokAdi ?? "-"
+                let sAdi = item.h.stokAdi ?? snap.stokById[item.h.stokId]?.stokAdi ?? "-"
                 rows.append([
                     formatDisplayDate(item.h.tarih),
                     sAdi,
@@ -590,7 +885,6 @@ public final class ReportCalculationService {
             }
 
         case "Ölü Stok Raporu":
-            // Exact Desktop parity (RaporListViewModel.cs:881-936): Çakışan stok kartları (Birleştirilmesi Gerekenler)
             headers = ["Stok Adı", "Barkod", "Stok Kodu", "Mevcut Miktar", "Çakışma Nedeni"]
             let nameGroups = Dictionary(grouping: stoklar.filter { !$0.stokAdi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
                 $0.stokAdi.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(with: trLocale)
@@ -629,7 +923,7 @@ public final class ReportCalculationService {
 
         case "Stok Devir Hızı":
             headers = ["Stok Adı", "Mevcut Stok", "Toplam Satış (Çıkan)", "Stok Devir Hızı", "Kategori"]
-            let stokHareketler: [StokHareket] = (try? await SupabaseService.shared.fetch(from: "stok_hareketler")) ?? []
+            let stokHareketler = snap.stokHareketler
             let donemH = isAll ? stokHareketler : stokHareketler.filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: false) }
             let hareketIds = Set(donemH.map { $0.stokId })
             let aktifStoklar = stoklar.filter { hareketIds.contains($0.id) }
@@ -654,9 +948,8 @@ public final class ReportCalculationService {
             }
 
         case "En Çok Satan Ürünler":
-            // Exact Desktop parity (RaporListViewModel.cs:1060-1088)
             headers = ["Sıra", "Ürün Adı", "Mevcut Stok", "Satış Fiyatı", "Kategori"]
-            let stokHareketler: [StokHareket] = (try? await SupabaseService.shared.fetch(from: "stok_hareketler")) ?? []
+            let stokHareketler = snap.stokHareketler
             let donemH = isAll ? stokHareketler : stokHareketler.filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: false) }
             let aktifIds = Set(donemH.map { $0.stokId })
             let aktifStoklar = stoklar.filter { aktifIds.contains($0.id) }
@@ -685,8 +978,8 @@ public final class ReportCalculationService {
 
         case "Müşteri Karlılık Analizi":
             headers = ["Müşteri", "Toplam Satış", "Tahmini Maliyet", "Net Kar", "Kar Marjı (%)", "Fatura Sayısı"]
-            let detaylar: [FaturaKalem] = (try? await SupabaseService.shared.fetch(from: "fatura_detaylar")) ?? []
-            let stokDict = Dictionary(uniqueKeysWithValues: stoklar.map { ($0.id, $0) })
+            let stokDict = snap.stokById
+            let detayByFatura = snap.detaylarByFaturaId
             let satisF = faturalar.filter { isSalesInvoice($0) && isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
             let grouped = Dictionary(grouping: satisF, by: { "\($0.cariId ?? "")|\($0.cariUnvan ?? "Bilinmeyen")" })
             let sortedGroups = grouped.sorted {
@@ -697,8 +990,8 @@ public final class ReportCalculationService {
                 let totalSales = list.reduce(0.0) { $0 + $1.genelToplam }
                 var totalCost = 0.0
                 for f in list {
-                    for d in detaylar where d.faturaId == f.id {
-                        let unitCost = (d.stokId != nil ? stokDict[d.stokId!]?.alisFiyati : nil) ?? 0.0
+                    for d in (detayByFatura[f.id] ?? []) {
+                        let unitCost = (d.stokId.flatMap { stokDict[$0]?.alisFiyati }) ?? 0.0
                         totalCost += unitCost * d.miktar
                     }
                 }
@@ -714,33 +1007,83 @@ public final class ReportCalculationService {
                 "Tutar (Net/KDV)", "Tahsilat Yöntemi & Süresi", "En Son Tedarikçi",
                 "Alış Fiyatı & Değişim", "Maliyet", "Net Kar & Durum", "Marj", "Ödeme Yöntemi & Süresi"
             ]
-            let detaylar: [FaturaKalem] = (try? await SupabaseService.shared.fetch(from: "fatura_detaylar")) ?? []
-            let stokDict = Dictionary(uniqueKeysWithValues: stoklar.map { ($0.id, $0) })
+            let stokDict = snap.stokById
+            let detayByFatura = snap.detaylarByFaturaId
             let satisF = faturalar
                 .filter { isSalesInvoice($0) && isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
                 .sorted { (parseDate($0.tarih) ?? .distantPast) < (parseDate($1.tarih) ?? .distantPast) }
-            let alisF = faturalar
-                .filter { isPurchaseInvoice($0) }
-                .sorted { (parseDate($0.tarih) ?? .distantPast) > (parseDate($1.tarih) ?? .distantPast) }
-            let alisById = Dictionary(uniqueKeysWithValues: alisF.map { ($0.id, $0) })
+            let alisById = Dictionary(
+                faturalar.filter { isPurchaseInvoice($0) }.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+
+            // Pre-index latest purchase invoice line per stokId in O(D)
+            var sonAlisByStokId: [String: (detay: FaturaKalem, fatura: Fatura, date: Date)] = [:]
+            for (stokId, detList) in snap.detaylarByStokId {
+                for det in detList {
+                    guard let fId = det.faturaId, let af = alisById[fId] else { continue }
+                    let afDate = parseDate(af.tarih) ?? .distantPast
+                    if let cur = sonAlisByStokId[stokId] {
+                        if afDate > cur.date {
+                            sonAlisByStokId[stokId] = (det, af, afDate)
+                        }
+                    } else {
+                        sonAlisByStokId[stokId] = (det, af, afDate)
+                    }
+                }
+            }
+
+            // Pre-index sorted receipt & payment movements per cariId in O(H log H)
+            var tahsilatByCari: [String: [(tx: CariHareket, day: Date)]] = [:]
+            var odemeByCari: [String: [(tx: CariHareket, day: Date)]] = [:]
+            for (cid, list) in snap.hareketlerByCariId {
+                var tList: [(CariHareket, Date)] = []
+                var oList: [(CariHareket, Date)] = []
+                for h in list {
+                    guard let d = parseDate(h.tarih) else { continue }
+                    let day = cal.startOfDay(for: d)
+                    if h.alacak > 0 { tList.append((h, day)) }
+                    if h.borc > 0 { oList.append((h, day)) }
+                }
+                if !tList.isEmpty {
+                    tList.sort { $0.1 < $1.1 }
+                    tahsilatByCari[cid] = tList
+                }
+                if !oList.isEmpty {
+                    oList.sort { $0.1 < $1.1 }
+                    odemeByCari[cid] = oList
+                }
+            }
+
+            func firstMovement(in sorted: [(tx: CariHareket, day: Date)]?, onOrAfter targetDay: Date) -> (tx: CariHareket, day: Date)? {
+                guard let arr = sorted, !arr.isEmpty else { return nil }
+                var lo = 0
+                var hi = arr.count
+                while lo < hi {
+                    let mid = (lo + hi) / 2
+                    if arr[mid].day < targetDay {
+                        lo = mid + 1
+                    } else {
+                        hi = mid
+                    }
+                }
+                return lo < arr.count ? arr[lo] : nil
+            }
 
             for f in satisF.prefix(300) {
                 let fDate = parseDate(f.tarih) ?? Date()
-                let cariTahsilat = cariHareketler
-                    .filter { $0.cariId == f.cariId && $0.alacak > 0 && (parseDate($0.tarih) ?? .distantPast) >= cal.startOfDay(for: fDate) }
-                    .sorted { (parseDate($0.tarih) ?? .distantFuture) < (parseDate($1.tarih) ?? .distantFuture) }
-                    .first
+                let fDay = cal.startOfDay(for: fDate)
                 let tahsilatBilgisi: String
-                if let ct = cariTahsilat, let ctDate = parseDate(ct.tarih) {
-                    let gun = cal.dateComponents([.day], from: cal.startOfDay(for: fDate), to: cal.startOfDay(for: ctDate)).day ?? 0
-                    tahsilatBilgisi = "\(ct.islemTuru ?? "EFT/Havale") (\(gun) Gün)"
+                if let cid = f.cariId, let match = firstMovement(in: tahsilatByCari[cid], onOrAfter: fDay) {
+                    let gun = cal.dateComponents([.day], from: fDay, to: match.day).day ?? 0
+                    tahsilatBilgisi = "\(match.tx.islemTuru ?? "EFT/Havale") (\(gun) Gün)"
                 } else {
                     tahsilatBilgisi = "Ödenmedi / Açık Hesap"
                 }
 
-                let fDetay = detaylar.filter { $0.faturaId == f.id }
+                let fDetay = detayByFatura[f.id] ?? []
                 for d in fDetay {
-                    let s = d.stokId != nil ? stokDict[d.stokId!] : nil
+                    let s = d.stokId.flatMap { stokDict[$0] }
                     var urunAdi = s?.stokAdi ?? d.stokAdi
                     if urunAdi.isEmpty { urunAdi = "Ürün" }
                     var unitCost = s?.alisFiyati ?? 0.0
@@ -748,27 +1091,14 @@ public final class ReportCalculationService {
                     var tedarikci = "Stok Tanımlı / Bilinmiyor"
                     var alisOdemeBilgisi = "Ödenmedi"
 
-                    let sonAlis = detaylar
-                        .filter { $0.stokId != nil && $0.stokId == d.stokId }
-                        .compactMap { det -> (detay: FaturaKalem, fatura: Fatura)? in
-                            guard let fId = det.faturaId, let af = alisById[fId] else { return nil }
-                            return (det, af)
-                        }
-                        .sorted { (parseDate($0.fatura.tarih) ?? .distantPast) > (parseDate($1.fatura.tarih) ?? .distantPast) }
-                        .first
-
-                    if let sa = sonAlis {
+                    if let sid = d.stokId, let sa = sonAlisByStokId[sid] {
                         let af = sa.fatura
-                        let afDate = parseDate(af.tarih) ?? Date()
+                        let afDay = cal.startOfDay(for: sa.date)
                         tedarikci = af.cariUnvan ?? "Bilinmiyor"
                         unitCost = sa.detay.birimFiyat
-                        let cariOdeme = cariHareketler
-                            .filter { $0.cariId == af.cariId && $0.borc > 0 && (parseDate($0.tarih) ?? .distantPast) >= cal.startOfDay(for: afDate) }
-                            .sorted { (parseDate($0.tarih) ?? .distantFuture) < (parseDate($1.tarih) ?? .distantFuture) }
-                            .first
-                        if let co = cariOdeme, let coDate = parseDate(co.tarih) {
-                            let gun = cal.dateComponents([.day], from: cal.startOfDay(for: afDate), to: cal.startOfDay(for: coDate)).day ?? 0
-                            alisOdemeBilgisi = "\(co.islemTuru ?? "Nakit/Banka") (\(gun) Gün)"
+                        if let sCid = af.cariId, let co = firstMovement(in: odemeByCari[sCid], onOrAfter: afDay) {
+                            let gun = cal.dateComponents([.day], from: afDay, to: co.day).day ?? 0
+                            alisOdemeBilgisi = "\(co.tx.islemTuru ?? "Nakit/Banka") (\(gun) Gün)"
                         }
                     }
 
@@ -807,15 +1137,15 @@ public final class ReportCalculationService {
         case "Gelir Tablosu":
             reportTitle = isAll ? "Gelir Tablosu (Tüm Zamanlar)" : "Gelir Tablosu\(dateSuffix)"
             headers = ["Kalem", "Tutar"]
-            let detaylar: [FaturaKalem] = (try? await SupabaseService.shared.fetch(from: "fatura_detaylar")) ?? []
-            let stokDict = Dictionary(uniqueKeysWithValues: stoklar.map { ($0.id, $0) })
+            let stokDict = snap.stokById
+            let detayByFatura = snap.detaylarByFaturaId
             let satisF = faturalar.filter { isSalesInvoice($0) && isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
             let alisF = faturalar.filter { isPurchaseInvoice($0) && isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
             let totalRevenue = satisF.reduce(0.0) { $0 + $1.genelToplam }
             let totalAlis = alisF.reduce(0.0) { $0 + $1.genelToplam }
             var smmMaliyet = 0.0
             for f in satisF {
-                for d in detaylar where d.faturaId == f.id {
+                for d in (detayByFatura[f.id] ?? []) {
                     if let sid = d.stokId, let s = stokDict[sid] {
                         smmMaliyet += s.alisFiyati * d.miktar
                     }
@@ -864,11 +1194,35 @@ public final class ReportCalculationService {
             let activeYr = effectiveActiveYear()
             let availableInts = Set(SupabaseService.shared.availableFiscalYears.compactMap { Int($0) } + [activeYr])
             let programYears = availableInts.sorted()
+            var byYear: [Int: (satis: Double, alis: Double)] = [:]
+            var byYearMonth: [Int: (satis: Double, alis: Double)] = [:]
+            var parsedFaturalar: [(isSales: Bool, isPurchase: Bool, date: Date, total: Double)] = []
+            parsedFaturalar.reserveCapacity(faturalar.count)
+
+            for f in faturalar {
+                guard let d = parseDate(f.tarih) else { continue }
+                let isS = isSalesInvoice(f)
+                let isP = isPurchaseInvoice(f)
+                guard isS || isP else { continue }
+                parsedFaturalar.append((isS, isP, d, f.genelToplam))
+                let yr = cal.component(.year, from: d)
+                let mo = cal.component(.month, from: d)
+                var yEntry = byYear[yr] ?? (0.0, 0.0)
+                if isS { yEntry.satis += f.genelToplam }
+                if isP { yEntry.alis += f.genelToplam }
+                byYear[yr] = yEntry
+
+                let ymKey = yr * 100 + mo
+                var ymEntry = byYearMonth[ymKey] ?? (0.0, 0.0)
+                if isS { ymEntry.satis += f.genelToplam }
+                if isP { ymEntry.alis += f.genelToplam }
+                byYearMonth[ymKey] = ymEntry
+            }
+
             rows.append(["--- YILLIK ANALİZ ---", "", "", ""])
             for y in programYears {
-                let s = faturalar.filter { isSalesInvoice($0) && (parseDate($0.tarih).map { cal.component(.year, from: $0) == y } ?? false) }.reduce(0.0) { $0 + $1.genelToplam }
-                let a = faturalar.filter { isPurchaseInvoice($0) && (parseDate($0.tarih).map { cal.component(.year, from: $0) == y } ?? false) }.reduce(0.0) { $0 + $1.genelToplam }
-                rows.append(["\(y)", formatCurrency(s), formatCurrency(a), formatCurrency(s - a)])
+                let entry = byYear[y] ?? (0.0, 0.0)
+                rows.append(["\(y)", formatCurrency(entry.satis), formatCurrency(entry.alis), formatCurrency(entry.satis - entry.alis)])
             }
 
             let refNow = alignDateToActiveYear(Date())
@@ -877,15 +1231,8 @@ public final class ReportCalculationService {
                 if let mDate = cal.date(byAdding: .month, value: -i, to: refNow) {
                     let y = cal.component(.year, from: mDate)
                     let m = cal.component(.month, from: mDate)
-                    let s = faturalar.filter {
-                        guard isSalesInvoice($0), let d = parseDate($0.tarih) else { return false }
-                        return cal.component(.year, from: d) == y && cal.component(.month, from: d) == m
-                    }.reduce(0.0) { $0 + $1.genelToplam }
-                    let a = faturalar.filter {
-                        guard isPurchaseInvoice($0), let d = parseDate($0.tarih) else { return false }
-                        return cal.component(.year, from: d) == y && cal.component(.month, from: d) == m
-                    }.reduce(0.0) { $0 + $1.genelToplam }
-                    rows.append([String(format: "%02d/%04d", m, y), formatCurrency(s), formatCurrency(a), formatCurrency(s - a)])
+                    let entry = byYearMonth[y * 100 + m] ?? (0.0, 0.0)
+                    rows.append([String(format: "%02d/%04d", m, y), formatCurrency(entry.satis), formatCurrency(entry.alis), formatCurrency(entry.satis - entry.alis)])
                 }
             }
 
@@ -893,31 +1240,41 @@ public final class ReportCalculationService {
             let ddMmFmt = DateFormatter()
             ddMmFmt.locale = Locale(identifier: "en_US_POSIX")
             ddMmFmt.dateFormat = "dd.MM"
-            for i in (0..<4).reversed() {
+            let weekRanges: [(start: Date, end: Date, label: String)] = (0..<4).reversed().map { i in
                 let hStart = cal.date(byAdding: .day, value: -(i * 7 + 7), to: refNow) ?? refNow
                 let hEnd = cal.date(byAdding: .day, value: -(i * 7), to: refNow) ?? refNow
-                let s = faturalar.filter {
-                    guard isSalesInvoice($0), let d = parseDate($0.tarih) else { return false }
-                    return d >= hStart && d < hEnd
-                }.reduce(0.0) { $0 + $1.genelToplam }
-                let a = faturalar.filter {
-                    guard isPurchaseInvoice($0), let d = parseDate($0.tarih) else { return false }
-                    return d >= hStart && d < hEnd
-                }.reduce(0.0) { $0 + $1.genelToplam }
-                rows.append(["\(ddMmFmt.string(from: hStart)) - \(ddMmFmt.string(from: hEnd))", formatCurrency(s), formatCurrency(a), formatCurrency(s - a)])
+                return (hStart, hEnd, "\(ddMmFmt.string(from: hStart)) - \(ddMmFmt.string(from: hEnd))")
+            }
+            var weekTotals = Array(repeating: (satis: 0.0, alis: 0.0), count: weekRanges.count)
+            for pf in parsedFaturalar {
+                for (idx, wr) in weekRanges.enumerated() where pf.date >= wr.start && pf.date < wr.end {
+                    if pf.isSales { weekTotals[idx].satis += pf.total }
+                    if pf.isPurchase { weekTotals[idx].alis += pf.total }
+                }
+            }
+            for (idx, wr) in weekRanges.enumerated() {
+                let wt = weekTotals[idx]
+                rows.append([wr.label, formatCurrency(wt.satis), formatCurrency(wt.alis), formatCurrency(wt.satis - wt.alis)])
             }
 
         case "Müşteri Kayıp (Churn)":
             headers = ["Müşteri", "Son İşlem", "Geçen Gün", "Kayıp Riski"]
             let now = Date()
             let cutoffDate = cal.date(byAdding: .day, value: -30, to: now) ?? now
+            var lastTxByCari: [String: (tx: CariHareket, date: Date)] = [:]
+            for h in cariHareketler {
+                guard let cid = h.cariId, !cid.isEmpty else { continue }
+                let d = parseDate(h.tarih) ?? .distantPast
+                if let existing = lastTxByCari[cid] {
+                    if d > existing.date { lastTxByCari[cid] = (h, d) }
+                } else {
+                    lastTxByCari[cid] = (h, d)
+                }
+            }
             for c in cariler {
                 let roleText = "\(c.grup ?? "") \(c.cariTuru ?? "")".lowercased(with: trLocale)
                 if roleText.contains("satıcı") || roleText.contains("satici") || roleText.contains("tedarik") { continue }
-                let lastTx = cariHareketler
-                    .filter { $0.cariId == c.id }
-                    .sorted { (parseDate($0.tarih) ?? .distantPast) > (parseDate($1.tarih) ?? .distantPast) }
-                    .first
+                let lastTx = lastTxByCari[c.id]?.tx
                 let compareDate = parseDate(lastTx?.tarih) ?? parseDate(c.kayitTarihi ?? c.olusturmaTarihi) ?? now
                 if compareDate < cutoffDate {
                     let days = cal.dateComponents([.day], from: compareDate, to: now).day ?? 0
@@ -929,13 +1286,13 @@ public final class ReportCalculationService {
 
         case "Fiyat Dalgalanma Raporu":
             headers = ["Ürün", "Min Fiyat", "Max Fiyat", "Ort Fiyat", "Fark %"]
-            let stokHareketler: [StokHareket] = (try? await SupabaseService.shared.fetch(from: "stok_hareketler")) ?? []
+            let stokHareketler = snap.stokHareketler
             let pulse = stokHareketler.filter { h in
                 guard h.birimFiyat > 0, isDateInRange(h.tarih, startDay: startDay, endDay: endDay, isAll: isAll) else { return false }
                 let t = (h.islemTuru ?? "").lowercased(with: trLocale)
                 return t == "alış faturası" || t == "alis faturasi" || t == "giriş" || t == "giris" || h.giren > 0
             }
-            let grouped = Dictionary(grouping: pulse, by: { h in h.stokAdi ?? stoklar.first(where: { $0.id == h.stokId })?.stokAdi ?? "" })
+            let grouped = Dictionary(grouping: pulse, by: { h in h.stokAdi ?? snap.stokById[h.stokId]?.stokAdi ?? "" })
             for (sAdi, list) in grouped where !sAdi.isEmpty {
                 let prices = list.map { $0.birimFiyat }
                 let minP = prices.min() ?? 0.0
@@ -950,7 +1307,7 @@ public final class ReportCalculationService {
             let satisF = faturalar.filter { isSalesInvoice($0) && isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
             let grouped = Dictionary(grouping: satisF, by: { $0.cariId ?? $0.cariUnvan ?? "" })
             for (_, list) in grouped.sorted(by: { $0.value.reduce(0.0, { $0 + $1.genelToplam }) > $1.value.reduce(0.0, { $0 + $1.genelToplam }) }).prefix(100) {
-                let unvan = list.first?.cariUnvan ?? cariler.first(where: { $0.id == list.first?.cariId })?.unvan ?? "Bilinmeyen"
+                let unvan = list.first?.cariUnvan ?? (list.first?.cariId.flatMap { snap.cariById[$0]?.unvan }) ?? "Bilinmeyen"
                 let sortedDates = list.compactMap { parseDate($0.tarih) }.sorted()
                 let firstD = sortedDates.first.map { AppFormatters.shortDate.string(from: $0) } ?? "-"
                 let lastD = sortedDates.last.map { AppFormatters.shortDate.string(from: $0) } ?? "-"
@@ -964,29 +1321,54 @@ public final class ReportCalculationService {
             let heatEnd = isAll ? cal.startOfDay(for: Date()) : endDay
             let heatStart = isAll ? (cal.date(byAdding: .day, value: -30, to: heatEnd) ?? heatEnd) : startDay
             let daysCount = min(90, max(0, cal.dateComponents([.day], from: heatStart, to: heatEnd).day ?? 30))
+
+            var dayBuckets: [Date: (satis: Double, alis: Double, kIn: Double, kOut: Double)] = [:]
+            for f in faturalar {
+                guard let d = parseDate(f.tarih) else { continue }
+                let day = cal.startOfDay(for: d)
+                guard day >= heatStart && day <= heatEnd else { continue }
+                var b = dayBuckets[day] ?? (0.0, 0.0, 0.0, 0.0)
+                if isSalesInvoice(f) { b.satis += f.genelToplam }
+                else if isPurchaseInvoice(f) { b.alis += f.genelToplam }
+                dayBuckets[day] = b
+            }
+            for kh in kasaHareketler {
+                guard let d = parseDate(kh.tarih) else { continue }
+                let day = cal.startOfDay(for: d)
+                guard day >= heatStart && day <= heatEnd else { continue }
+                var b = dayBuckets[day] ?? (0.0, 0.0, 0.0, 0.0)
+                b.kIn += kh.giren
+                b.kOut += kh.cikan
+                dayBuckets[day] = b
+            }
+
             for i in 0...daysCount {
                 guard let d = cal.date(byAdding: .day, value: i, to: heatStart) else { continue }
                 let dayStart = cal.startOfDay(for: d)
-                let satis = faturalar.filter { isSalesInvoice($0) && parseDate($0.tarih).map { cal.startOfDay(for: $0) == dayStart } == true }.reduce(0.0) { $0 + $1.genelToplam }
-                let alis = faturalar.filter { isPurchaseInvoice($0) && parseDate($0.tarih).map { cal.startOfDay(for: $0) == dayStart } == true }.reduce(0.0) { $0 + $1.genelToplam }
-                let kIn = kasaHareketler.filter { parseDate($0.tarih).map { cal.startOfDay(for: $0) == dayStart } == true }.reduce(0.0) { $0 + $1.giren }
-                let kOut = kasaHareketler.filter { parseDate($0.tarih).map { cal.startOfDay(for: $0) == dayStart } == true }.reduce(0.0) { $0 + $1.cikan }
-                let net = satis - alis + kIn - kOut
-                rows.append([AppFormatters.shortDate.string(from: dayStart), formatCurrency(satis), formatCurrency(alis), formatCurrency(kIn), formatCurrency(kOut), formatCurrency(net)])
+                let b = dayBuckets[dayStart] ?? (0.0, 0.0, 0.0, 0.0)
+                let net = b.satis - b.alis + b.kIn - b.kOut
+                rows.append([AppFormatters.shortDate.string(from: dayStart), formatCurrency(b.satis), formatCurrency(b.alis), formatCurrency(b.kIn), formatCurrency(b.kOut), formatCurrency(net)])
             }
 
         case "Tahsilat Süresi (DSO)":
             headers = ["Müşteri", "Ortalama Tahsilat Süresi (Gün)", "Toplam Alacak", "Durum"]
             let satisFaturalari = faturalar.filter { isSalesInvoice($0) && isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
+            var salesByCariId: [String: Double] = [:]
+            var salesByCariUnvan: [String: Double] = [:]
+            for f in satisFaturalari {
+                if let cid = f.cariId, !cid.isEmpty {
+                    salesByCariId[cid, default: 0.0] += f.genelToplam
+                } else if let unv = f.cariUnvan, !unv.isEmpty {
+                    salesByCariUnvan[unv, default: 0.0] += f.genelToplam
+                }
+            }
             let periodDays = max(1.0, Double(min(365, (cal.dateComponents([.day], from: startDay, to: endDay).day ?? 365) + 1)))
             for c in cariler where c.signedBakiye > 0 {
                 let roleText = "\(c.grup ?? "") \(c.cariTuru ?? "")".lowercased(with: trLocale)
                 if roleText.contains("tedarik") && !roleText.contains("müşteri") && !roleText.contains("musteri") { continue }
                 let receivable = c.signedBakiye
-                let custSales = satisFaturalari
-                    .filter { $0.cariId == c.id || $0.cariUnvan == c.unvan }
-                    .reduce(0.0) { $0 + $1.genelToplam }
-                let cHar = cariHareketler.filter { $0.cariId == c.id }
+                let custSales = (salesByCariId[c.id] ?? 0.0) + (salesByCariUnvan[c.unvan] ?? 0.0)
+                let cHar = snap.hareketlerByCariId[c.id] ?? []
                 let avgDays: Int
                 if custSales > 0 {
                     let computed = Int(round((receivable / custSales) * (isAll ? 365.0 : periodDays)))
@@ -1008,11 +1390,17 @@ public final class ReportCalculationService {
 
         case "Bütçe / Hedef Takibi":
             headers = ["Dönem", "Hedef", "Gerçekleşen", "Fark", "%"]
-            let hedefler: [SatisHedefRow] = (try? await SupabaseService.shared.fetch(from: "satis_hedefleri")) ?? []
-            let satisFaturalari = faturalar.filter { isSalesInvoice($0) }
+            let hedefler = snap.satisHedefleri
             let startMonth = cal.date(from: cal.dateComponents([.year, .month], from: startDay)) ?? startDay
             let endMonth = cal.date(from: cal.dateComponents([.year, .month], from: endDay)) ?? endDay
             let curYear = effectiveActiveYear()
+
+            var salesByYearMonth: [Int: Double] = [:]
+            for f in faturalar where isSalesInvoice(f) {
+                guard let d = parseDate(f.tarih) else { continue }
+                let ymKey = cal.component(.year, from: d) * 100 + cal.component(.month, from: d)
+                salesByYearMonth[ymKey, default: 0.0] += f.genelToplam
+            }
 
             let filteredHedefler = hedefler.filter { h in
                 if isAll { return true }
@@ -1029,10 +1417,7 @@ public final class ReportCalculationService {
                 for h in filteredHedefler {
                     let yil = h.yil ?? curYear
                     let ay = h.ay ?? 1
-                    let actual = satisFaturalari.filter {
-                        guard let d = parseDate($0.tarih) else { return false }
-                        return cal.component(.year, from: d) == yil && cal.component(.month, from: d) == ay
-                    }.reduce(0.0) { $0 + $1.genelToplam }
+                    let actual = salesByYearMonth[yil * 100 + ay] ?? 0.0
                     let target = h.effectiveHedef
                     let diff = actual - target
                     let pct = target > 0 ? (actual / target * 100.0) : 0.0
@@ -1040,10 +1425,7 @@ public final class ReportCalculationService {
                 }
             } else {
                 for ay in 1...12 {
-                    let actual = satisFaturalari.filter {
-                        guard let d = parseDate($0.tarih) else { return false }
-                        return cal.component(.year, from: d) == curYear && cal.component(.month, from: d) == ay
-                    }.reduce(0.0) { $0 + $1.genelToplam }
+                    let actual = salesByYearMonth[curYear * 100 + ay] ?? 0.0
                     if actual > 0 {
                         rows.append(["\(ay)/\(curYear)", formatCurrency(0), formatCurrency(actual), formatCurrency(actual), "0"])
                     }
@@ -1067,12 +1449,20 @@ public final class ReportCalculationService {
         customEnd: Date? = nil
     ) async -> Data {
         #if canImport(UIKit)
+        _ = await PDFService.shared.resolveFirmaProfili()
         let (startDay, endDay, isAll) = parseDateRange(filter: filter, customStart: customStart, customEnd: customEnd)
         let dateSuffix = isAll ? "" : " (\(AppFormatters.shortDate.string(from: startDay)) - \(AppFormatters.shortDate.string(from: endDay)))"
         let dateSubtitle = isAll ? "Tüm Zamanlar" : "Tarih Aralığı: \(AppFormatters.shortDate.string(from: startDay)) - \(AppFormatters.shortDate.string(from: endDay))"
 
         if reportTitle == "Genel Özet" && selectedCari == nil {
-            let summaryData = await calculateReportData(for: "Genel Özet", filter: filter, customStart: customStart, customEnd: customEnd)
+            let fullSnapshot = await fetchSnapshot(dependencies: .allGenelOzet)
+            let summaryData = await calculateReportData(
+                for: "Genel Özet",
+                filter: filter,
+                customStart: customStart,
+                customEnd: customEnd,
+                snapshot: fullSnapshot
+            )
             let summaryMetrics: [[String: Any]] = summaryData.rows.prefix(4).map { r in
                 ["Label": r[0], "Actual": parseMoney(r.count > 1 ? r[1] : "0"), "Target": 0.0, "Value": 0.0]
             }
@@ -1089,8 +1479,14 @@ public final class ReportCalculationService {
                 ]
             ]
 
-            let budgetRes = await calculateReportData(for: "Bütçe / Hedef Takibi", filter: filter, customStart: customStart, customEnd: customEnd)
-            let budgetGraph = await getBudgetChartData()
+            let budgetRes = await calculateReportData(
+                for: "Bütçe / Hedef Takibi",
+                filter: filter,
+                customStart: customStart,
+                customEnd: customEnd,
+                snapshot: fullSnapshot
+            )
+            let budgetGraph = await getBudgetChartData(snapshot: fullSnapshot)
             let sortedMonthlyTop4 = budgetGraph.monthly.sorted { ($0["Actual"] as? Double ?? 0) > ($1["Actual"] as? Double ?? 0) }
             sections.append([
                 "Title": "BÜTÇE VE HEDEF ANALİZİ (AYLIK)",
@@ -1124,7 +1520,13 @@ public final class ReportCalculationService {
             ])
 
             for rTitle in ReportCalculationService.desktopReportTitles where !excludedFromSummary.contains(rTitle) {
-                let (t, h, r) = await calculateReportData(for: rTitle, filter: filter, customStart: customStart, customEnd: customEnd)
+                let (t, h, r) = await calculateReportData(
+                    for: rTitle,
+                    filter: filter,
+                    customStart: customStart,
+                    customEnd: customEnd,
+                    snapshot: fullSnapshot
+                )
                 if h.isEmpty { continue }
                 var finalRows = r
                 if finalRows.isEmpty {
@@ -1147,7 +1549,8 @@ public final class ReportCalculationService {
             }
             return PDFService.shared.generateConsolidatedReportPDF(title: "GENEL RAPOR PAKETİ", sections: sections)
         } else if reportTitle == "Bütçe / Hedef Takibi" {
-            let budgetGraph = await getBudgetChartData()
+            let budgetSnapshot = await fetchSnapshot(dependencies: .budgetCharts)
+            let budgetGraph = await getBudgetChartData(snapshot: budgetSnapshot)
             if let data = await PDFService.shared.fetchRemoteBudgetReportPDF(
                 title: "BÜTÇE VE HEDEF ANALİZ RAPORU",
                 annual: budgetGraph.annual,
@@ -1404,21 +1807,45 @@ public final class ReportCalculationService {
         }
     }
 
-    private func getBudgetChartData() async -> (annual: [[String: Any]], monthly: [[String: Any]], weekly: [[String: Any]]) {
+    private func getBudgetChartData(snapshot: ReportDataSnapshot? = nil) async -> (annual: [[String: Any]], monthly: [[String: Any]], weekly: [[String: Any]]) {
+        let snap: ReportDataSnapshot
+        if let provided = snapshot {
+            snap = provided
+        } else {
+            snap = await fetchSnapshot(dependencies: .budgetCharts)
+        }
+
         let curYear = effectiveActiveYear()
-        let yillikHedefler: [SatisHedefRow] = (try? await SupabaseService.shared.fetch(from: "yillik_satis_hedefleri")) ?? []
-        let aylikHedefler: [SatisHedefRow] = (try? await SupabaseService.shared.fetch(from: "satis_hedefleri")) ?? []
-        let haftalikHedefler: [SatisHedefRow] = (try? await SupabaseService.shared.fetch(from: "haftalik_satis_hedefleri")) ?? []
-        let defaultFaturalar = await MainActor.run { DataStore.shared.faturalar }
-        let faturalar = ((try? await SupabaseService.shared.fetchFaturalar()) ?? defaultFaturalar).filter { isActiveInvoice($0) }
-        let satisFaturalari = faturalar.filter { isSalesInvoice($0) }
+        let yillikHedefler = snap.yillikSatisHedefleri
+        let aylikHedefler = snap.satisHedefleri
+        let haftalikHedefler = snap.haftalikSatisHedefleri
+        let satisFaturalari = snap.faturalar.filter { isSalesInvoice($0) }
         let cal = Calendar.current
+        let isoCal = Calendar(identifier: .iso8601)
+
+        var salesByYear: [Int: Double] = [:]
+        var salesByYearMonth: [Int: Double] = [:]
+        var salesByIsoWeek: [Int: Double] = [:]
+        for f in satisFaturalari {
+            guard let d = parseDate(f.tarih) else { continue }
+            let y = cal.component(.year, from: d)
+            let m = cal.component(.month, from: d)
+            salesByYear[y, default: 0.0] += f.genelToplam
+            if y == curYear {
+                salesByYearMonth[m, default: 0.0] += f.genelToplam
+            }
+            let isoY = isoCal.component(.yearForWeekOfYear, from: d)
+            let isoW = isoCal.component(.weekOfYear, from: d)
+            if isoY == curYear {
+                salesByIsoWeek[isoW, default: 0.0] += f.genelToplam
+            }
+        }
 
         var annual: [[String: Any]] = []
         let years = Set(yillikHedefler.compactMap { $0.yil } + [curYear]).sorted(by: >)
         for y in years {
             let t = yillikHedefler.first(where: { $0.yil == y })?.effectiveHedef ?? 0.0
-            let a = satisFaturalari.filter { parseDate($0.tarih).map { cal.component(.year, from: $0) == y } ?? false }.reduce(0.0) { $0 + $1.genelToplam }
+            let a = salesByYear[y] ?? 0.0
             annual.append(["Label": "\(y)", "Target": t, "Actual": a, "Value": 0.0])
         }
 
@@ -1426,21 +1853,14 @@ public final class ReportCalculationService {
         let yearTargets = aylikHedefler.filter { ($0.yil ?? curYear) == curYear }
         for m in 1...12 {
             let t = yearTargets.first(where: { $0.ay == m })?.effectiveHedef ?? 0.0
-            let a = satisFaturalari.filter {
-                guard let d = parseDate($0.tarih) else { return false }
-                return cal.component(.year, from: d) == curYear && cal.component(.month, from: d) == m
-            }.reduce(0.0) { $0 + $1.genelToplam }
+            let a = salesByYearMonth[m] ?? 0.0
             monthly.append(["Label": "\(m)", "Target": t, "Actual": a, "Value": 0.0])
         }
 
         var weekly: [[String: Any]] = []
-        let isoCal = Calendar(identifier: .iso8601)
         for w in 1...52 {
             let wt = haftalikHedefler.first(where: { ($0.yil ?? curYear) == curYear && $0.effectiveHafta == w })?.effectiveHedef ?? 0.0
-            let wa = satisFaturalari.filter { f in
-                guard let d = parseDate(f.tarih) else { return false }
-                return isoCal.component(.yearForWeekOfYear, from: d) == curYear && isoCal.component(.weekOfYear, from: d) == w
-            }.reduce(0.0) { $0 + $1.genelToplam }
+            let wa = salesByIsoWeek[w] ?? 0.0
             if wt > 0 || wa > 0 {
                 weekly.append(["Label": "\(w)", "Target": wt, "Actual": wa, "Value": 0.0])
             }

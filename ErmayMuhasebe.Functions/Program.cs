@@ -1,10 +1,10 @@
-using Microsoft.AspNetCore.Mvc;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ErmayMuhasebe.Models;
 using ErmayMuhasebe.Services;
+using Microsoft.AspNetCore.Mvc;
 using QuestPDF.Infrastructure;
-using System.Globalization;
-using System.Collections.Generic;
-using System.Linq;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,16 +13,94 @@ var culture = new CultureInfo("tr-TR");
 CultureInfo.DefaultThreadCurrentCulture = culture;
 CultureInfo.DefaultThreadCurrentUICulture = culture;
 
-// Add services
-builder.Services.AddScoped<PdfService>();
-builder.Services.ConfigureHttpJsonOptions(options => {
-    options.SerializerOptions.MaxDepth = 256;
-    options.SerializerOptions.Converters.Add(new ByteArrayBase64Converter());
+// Set QuestPDF License and load bundled Roboto fonts once at startup
+try
+{
+    QuestPDF.Settings.License = LicenseType.Community;
+    Console.WriteLine("[SYSTEM] QuestPDF V2.0 (SwissAudit) lisansı aktif edildi.");
+}
+catch (Exception ex)
+{
+    Console.WriteLine("[SYSTEM] Lisans Hatası: " + ex.Message);
+}
+
+bool anyFontLoaded = false;
+string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+
+try
+{
+    Console.WriteLine($"[FONT] Base Directory: {baseDir}");
+    string[] fontPaths =
+    {
+        Path.Combine(baseDir, "wwwroot", "css", "fonts"),
+        Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "css", "fonts"),
+        Path.Combine(Directory.GetCurrentDirectory(), "..", "ErmayMuhasebe.Shared", "wwwroot", "css", "fonts")
+    };
+
+    foreach (var fontDir in fontPaths)
+    {
+        if (!Directory.Exists(fontDir)) continue;
+        string reg = Path.Combine(fontDir, "Roboto-Regular.ttf");
+        string bold = Path.Combine(fontDir, "Roboto-Bold.ttf");
+        if (File.Exists(reg))
+        {
+            try
+            {
+                using var stream = File.OpenRead(reg);
+                QuestPDF.Drawing.FontManager.RegisterFont(stream);
+                Console.WriteLine($"[FONT] Roboto-Regular yüklendi: {reg}");
+                anyFontLoaded = true;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[FONT] HATA (Regular): {ex.Message}");
+            }
+        }
+        if (File.Exists(bold))
+        {
+            try
+            {
+                using var stream = File.OpenRead(bold);
+                QuestPDF.Drawing.FontManager.RegisterFont(stream);
+                Console.WriteLine($"[FONT] Roboto-Bold yüklendi: {bold}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[FONT] HATA (Bold): {ex.Message}");
+            }
+        }
+        if (anyFontLoaded) break;
+    }
+}
+catch (Exception fontGlobalEx)
+{
+    Console.WriteLine("[FONT] Kritik Font Hatası: " + fontGlobalEx.Message);
+}
+
+// Register PdfService & IPdfService as Scoped so every HTTP request gets an isolated instance
+// (ActiveReportTheme, ActiveReportYear, LogoBytes, ShowLogo* never leak across concurrent requests).
+builder.Services.AddScoped<PdfService>(_ =>
+{
+    var service = new PdfService();
+    if (anyFontLoaded)
+    {
+        service.DefaultFontFamily = "Roboto";
+    }
+    return service;
 });
-builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options => {
-    options.SerializerOptions.MaxDepth = 256;
-    options.SerializerOptions.Converters.Add(new ByteArrayBase64Converter());
-});
+builder.Services.AddScoped<IPdfService>(sp => sp.GetRequiredService<PdfService>());
+
+static void ConfigurePdfJsonOptions(JsonSerializerOptions options)
+{
+    options.MaxDepth = 256;
+    options.PropertyNameCaseInsensitive = true;
+    options.NumberHandling = JsonNumberHandling.AllowReadingFromString;
+    options.Converters.Add(new ByteArrayBase64Converter());
+    options.Converters.Add(new LabelValueTupleConverter());
+}
+
+builder.Services.ConfigureHttpJsonOptions(options => ConfigurePdfJsonOptions(options.SerializerOptions));
+builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options => ConfigurePdfJsonOptions(options.SerializerOptions));
 
 // Explicitly set max request body size for Kestrel
 builder.WebHost.ConfigureKestrel(serverOptions =>
@@ -43,14 +121,13 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// 2. ULTRA-PERMISSIVE CORS MIDDLEWARE (Must be FIRST)
+// 2. ULTRA-PERMISSIVE CORS & OPTIONAL API KEY MIDDLEWARE
 app.Use(async (context, next) =>
 {
-    // Clear existing to avoid duplicates if any
     context.Response.Headers["Access-Control-Allow-Origin"] = "*";
     context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
     context.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, Accept, X-Requested-With, X-API-Key";
-    context.Response.Headers["Access-Control-Max-Age"] = "86400"; // Cache preflight for 24h
+    context.Response.Headers["Access-Control-Max-Age"] = "86400";
 
     if (context.Request.Method == "OPTIONS")
     {
@@ -59,7 +136,6 @@ app.Use(async (context, next) =>
         return;
     }
 
-    // Optional API Key check if PDF_API_KEY environment variable is configured
     var requiredApiKey = Environment.GetEnvironmentVariable("PDF_API_KEY");
     if (!string.IsNullOrEmpty(requiredApiKey) && context.Request.Path.StartsWithSegments("/generate"))
     {
@@ -87,204 +163,221 @@ app.Use(async (context, next) =>
 app.UseRouting();
 app.UseCors("AllowAll");
 
-// Set QuestPDF License
-try {
-    QuestPDF.Settings.License = LicenseType.Community;
-    Console.WriteLine("[SYSTEM] QuestPDF Lisansı aktif edildi.");
-} catch (Exception ex) {
-     Console.WriteLine("[SYSTEM] Lisans Hatası: " + ex.Message);
-}
-
-bool anyFontLoaded = false;
-string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-
-try {
-    Console.WriteLine($"[FONT] Base Directory: {baseDir}");
-    string[] fontPaths = new[] {
-        Path.Combine(baseDir, "wwwroot", "css", "fonts"),
-        Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "css", "fonts"),
-        Path.Combine(Directory.GetCurrentDirectory(), "..", "ErmayMuhasebe.Shared", "wwwroot", "css", "fonts"),
-        Path.Combine(Directory.GetCurrentDirectory(), "..", "ErmayMuhasebe.Cloud", "wwwroot", "css", "fonts")
-    };
-
-    foreach(var fontDir in fontPaths)
-    {
-        if (!Directory.Exists(fontDir)) continue;
-        string reg = Path.Combine(fontDir, "Roboto-Regular.ttf");
-        string bold = Path.Combine(fontDir, "Roboto-Bold.ttf");
-        if (File.Exists(reg))
-        {
-            try {
-                using var stream = File.OpenRead(reg);
-                QuestPDF.Drawing.FontManager.RegisterFont(stream);
-                Console.WriteLine($"[FONT] Roboto-Regular yüklendi: {reg}");
-                anyFontLoaded = true;
-            } catch (Exception ex) {
-                Console.WriteLine($"[FONT] HATA (Regular): {ex.Message}");
-            }
-        }
-        if (File.Exists(bold))
-        {
-            try {
-                using var stream = File.OpenRead(bold);
-                QuestPDF.Drawing.FontManager.RegisterFont(stream);
-                Console.WriteLine($"[FONT] Roboto-Bold yüklendi: {bold}");
-            } catch (Exception ex) {
-                Console.WriteLine($"[FONT] HATA (Bold): {ex.Message}");
-            }
-        }
-        if (anyFontLoaded) break;
-    }
-} catch (Exception fontGlobalEx) {
-    Console.WriteLine("[FONT] Kritik Font Hatası: " + fontGlobalEx.Message);
-}
-
-if (anyFontLoaded)
+// V2.0 SwissAudit Identity & Health Endpoints
+app.MapGet("/", () => "Ermay Muhasebe PDF API V2.0 (SwissAudit) - Status: OK");
+app.MapGet("/health", () => Results.Ok(new
 {
-    var pdfService = app.Services.GetRequiredService<PdfService>();
-    pdfService.DefaultFontFamily = "Roboto";
-    Console.WriteLine("[FONT] Varsayılan font: Roboto");
-}
-
-app.MapGet("/", () => "VK Ön Muhasebe PDF API V1.2 - Status: OK");
-app.MapGet("/health", () => Results.Ok(new { 
-    Status = "Healthy", 
-    Version = "1.2", 
-    Port = 5244,
-    FontsLoaded = anyFontLoaded,
-    BaseDir = baseDir
+    status = "ok",
+    version = "2.0",
+    engine = "QuestPDF",
+    design = "SwissAudit",
+    fontsLoaded = anyFontLoaded
 }));
 
-// Print Startup info
-Console.WriteLine("\n" + new string('=', 40));
-Console.WriteLine("VK ON MUHASEBE PDF API V1.2 CALISIYOR");
-Console.WriteLine("----------------------------------------");
-Console.WriteLine("Tarayici Erisimi: http://localhost:5244");
-Console.WriteLine("Ag Erisimi: http://0.0.0.0:5244");
-Console.WriteLine(new string('=', 40) + "\n");
+// Startup banner
+var port = Environment.GetEnvironmentVariable("PORT") ?? "5244";
+Console.WriteLine("\n" + new string('=', 48));
+Console.WriteLine("ERMAY MUHASEBE PDF API V2.0 (SwissAudit) CALISIYOR");
+Console.WriteLine("------------------------------------------------");
+Console.WriteLine($"Port: {port} | FontsLoaded: {anyFontLoaded}");
+Console.WriteLine(new string('=', 48) + "\n");
 
-app.MapPost("/generate/fatura", (PdfService pdfService, [FromBody] FaturaRequest request) =>
+static ReportPdfTheme NormalizeReportTheme(string? themeColor)
+{
+    if (string.IsNullOrWhiteSpace(themeColor))
+        return ReportPdfTheme.SwissRed;
+
+    var normalized = themeColor.Trim().ToLower(CultureInfo.InvariantCulture);
+    return normalized switch
+    {
+        "lacivert" or "navy" or "auditnavy" or "audit_navy" or "audit-navy" => ReportPdfTheme.AuditNavy,
+        "kirmizi" or "kırmızı" or "red" or "swissred" or "swiss_red" or "swiss-red" => ReportPdfTheme.SwissRed,
+        _ => ReportPdfTheme.SwissRed
+    };
+}
+
+static void ApplyReportContext(IPdfService pdfService, byte[]? logoBytes, bool showLogo, string? themeColor = null, int? activeReportYear = null)
+{
+    pdfService.LogoBytes = (logoBytes != null && logoBytes.Length > 0) ? logoBytes : Array.Empty<byte>();
+    pdfService.ShowLogoRaporlar = showLogo;
+    pdfService.ActiveReportTheme = NormalizeReportTheme(themeColor);
+    pdfService.ActiveReportYear = (activeReportYear is >= 2000 and <= 2100) ? activeReportYear.Value : DateTime.Now.Year;
+}
+
+static string SanitizeDownloadFileName(string? rawName, string fallback = "Rapor")
+{
+    var name = string.IsNullOrWhiteSpace(rawName) ? fallback : rawName.Trim();
+    var invalid = Path.GetInvalidFileNameChars();
+    var cleaned = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Replace(" ", "_");
+    return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+}
+
+static List<ReportSection> NormalizeSections(List<ReportSection>? sections)
+{
+    if (sections == null) return new List<ReportSection>();
+
+    foreach (var sec in sections)
+    {
+        sec.Title ??= "";
+        sec.Headers ??= Array.Empty<string>();
+        sec.Rows ??= new List<string[]>();
+        sec.LeftChartTitle ??= "PERFORMANS ANALİZİ";
+        sec.RightChartTitle ??= "DAĞILIM ANALİZİ";
+        sec.ActualLabel ??= "Gerçekleşen";
+        sec.TargetLabel ??= "Hedef";
+        sec.ExtraCharts ??= new List<ReportChart>();
+        foreach (var chart in sec.ExtraCharts)
+        {
+            chart.Title ??= "";
+            chart.ActualLabel ??= "Alınan";
+            chart.TargetLabel ??= "Yönlendirilen";
+        }
+    }
+
+    return sections;
+}
+
+// --- Document Endpoints ---
+
+app.MapPost("/generate/fatura", async (IPdfService pdfService, [FromBody] FaturaRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
+        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : Array.Empty<byte>();
         pdfService.ShowLogoFatura = request.ShowLogo;
         if (!string.IsNullOrEmpty(request.Size)) pdfService.FaturaSize = request.Size;
         if (!string.IsNullOrEmpty(request.Orientation)) pdfService.FaturaOrientation = request.Orientation;
         pdfService.AktifFaturaTasarimi = request.Tasarim;
-        var pdfBytes = pdfService.GenerateFaturaPdf(request.Fatura, request.Detaylar);
-        return Results.File(pdfBytes, "application/pdf", $"Fatura_{request.Fatura?.FaturaNo}.pdf");
+        var pdfBytes = await pdfService.GenerateFaturaPdfBytesAsync(request.Fatura, request.Detaylar ?? new List<FaturaDetay>());
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"Fatura_{request.Fatura?.FaturaNo}", "Fatura")}.pdf");
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"HATA: {ex.Message}");
+        Console.WriteLine($"HATA (Fatura): {ex.Message}");
         return Results.Problem(ex.Message);
     }
 });
 
-app.MapPost("/generate/teklif", (PdfService pdfService, [FromBody] TeklifRequest request) =>
+app.MapPost("/generate/teklif", async (IPdfService pdfService, [FromBody] TeklifRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
+        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : Array.Empty<byte>();
         pdfService.ShowLogoTeklif = request.ShowLogo;
         if (!string.IsNullOrEmpty(request.Size)) pdfService.TeklifSize = request.Size;
         if (!string.IsNullOrEmpty(request.Orientation)) pdfService.TeklifOrientation = request.Orientation;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Teklif PDF isteği alındı: {request.Teklif.TeklifNo}");
-        var pdfBytes = pdfService.GenerateTeklifPdf(request.Teklif, request.Detaylar, request.Cari);
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Teklif PDF başarıyla üretildi: {pdfBytes.Length} byte");
-        return Results.File(pdfBytes, "application/pdf", $"Teklif_{request.Teklif.TeklifNo}.pdf");
+        var pdfBytes = await pdfService.GenerateTeklifPdfBytesAsync(request.Teklif, request.Detaylar ?? new List<TeklifDetay>(), request.Cari);
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"Teklif_{request.Teklif?.TeklifNo}", "Teklif")}.pdf");
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Teklif PDF Hatası: {ex.Message}");
+        Console.WriteLine($"HATA (Teklif): {ex.Message}");
         return Results.Problem(ex.Message);
     }
 });
 
-app.MapPost("/generate/siparis", (PdfService pdfService, [FromBody] SiparisRequest request) =>
+app.MapPost("/generate/siparis", async (IPdfService pdfService, [FromBody] SiparisRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
+        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : Array.Empty<byte>();
         pdfService.ShowLogoSiparis = request.ShowLogo;
         if (!string.IsNullOrEmpty(request.Size)) pdfService.SiparisSize = request.Size;
         if (!string.IsNullOrEmpty(request.Orientation)) pdfService.SiparisOrientation = request.Orientation;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Sipariş PDF isteği alındı: {request.Siparis.SiparisNo}");
-        var pdfBytes = pdfService.GenerateSiparisPdf(request.Siparis, request.Detaylar, request.Cari);
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Sipariş PDF başarıyla üretildi: {pdfBytes.Length} byte");
-        return Results.File(pdfBytes, "application/pdf", $"Siparis_{request.Siparis.SiparisNo}.pdf");
+        var pdfBytes = await pdfService.GenerateSiparisPdfBytesAsync(request.Siparis, request.Detaylar ?? new List<SiparisDetay>(), request.Cari);
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"Siparis_{request.Siparis?.SiparisNo}", "Siparis")}.pdf");
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Sipariş PDF Hatası: {ex.Message}");
+        Console.WriteLine($"HATA (Siparis): {ex.Message}");
         return Results.Problem(ex.Message);
     }
 });
 
-app.MapPost("/generate/generic", (PdfService pdfService, [FromBody] GenericTableRequest request) =>
+// --- SwissAudit Report Endpoints (Canonical + Aliases) ---
+
+async Task<IResult> HandleGenericReportAsync(IPdfService pdfService, GenericTableRequest request)
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        var pdfBytes = pdfService.GenerateGenericTablePdf(request.Title, request.Headers, request.Rows, request.Subtitle);
-        return Results.File(pdfBytes, "application/pdf", $"{request.Title.Replace(" ", "_")}.pdf");
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var title = string.IsNullOrWhiteSpace(request.Title) ? "RAPOR" : request.Title;
+        var pdfBytes = await pdfService.GenerateGenericTablePdfBytesAsync(
+            title,
+            request.Headers ?? Array.Empty<string>(),
+            request.Rows ?? new List<string[]>(),
+            request.Subtitle);
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName(title)}.pdf");
     }
     catch (Exception ex)
     {
+        Console.WriteLine($"HATA (Generic PDF): {ex.Message}");
         return Results.Problem(ex.Message);
     }
-});
+}
 
-app.MapPost("/generate/consolidated", (PdfService pdfService, [FromBody] ConsolidatedReportRequest request) =>
+app.MapPost("/generate/generic", HandleGenericReportAsync);
+app.MapPost("/generate/generic-table", HandleGenericReportAsync);
+
+async Task<IResult> HandleConsolidatedReportAsync(IPdfService pdfService, ConsolidatedReportRequest request)
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"Konsolide PDF Üretiliyor: {request.Title} ({request.Sections?.Count ?? 0} bölüm)");
-        var sections = request.Sections ?? new List<ReportSection>();
-        var pdfBytes = pdfService.GenerateConsolidatedReportPdf(request.Title, sections);
-        Console.WriteLine("Konsolide PDF Başarıyla Üretildi.");
-        return Results.File(pdfBytes, "application/pdf", $"{request.Title.Replace(" ", "_")}.pdf");
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var title = string.IsNullOrWhiteSpace(request.Title) ? "GENEL RAPOR PAKETİ" : request.Title;
+        var sections = NormalizeSections(request.Sections);
+        Console.WriteLine($"[SwissAudit] Konsolide PDF Üretiliyor: {title} ({sections.Count} bölüm, Tema={pdfService.ActiveReportTheme}, Yıl={pdfService.ActiveReportYear})");
+        var pdfBytes = await pdfService.GenerateConsolidatedReportPdfBytesAsync(title, sections);
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName(title)}.pdf");
     }
     catch (Exception ex)
     {
         Console.WriteLine($"HATA (Konsolide PDF): {ex.Message}");
         return Results.Problem(ex.Message);
     }
-});
+}
 
-app.MapPost("/generate/budget", (PdfService pdfService, [FromBody] BudgetReportRequest request) =>
+app.MapPost("/generate/consolidated", HandleConsolidatedReportAsync);
+app.MapPost("/generate/consolidated-report", HandleConsolidatedReportAsync);
+
+async Task<IResult> HandleBudgetReportAsync(IPdfService pdfService, BudgetReportRequest request)
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        var annual = request.Annual.Select(x => new ChartDataItem { Label = x.Label, Target = x.Target, Actual = x.Actual }).ToList();
-        var monthly = request.Monthly.Select(x => new ChartDataItem { Label = x.Label, Target = x.Target, Actual = x.Actual }).ToList();
-        var weekly = request.Weekly.Select(x => new ChartDataItem { Label = x.Label, Target = x.Target, Actual = x.Actual }).ToList();
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var title = string.IsNullOrWhiteSpace(request.Title) ? "BÜTÇE PERFORMANS RAPORU" : request.Title;
+        var annual = (request.Annual ?? new List<ChartDataItem>()).Select(x => new ChartDataItem { Label = x.Label, Value = x.Value, Target = x.Target, Actual = x.Actual }).ToList();
+        var monthly = (request.Monthly ?? new List<ChartDataItem>()).Select(x => new ChartDataItem { Label = x.Label, Value = x.Value, Target = x.Target, Actual = x.Actual }).ToList();
+        var weekly = (request.Weekly ?? new List<ChartDataItem>()).Select(x => new ChartDataItem { Label = x.Label, Value = x.Value, Target = x.Target, Actual = x.Actual }).ToList();
 
-        var pdfBytes = pdfService.GenerateBudgetReportPdf(request.Title, annual, monthly, weekly);
-        return Results.File(pdfBytes, "application/pdf", "Butce_Raporu.pdf");
+        var pdfBytes = await pdfService.GenerateBudgetReportPdfBytesAsync(title, annual, monthly, weekly);
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName(title, "Butce_Raporu")}.pdf");
     }
     catch (Exception ex)
     {
+        Console.WriteLine($"HATA (Budget PDF): {ex.Message}");
         return Results.Problem(ex.Message);
     }
-});
+}
 
-app.MapPost("/generate/makbuz", (PdfService pdfService, [FromBody] MakbuzRequest request) =>
+app.MapPost("/generate/budget", HandleBudgetReportAsync);
+app.MapPost("/generate/budget-report", HandleBudgetReportAsync);
+
+// --- Receipts, Statements & List Endpoints ---
+
+app.MapPost("/generate/makbuz", async (IPdfService pdfService, [FromBody] MakbuzRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoTahsilat = request.ShowLogo;
-        pdfService.ShowLogoOdeme = request.ShowLogo;
-        pdfService.ShowLogoAcilisBakiye = request.ShowLogo;
+        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : Array.Empty<byte>();
+        if (pdfService is PdfService concrete)
+        {
+            concrete.ShowLogoTahsilat = request.ShowLogo;
+            concrete.ShowLogoOdeme = request.ShowLogo;
+            concrete.ShowLogoAcilisBakiye = request.ShowLogo;
+        }
         pdfService.ShowLogoRaporlar = request.ShowLogo;
-        var pdfBytes = pdfService.GenerateMakbuzPdf(request.MakbuzTipi, request.CariUnvan, request.Tarih, request.Tutar, request.Aciklama);
+        var pdfBytes = await pdfService.GenerateMakbuzPdfBytesAsync(request.MakbuzTipi, request.CariUnvan, request.Tarih, request.Tutar, request.Aciklama);
         return Results.File(pdfBytes, "application/pdf", "Makbuz.pdf");
     }
     catch (Exception ex)
@@ -293,16 +386,19 @@ app.MapPost("/generate/makbuz", (PdfService pdfService, [FromBody] MakbuzRequest
     }
 });
 
-app.MapPost("/generate/makbuz-from-kasa", (PdfService pdfService, [FromBody] KasaMakbuzRequest request) =>
+app.MapPost("/generate/makbuz-from-kasa", async (IPdfService pdfService, [FromBody] KasaMakbuzRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoTahsilat = request.ShowLogo;
-        pdfService.ShowLogoOdeme = request.ShowLogo;
-        pdfService.ShowLogoAcilisBakiye = request.ShowLogo;
+        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : Array.Empty<byte>();
+        if (pdfService is PdfService concrete)
+        {
+            concrete.ShowLogoTahsilat = request.ShowLogo;
+            concrete.ShowLogoOdeme = request.ShowLogo;
+            concrete.ShowLogoAcilisBakiye = request.ShowLogo;
+        }
         pdfService.ShowLogoRaporlar = request.ShowLogo;
-        var pdfBytes = pdfService.GenerateMakbuzFromKasaPdf(request.Hareket);
+        var pdfBytes = await pdfService.GenerateMakbuzFromKasaPdfBytesAsync(request.Hareket);
         return Results.File(pdfBytes, "application/pdf", "KasaMakbuz.pdf");
     }
     catch (Exception ex)
@@ -312,13 +408,13 @@ app.MapPost("/generate/makbuz-from-kasa", (PdfService pdfService, [FromBody] Kas
     }
 });
 
-app.MapPost("/generate/eft", (PdfService pdfService, [FromBody] EftRequest request) =>
+app.MapPost("/generate/eft", async (IPdfService pdfService, [FromBody] EftRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoTahsilat = request.ShowLogo;
-        var pdfBytes = pdfService.GenerateEftSlipPdf(request.Islem);
+        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : Array.Empty<byte>();
+        if (pdfService is PdfService concrete) concrete.ShowLogoTahsilat = request.ShowLogo;
+        var pdfBytes = await pdfService.GenerateEftSlipPdfBytesAsync(request.Islem);
         return Results.File(pdfBytes, "application/pdf", "EftSlip.pdf");
     }
     catch (Exception ex)
@@ -327,13 +423,13 @@ app.MapPost("/generate/eft", (PdfService pdfService, [FromBody] EftRequest reque
     }
 });
 
-app.MapPost("/generate/kk", (PdfService pdfService, [FromBody] KkRequest request) =>
+app.MapPost("/generate/kk", async (IPdfService pdfService, [FromBody] KkRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoTahsilat = request.ShowLogo;
-        var pdfBytes = pdfService.GenerateKrediKartiSlipPdf(request.Islem);
+        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : Array.Empty<byte>();
+        if (pdfService is PdfService concrete) concrete.ShowLogoTahsilat = request.ShowLogo;
+        var pdfBytes = await pdfService.GenerateKrediKartiSlipPdfBytesAsync(request.Islem);
         return Results.File(pdfBytes, "application/pdf", "KkSlip.pdf");
     }
     catch (Exception ex)
@@ -342,14 +438,14 @@ app.MapPost("/generate/kk", (PdfService pdfService, [FromBody] KkRequest request
     }
 });
 
-app.MapPost("/generate/ekstre", (PdfService pdfService, [FromBody] EkstreRequest request) =>
+app.MapPost("/generate/ekstre", async (IPdfService pdfService, [FromBody] EkstreRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
         pdfService.ShowLogoEkstre = request.ShowLogo;
-        var pdfBytes = pdfService.GenerateCariEkstrePdf(request.Cari, request.Hareketler);
-        return Results.File(pdfBytes, "application/pdf", $"Ekstre_{request.Cari.Unvan}_{DateTime.Now:ddMMyyyy}.pdf");
+        var pdfBytes = await pdfService.GenerateCariEkstrePdfBytesAsync(request.Cari, request.Hareketler ?? new List<CariHareket>());
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"Ekstre_{request.Cari?.Unvan}_{DateTime.Now:ddMMyyyy}", "Ekstre")}.pdf");
     }
     catch (Exception ex)
     {
@@ -358,14 +454,14 @@ app.MapPost("/generate/ekstre", (PdfService pdfService, [FromBody] EkstreRequest
     }
 });
 
-app.MapPost("/generate/ekstre-detayli", (PdfService pdfService, [FromBody] DetayliEkstreRequest request) =>
+app.MapPost("/generate/ekstre-detayli", async (IPdfService pdfService, [FromBody] DetayliEkstreRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
         pdfService.ShowLogoEkstre = request.ShowLogo;
-        var pdfBytes = pdfService.GenerateDetayliCariEkstrePdf(request.Cari, request.Hareketler, request.DetayDictionary);
-        return Results.File(pdfBytes, "application/pdf", $"DetayliEkstre_{request.Cari.Unvan}_{DateTime.Now:ddMMyyyy}.pdf");
+        var pdfBytes = await pdfService.GenerateDetayliCariEkstrePdfBytesAsync(request.Cari, request.Hareketler ?? new List<CariHareket>(), request.DetayDictionary ?? new Dictionary<int, List<FaturaDetay>>());
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"DetayliEkstre_{request.Cari?.Unvan}_{DateTime.Now:ddMMyyyy}", "DetayliEkstre")}.pdf");
     }
     catch (Exception ex)
     {
@@ -374,17 +470,17 @@ app.MapPost("/generate/ekstre-detayli", (PdfService pdfService, [FromBody] Detay
     }
 });
 
-app.MapPost("/generate/fatura-batch", (PdfService pdfService, [FromBody] List<FaturaRequest> requests) =>
+app.MapPost("/generate/fatura-batch", async (IPdfService pdfService, [FromBody] List<FaturaRequest> requests) =>
 {
     try
     {
         if (requests == null || !requests.Any()) return Results.BadRequest("Hata: Fatura listesi boş.");
-        
+
         var first = requests.First();
-        pdfService.LogoBytes = (first.LogoBytes != null && first.LogoBytes.Length > 0) ? first.LogoBytes : new byte[0];
+        pdfService.LogoBytes = (first.LogoBytes != null && first.LogoBytes.Length > 0) ? first.LogoBytes : Array.Empty<byte>();
         pdfService.ShowLogoFatura = first.ShowLogo;
-        
-        var pdfBytes = pdfService.GenerateFaturaBatchPdf(requests.Select(r => (r.Fatura, r.Detaylar)).ToList());
+
+        var pdfBytes = await pdfService.GenerateFaturaBatchPdfBytesAsync(requests.Select(r => (r.Fatura, r.Detaylar ?? new List<FaturaDetay>())).ToList());
         return Results.File(pdfBytes, "application/pdf", $"Toplu_Faturalar_{DateTime.Now:yyyyMMdd}.pdf");
     }
     catch (Exception ex)
@@ -394,14 +490,12 @@ app.MapPost("/generate/fatura-batch", (PdfService pdfService, [FromBody] List<Fa
     }
 });
 
-app.MapPost("/generate/stok-list", (PdfService pdfService, [FromBody] StokListReportRequest request) =>
+app.MapPost("/generate/stok-list", async (IPdfService pdfService, [FromBody] StokListReportRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Stok Listesi PDF Üretiliyor ({request.Stoklar?.Count ?? 0} stok)");
-        var pdfBytes = pdfService.GenerateStokListPdf(request.Stoklar ?? new List<StokKart>());
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateStokListPdfBytesAsync(request.Stoklar ?? new List<StokKart>());
         return Results.File(pdfBytes, "application/pdf", $"TopluStokRaporu_{DateTime.Now:ddMMyyyy}.pdf");
     }
     catch (Exception ex)
@@ -411,15 +505,13 @@ app.MapPost("/generate/stok-list", (PdfService pdfService, [FromBody] StokListRe
     }
 });
 
-app.MapPost("/generate/stok-hareket", (PdfService pdfService, [FromBody] StokHareketReportRequest request) =>
+app.MapPost("/generate/stok-hareket", async (IPdfService pdfService, [FromBody] StokHareketReportRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Stok Hareket PDF Üretiliyor: {request.Stok?.StokKodu}");
-        var pdfBytes = pdfService.GenerateStokHareketleriPdf(request.Stok ?? new StokKart(), request.Hareketler ?? new List<StokHareket>());
-        return Results.File(pdfBytes, "application/pdf", $"StokHareket_{request.Stok?.StokKodu ?? "rapor"}.pdf");
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateStokHareketleriPdfBytesAsync(request.Stok ?? new StokKart(), request.Hareketler ?? new List<StokHareket>());
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"StokHareket_{request.Stok?.StokKodu ?? "rapor"}", "StokHareket")}.pdf");
     }
     catch (Exception ex)
     {
@@ -428,15 +520,13 @@ app.MapPost("/generate/stok-hareket", (PdfService pdfService, [FromBody] StokHar
     }
 });
 
-app.MapPost("/generate/kasa-ekstre", (PdfService pdfService, [FromBody] KasaEkstreRequest request) =>
+app.MapPost("/generate/kasa-ekstre", async (IPdfService pdfService, [FromBody] KasaEkstreRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Kasa Ekstre PDF Üretiliyor: {request.Kasa?.BankaAdi}");
-        var pdfBytes = pdfService.GenerateKasaEkstrePdf(request.Kasa ?? new BankaKart(), request.Hareketler ?? new List<KasaHareket>());
-        return Results.File(pdfBytes, "application/pdf", $"KasaEkstresi_{request.Kasa?.BankaAdi ?? "rapor"}.pdf");
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateKasaEkstrePdfBytesAsync(request.Kasa ?? new BankaKart(), request.Hareketler ?? new List<KasaHareket>());
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"KasaEkstresi_{request.Kasa?.BankaAdi ?? "rapor"}", "KasaEkstresi")}.pdf");
     }
     catch (Exception ex)
     {
@@ -445,15 +535,13 @@ app.MapPost("/generate/kasa-ekstre", (PdfService pdfService, [FromBody] KasaEkst
     }
 });
 
-app.MapPost("/generate/cek", (PdfService pdfService, [FromBody] CekRequest request) =>
+app.MapPost("/generate/cek", async (IPdfService pdfService, [FromBody] CekRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Çek PDF Üretiliyor: {request.Cek?.PortfoyNo}");
-        var pdfBytes = pdfService.GenerateCekPdf(request.Cek ?? new Cek());
-        return Results.File(pdfBytes, "application/pdf", $"Cek_{request.Cek?.PortfoyNo ?? "form"}.pdf");
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo);
+        var pdfBytes = await pdfService.GenerateCekPdfBytesAsync(request.Cek ?? new Cek());
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"Cek_{request.Cek?.PortfoyNo ?? "form"}", "Cek")}.pdf");
     }
     catch (Exception ex)
     {
@@ -462,14 +550,12 @@ app.MapPost("/generate/cek", (PdfService pdfService, [FromBody] CekRequest reque
     }
 });
 
-app.MapPost("/generate/cek-list", (PdfService pdfService, [FromBody] CekListRequest request) =>
+app.MapPost("/generate/cek-list", async (IPdfService pdfService, [FromBody] CekListRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Çek Listesi PDF Üretiliyor");
-        var pdfBytes = pdfService.GenerateCekListPdf(request.Cekler ?? new List<Cek>());
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateCekListPdfBytesAsync(request.Cekler ?? new List<Cek>());
         return Results.File(pdfBytes, "application/pdf", $"CekListesi_{DateTime.Now:ddMMyyyy}.pdf");
     }
     catch (Exception ex)
@@ -479,14 +565,12 @@ app.MapPost("/generate/cek-list", (PdfService pdfService, [FromBody] CekListRequ
     }
 });
 
-app.MapPost("/generate/kk-list", (PdfService pdfService, [FromBody] KrediKartiListRequest request) =>
+app.MapPost("/generate/kk-list", async (IPdfService pdfService, [FromBody] KrediKartiListRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] KK Listesi PDF Üretiliyor");
-        var pdfBytes = pdfService.GenerateKrediKartiListPdf(request.Islemler ?? new List<KrediKartiIslem>());
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateKrediKartiListPdfBytesAsync(request.Islemler ?? new List<KrediKartiIslem>());
         return Results.File(pdfBytes, "application/pdf", $"KrediKartiIslemleri_{DateTime.Now:ddMMyyyy}.pdf");
     }
     catch (Exception ex)
@@ -496,14 +580,12 @@ app.MapPost("/generate/kk-list", (PdfService pdfService, [FromBody] KrediKartiLi
     }
 });
 
-app.MapPost("/generate/eft-list", (PdfService pdfService, [FromBody] EftListRequest request) =>
+app.MapPost("/generate/eft-list", async (IPdfService pdfService, [FromBody] EftListRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] EFT Listesi PDF Üretiliyor");
-        var pdfBytes = pdfService.GenerateEftListPdf(request.Islemler ?? new List<EftIslem>());
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateEftListPdfBytesAsync(request.Islemler ?? new List<EftIslem>());
         return Results.File(pdfBytes, "application/pdf", $"EftIslemleri_{DateTime.Now:ddMMyyyy}.pdf");
     }
     catch (Exception ex)
@@ -513,14 +595,12 @@ app.MapPost("/generate/eft-list", (PdfService pdfService, [FromBody] EftListRequ
     }
 });
 
-app.MapPost("/generate/kasa-list", (PdfService pdfService, [FromBody] KasaListRequest request) =>
+app.MapPost("/generate/kasa-list", async (IPdfService pdfService, [FromBody] KasaListRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Kasa Listesi PDF Üretiliyor");
-        var pdfBytes = pdfService.GenerateKasaListesiPdf(request.Kasalar ?? new List<BankaKart>());
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateKasaListesiPdfBytesAsync(request.Kasalar ?? new List<BankaKart>());
         return Results.File(pdfBytes, "application/pdf", $"KasaListesi_{DateTime.Now:ddMMyyyy}.pdf");
     }
     catch (Exception ex)
@@ -530,14 +610,12 @@ app.MapPost("/generate/kasa-list", (PdfService pdfService, [FromBody] KasaListRe
     }
 });
 
-app.MapPost("/generate/fatura-list", (PdfService pdfService, [FromBody] FaturaListRequest request) =>
+app.MapPost("/generate/fatura-list", async (IPdfService pdfService, [FromBody] FaturaListRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Fatura Listesi PDF Üretiliyor ({request.Faturalar?.Count ?? 0} fatura)");
-        var pdfBytes = pdfService.GenerateFaturaListPdf(request.Faturalar ?? new List<Fatura>(), request.StartDate, request.EndDate);
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateFaturaListPdfBytesAsync(request.Faturalar ?? new List<Fatura>(), request.StartDate, request.EndDate);
         return Results.File(pdfBytes, "application/pdf", $"FaturaListesi_{DateTime.Now:ddMMyyyy}.pdf");
     }
     catch (Exception ex)
@@ -547,14 +625,12 @@ app.MapPost("/generate/fatura-list", (PdfService pdfService, [FromBody] FaturaLi
     }
 });
 
-app.MapPost("/generate/vade-rapor", (PdfService pdfService, [FromBody] VadeRaporuRequest request) =>
+async Task<IResult> HandleVadeRaporuAsync(IPdfService pdfService, VadeRaporuRequest request)
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Vade Raporu PDF Üretiliyor ({request.Items?.Count ?? 0} kalem)");
-        var pdfBytes = pdfService.GenerateVadeRaporuPdf(request.Items ?? new List<VadeReportItem>());
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var pdfBytes = await pdfService.GenerateVadeRaporuPdfBytesAsync(request.Items ?? new List<VadeReportItem>());
         return Results.File(pdfBytes, "application/pdf", $"VadeRaporu_{DateTime.Now:ddMMyyyy}.pdf");
     }
     catch (Exception ex)
@@ -562,14 +638,17 @@ app.MapPost("/generate/vade-rapor", (PdfService pdfService, [FromBody] VadeRapor
         Console.WriteLine($"HATA (Vade Raporu PDF): {ex.Message}");
         return Results.Problem(ex.Message);
     }
-});
+}
 
-app.MapPost("/generate/adres-etiketi", (PdfService pdfService, [FromBody] AdresEtiketiRequest request) =>
+app.MapPost("/generate/vade", HandleVadeRaporuAsync);
+app.MapPost("/generate/vade-rapor", HandleVadeRaporuAsync);
+
+app.MapPost("/generate/adres-etiketi", async (IPdfService pdfService, [FromBody] AdresEtiketiRequest request) =>
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        var pdfBytes = pdfService.GenerateAdresEtiketiPdf(request.Unvan, request.AdSoyad, request.Adres, request.IlIlce, request.PostaKodu, request.Telefon);
+        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : Array.Empty<byte>();
+        var pdfBytes = await pdfService.GenerateAdresEtiketiPdfBytesAsync(request.Unvan, request.AdSoyad, request.Adres, request.IlIlce, request.PostaKodu, request.Telefon);
         return Results.File(pdfBytes, "application/pdf", "AdresEtiketi.pdf");
     }
     catch (Exception ex)
@@ -579,46 +658,49 @@ app.MapPost("/generate/adres-etiketi", (PdfService pdfService, [FromBody] AdresE
     }
 });
 
-app.MapPost("/generate/finans-rapor", (PdfService pdfService, [FromBody] FinansRaporRequest request) =>
+async Task<IResult> HandleFinansRaporAsync(IPdfService pdfService, FinansRaporRequest request)
 {
     try
     {
-        pdfService.LogoBytes = (request.LogoBytes != null && request.LogoBytes.Length > 0) ? request.LogoBytes : new byte[0];
-        pdfService.ShowLogoRaporlar = request.ShowLogo;
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Finans Raporu PDF Üretiliyor: {request.Title}");
-        var pdfBytes = pdfService.GenerateFinansRaporPdf(request.Title, request.Data);
-        return Results.File(pdfBytes, "application/pdf", $"{request.Title.Replace(" ", "_")}_{DateTime.Now:ddMMyyyy}.pdf");
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var title = string.IsNullOrWhiteSpace(request.Title) ? "FİNANS RAPORU" : request.Title;
+        var pdfBytes = await pdfService.GenerateFinansRaporPdfBytesAsync(title, request.Data);
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName(title, "FinansRaporu")}_{DateTime.Now:ddMMyyyy}.pdf");
     }
     catch (Exception ex)
     {
         Console.WriteLine($"HATA (Finans Raporu PDF): {ex.Message}");
         return Results.Problem(ex.Message);
     }
-});
+}
 
-var port = Environment.GetEnvironmentVariable("PORT") ?? "5244";
+app.MapPost("/generate/finans", HandleFinansRaporAsync);
+app.MapPost("/generate/finans-rapor", HandleFinansRaporAsync);
+
 app.Run($"http://0.0.0.0:{port}");
 
-// Custom converter to handle both clean Base64, data-prefixed Base64 (data:image/...;base64,), and byte arrays
-public class ByteArrayBase64Converter : System.Text.Json.Serialization.JsonConverter<byte[]>
+// Custom converter to handle clean Base64, Data-URI Base64 (data:image/...;base64,), and byte arrays
+public class ByteArrayBase64Converter : JsonConverter<byte[]>
 {
-    public override byte[]? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+    public override byte[]? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        if (reader.TokenType == System.Text.Json.JsonTokenType.Null)
+        if (reader.TokenType == JsonTokenType.Null)
             return null;
 
-        if (reader.TokenType == System.Text.Json.JsonTokenType.String)
+        if (reader.TokenType == JsonTokenType.String)
         {
             var str = reader.GetString();
             if (string.IsNullOrWhiteSpace(str))
                 return Array.Empty<byte>();
 
             var clean = str.Trim();
-            if (clean.Contains("base64,"))
+            var base64Idx = clean.IndexOf("base64,", StringComparison.OrdinalIgnoreCase);
+            if (base64Idx >= 0)
             {
-                clean = clean.Substring(clean.IndexOf("base64,", StringComparison.OrdinalIgnoreCase) + 7);
+                clean = clean.Substring(base64Idx + 7);
             }
-            clean = clean.Replace(" ", "").Replace("\r", "").Replace("\n", "");
+            clean = clean.Replace(" ", "").Replace("\r", "").Replace("\n", "").Replace("\t", "");
+            clean = clean.Replace('-', '+').Replace('_', '/');
 
             try
             {
@@ -633,26 +715,127 @@ public class ByteArrayBase64Converter : System.Text.Json.Serialization.JsonConve
             }
         }
 
-        if (reader.TokenType == System.Text.Json.JsonTokenType.StartArray)
+        if (reader.TokenType == JsonTokenType.StartArray)
         {
             var byteList = new List<byte>();
             while (reader.Read())
             {
-                if (reader.TokenType == System.Text.Json.JsonTokenType.EndArray)
+                if (reader.TokenType == JsonTokenType.EndArray)
                     break;
-                byteList.Add(reader.GetByte());
+                if (reader.TokenType == JsonTokenType.Number && reader.TryGetByte(out var b))
+                    byteList.Add(b);
             }
             return byteList.ToArray();
         }
 
+        reader.Skip();
         return Array.Empty<byte>();
     }
 
-    public override void Write(System.Text.Json.Utf8JsonWriter writer, byte[] value, System.Text.Json.JsonSerializerOptions options)
+    public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options)
     {
         if (value == null)
             writer.WriteNullValue();
         else
             writer.WriteStringValue(Convert.ToBase64String(value));
+    }
+}
+
+// Custom converter for (string Label, decimal Value) tuples used by ReportSection.SingleBarData,
+// ReportSection.HorizontalBarData, and ReportChart.SingleData.
+// Supports {"Label": "...", "Value": ...}, {"label": "...", "value": ...}, and {"Item1": "...", "Item2": ...}.
+public class LabelValueTupleConverter : JsonConverter<(string Label, decimal Value)>
+{
+    public override (string Label, decimal Value) Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return (string.Empty, 0m);
+        }
+
+        string label = string.Empty;
+        decimal value = 0m;
+
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
+                return (label, value);
+
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                reader.Skip();
+                continue;
+            }
+
+            var propName = reader.GetString() ?? string.Empty;
+            if (!reader.Read())
+                break;
+
+            if (propName.Equals("Label", StringComparison.OrdinalIgnoreCase) ||
+                propName.Equals("Item1", StringComparison.OrdinalIgnoreCase))
+            {
+                label = reader.TokenType == JsonTokenType.String
+                    ? (reader.GetString() ?? string.Empty)
+                    : (reader.TokenType == JsonTokenType.Null ? string.Empty : ReadScalarAsString(ref reader));
+            }
+            else if (propName.Equals("Value", StringComparison.OrdinalIgnoreCase) ||
+                     propName.Equals("Item2", StringComparison.OrdinalIgnoreCase))
+            {
+                value = ReadDecimalValue(ref reader);
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        return (label, value);
+    }
+
+    public override void Write(Utf8JsonWriter writer, (string Label, decimal Value) value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("Label", value.Label ?? string.Empty);
+        writer.WriteNumber("Value", value.Value);
+        writer.WriteEndObject();
+    }
+
+    private static string ReadScalarAsString(ref Utf8JsonReader reader)
+    {
+        return reader.TokenType switch
+        {
+            JsonTokenType.Number => reader.TryGetDecimal(out var d) ? d.ToString(CultureInfo.InvariantCulture) : reader.GetDouble().ToString(CultureInfo.InvariantCulture),
+            JsonTokenType.True => "true",
+            JsonTokenType.False => "false",
+            _ => SkipAndEmpty(ref reader)
+        };
+    }
+
+    private static decimal ReadDecimalValue(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType == JsonTokenType.Number)
+        {
+            if (reader.TryGetDecimal(out var dec)) return dec;
+            if (reader.TryGetDouble(out var dbl)) return Convert.ToDecimal(dbl);
+            return 0m;
+        }
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            var s = reader.GetString();
+            if (decimal.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed))
+                return parsed;
+            if (decimal.TryParse(s, NumberStyles.Any, CultureInfo.GetCultureInfo("tr-TR"), out var parsedTr))
+                return parsedTr;
+            return 0m;
+        }
+        reader.Skip();
+        return 0m;
+    }
+
+    private static string SkipAndEmpty(ref Utf8JsonReader reader)
+    {
+        reader.Skip();
+        return string.Empty;
     }
 }
