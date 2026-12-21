@@ -371,6 +371,11 @@ public struct RaporlarView: View {
     @State private var cariList: [CariKart] = []
     @State private var selectedCariForNav: CariKart? = nil
     @State private var navigateToCariReport: Bool = false
+    @State private var directPdfPreviewItem: PDFPreviewItem? = nil
+    @State private var isOpeningDirectPDF: Bool = false
+    @State private var pendingActionMode: String = "pdf" // "pdf", "share", "table"
+    @State private var activeTableReport: ReportItemInfo? = nil
+    @State private var navigateToTableReport: Bool = false
 
     public init() {}
 
@@ -443,6 +448,31 @@ public struct RaporlarView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
+
+                // Desktop Parity: Seçili Aralık & Aktif Durum Çubuğu
+                HStack(spacing: 8) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(hex: "38BDF8"))
+                    Text("Seçili Aralık:")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color(hex: "94A3B8"))
+                    Text(activeRangeSummary)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(Color(hex: "38BDF8"))
+                        .lineLimit(1)
+                    Spacer()
+                    if isOpeningDirectPDF {
+                        ProgressView().tint(.white).scaleEffect(0.75)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Color(hex: "2563EB").opacity(0.12))
+                .cornerRadius(9)
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(hex: "3B82F6").opacity(0.35), lineWidth: 1))
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
                 .padding(.bottom, 10)
 
                 // 5 Desktop Date Filters + Selected Range Badge
@@ -557,39 +587,18 @@ public struct RaporlarView: View {
                 }
                 .padding(.bottom, 12)
 
-                // Reports List
+                // Reports List (Desktop RaporListView Parity: Direct PDF Open + Share/Print + Tablo)
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 10) {
                         ForEach(filteredReports) { rep in
-                            if rep.requiresCari {
-                                Button {
-                                    pendingReport = rep
-                                    Task { await loadCarilerForSelection() }
-                                    isCariOverlayOpen = true
-                                } label: {
-                                    reportRowContent(rep: rep)
-                                }
-                            } else {
-                                NavigationLink(
-                                    destination: RaporDetayInteractiveView(
-                                        report: rep,
-                                        dateFilter: selectedPeriod,
-                                        cariName: nil,
-                                        selectedCari: nil,
-                                        customStartDate: customStartDate,
-                                        customEndDate: customEndDate
-                                    ).enableSwipeBack()
-                                ) {
-                                    reportRowContent(rep: rep)
-                                }
-                            }
+                            reportCardView(rep: rep)
                         }
                         Spacer().frame(height: 100)
                     }
                     .padding(.horizontal, 16)
                 }
 
-                // Hidden programmatic link for Cari Hareket Dökümü after selection
+                // Hidden programmatic link for Cari Hareket Dökümü / Tablo Önizleme
                 NavigationLink(
                     destination: Group {
                         if let rep = pendingReport {
@@ -601,16 +610,33 @@ public struct RaporlarView: View {
                                 customStartDate: customStartDate,
                                 customEndDate: customEndDate
                             ).enableSwipeBack()
+                        } else if let tRep = activeTableReport {
+                            RaporDetayInteractiveView(
+                                report: tRep,
+                                dateFilter: selectedPeriod,
+                                cariName: nil,
+                                selectedCari: nil,
+                                customStartDate: customStartDate,
+                                customEndDate: customEndDate
+                            ).enableSwipeBack()
                         }
                     },
-                    isActive: $navigateToCariReport
+                    isActive: Binding(
+                        get: { navigateToCariReport || navigateToTableReport },
+                        set: { val in
+                            if !val {
+                                navigateToCariReport = false
+                                navigateToTableReport = false
+                            }
+                        }
+                    )
                 ) {
                     EmptyView()
                 }
                 .hidden()
             }
         }
-        .navigationBarHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: dataStore.currentFiscalYear) { _ in
             if selectedPeriod == "Yearly" {
                 customStartDate = RaporlarView.defaultFiscalStart()
@@ -620,6 +646,115 @@ public struct RaporlarView: View {
         .sheet(isPresented: $isCariOverlayOpen) {
             renderCariSelectionSheet()
         }
+        .sheet(item: $directPdfPreviewItem) { item in
+            #if canImport(UIKit)
+            PDFViewerModal(
+                title: item.title,
+                pdfData: item.data,
+                fileName: item.fileName
+            )
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private func reportCardView(rep: ReportItemInfo) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                triggerReportAction(rep: rep, mode: "pdf")
+            } label: {
+                reportRowContent(rep: rep)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    triggerReportAction(rep: rep, mode: "pdf")
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.text.fill")
+                        Text("Görüntüle (PDF)")
+                    }
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color(hex: "2563EB"))
+                    .cornerRadius(8)
+                }
+
+                Button {
+                    triggerReportAction(rep: rep, mode: "share")
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "printer.fill")
+                        Text("YAZDIR")
+                    }
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color(hex: "D97706"))
+                    .cornerRadius(8)
+                }
+
+                Button {
+                    triggerReportAction(rep: rep, mode: "table")
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "tablecells")
+                        Text("Tablo")
+                    }
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(Color(hex: "94A3B8"))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.06))
+                    .cornerRadius(8)
+                }
+            }
+        }
+        .padding(12)
+        .background(Color(hex: "121216"))
+        .cornerRadius(16)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private func triggerReportAction(rep: ReportItemInfo, mode: String) {
+        if rep.requiresCari {
+            pendingReport = rep
+            pendingActionMode = mode
+            Task { await loadCarilerForSelection() }
+            isCariOverlayOpen = true
+            return
+        }
+        if mode == "table" {
+            activeTableReport = rep
+            navigateToTableReport = true
+        } else {
+            openDirectReportPDF(rep: rep, cari: nil, shareOnly: mode == "share")
+        }
+    }
+
+    private func openDirectReportPDF(rep: ReportItemInfo, cari: CariKart?, shareOnly: Bool) {
+        #if canImport(UIKit)
+        Task { @MainActor in
+            isOpeningDirectPDF = true
+            let pdfData = await ReportCalculationService.shared.generateDesktopReportPDF(
+                for: rep.title,
+                filter: selectedPeriod,
+                selectedCari: cari,
+                customStart: customStartDate,
+                customEnd: customEndDate
+            )
+            isOpeningDirectPDF = false
+            let fName = "\(rep.title)_\(selectedPeriod).pdf"
+            if shareOnly {
+                PDFService.shared.sharePDF(data: pdfData, fileName: fName)
+            } else {
+                self.directPdfPreviewItem = PDFPreviewItem(title: rep.title, data: pdfData, fileName: fName)
+            }
+        }
+        #endif
     }
 
     private func themeSegmentBtn(isNavy: Bool, label: String, dotHex: String) -> some View {
@@ -702,14 +837,10 @@ public struct RaporlarView: View {
                     .multilineTextAlignment(.leading)
             }
 
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(Color(hex: "64748B"))
+            Image(systemName: "doc.richtext")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(Color(hex: rep.colorHex))
         }
-        .padding(14)
-        .background(Color(hex: "121216"))
-        .cornerRadius(16)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
     }
 
     @ViewBuilder
@@ -741,7 +872,11 @@ public struct RaporlarView: View {
                             selectedCariForNav = nil
                             isCariOverlayOpen = false
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                navigateToCariReport = true
+                                if pendingActionMode == "table" {
+                                    navigateToCariReport = true
+                                } else if let rep = pendingReport {
+                                    openDirectReportPDF(rep: rep, cari: nil, shareOnly: pendingActionMode == "share")
+                                }
                             }
                         } label: {
                             HStack {
@@ -763,7 +898,11 @@ public struct RaporlarView: View {
                                 selectedCariForNav = c
                                 isCariOverlayOpen = false
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                    navigateToCariReport = true
+                                    if pendingActionMode == "table" {
+                                        navigateToCariReport = true
+                                    } else if let rep = pendingReport {
+                                        openDirectReportPDF(rep: rep, cari: c, shareOnly: pendingActionMode == "share")
+                                    }
                                 }
                             } label: {
                                 HStack {

@@ -15,6 +15,7 @@ public struct VadeTakipView: View {
     @State private var selectedCariForEkstre: CariKart? = nil
     @State private var navigateToEkstre: Bool = false
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
+    @State private var selectedCariIds: Set<String> = []
 
     private let filters: [String] = [
         "Tümü",
@@ -294,9 +295,14 @@ public struct VadeTakipView: View {
                 .hidden()
             }
         }
-        .navigationBarHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             await loadFifoVadeData()
+        }
+        .onChange(of: DataStore.shared.currentFiscalYear) { _ in
+            Task {
+                await loadFifoVadeData()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .supabaseRealtimeDataChanged)) { _ in
             Task {
@@ -371,9 +377,17 @@ public struct VadeTakipView: View {
         let tColor = badgeColor(for: item.badgeKind)
         let sColor = statusColor(for: item.statusKind)
 
+        let isChecked = selectedCariIds.contains(item.id)
         GlassCard(cornerRadius: 14, padding: 14) {
             VStack(spacing: 10) {
                 HStack {
+                    Button {
+                        if isChecked { selectedCariIds.remove(item.id) } else { selectedCariIds.insert(item.id) }
+                    } label: {
+                        Image(systemName: isChecked ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 18))
+                            .foregroundColor(isChecked ? AppTheme.primary : AppTheme.textMuted)
+                    }
                     StatusBadge(title: item.tur, color: tColor)
                     Spacer()
                     HStack(spacing: 5) {
@@ -513,7 +527,8 @@ public struct VadeTakipView: View {
 
     private func exportVadePDF() {
         #if canImport(UIKit)
-        let targetList = filteredCards
+        let selected = filteredCards.filter { selectedCariIds.contains($0.id) }
+        let targetList = selected.isEmpty ? filteredCards : selected
         guard !targetList.isEmpty else { return }
 
         Task { @MainActor in
@@ -523,7 +538,7 @@ public struct VadeTakipView: View {
                 "Son Tahsilat / Ödeme", "Toplam Kalan", "Vadesi Geçmiş",
                 "Vade Durumu", "Tarih Dağılımı"
             ]
-            let rows: [[String]] = targetList.map { item in
+            var rows: [[String]] = targetList.map { item in
                 [
                     item.tur,
                     item.cariKod.isEmpty ? "CARİ-\(item.cariId)" : item.cariKod,
@@ -536,6 +551,14 @@ public struct VadeTakipView: View {
                     item.kirilimOzetText.isEmpty ? item.altBilgiText : item.kirilimOzetText
                 ]
             }
+            let sumKalan = targetList.reduce(0.0) { $0 + $1.acikBakiye }
+            let sumGeciken = targetList.reduce(0.0) { $0 + $1.vadesiGecmisTutar }
+            rows.append([
+                "TOPLAM", "", "\(targetList.count) Cari", "", "",
+                AppFormatters.money(sumKalan),
+                AppFormatters.money(sumGeciken),
+                "", ""
+            ])
             let subtitle = "Filtre: \(selectedFilter) · \(targetList.count) Cari"
             let data: Data
             if let remote = await PDFService.shared.fetchRemoteGenericTablePDF(
@@ -565,7 +588,8 @@ public struct VadeTakipView: View {
 
     private func exportVadeCSV() {
         #if canImport(UIKit)
-        let targetList = filteredCards
+        let selected = filteredCards.filter { selectedCariIds.contains($0.id) }
+        let targetList = selected.isEmpty ? filteredCards : selected
         guard !targetList.isEmpty else { return }
 
         let bom = "\u{FEFF}"

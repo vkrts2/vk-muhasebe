@@ -1191,6 +1191,26 @@ public final class ReportCalculationService {
             emptyRow[0] = "Kayıt bulunamadı"
             safeRows = [emptyRow]
         }
+        var section: [String: Any] = [
+            "Title": rTitle,
+            "Headers": rHeaders,
+            "Rows": safeRows,
+            "NewPage": false
+        ]
+        attachChartData(to: &section, reportTitle: reportTitle, rows: safeRows)
+        let hasCharts = !(section["ChartData"] as? [[String: Any]] ?? []).isEmpty
+            || !(section["SingleBarData"] as? [[String: Any]] ?? []).isEmpty
+            || !(section["HorizontalBarData"] as? [[String: Any]] ?? []).isEmpty
+            || !(section["ExtraCharts"] as? [[String: Any]] ?? []).isEmpty
+
+        if hasCharts {
+            let cleanTitle = rTitle.uppercased(with: Locale(identifier: "tr_TR"))
+            if let remoteConsolidated = await PDFService.shared.fetchRemoteConsolidatedReportPDF(title: cleanTitle, sections: [section]) {
+                return remoteConsolidated
+            }
+            return PDFService.shared.generateConsolidatedReportPDF(title: cleanTitle, sections: [section])
+        }
+
         if let remoteData = await PDFService.shared.fetchRemoteGenericTablePDF(
             title: rTitle,
             headers: rHeaders,
