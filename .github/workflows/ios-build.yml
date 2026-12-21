@@ -23,8 +23,9 @@ jobs:
 
       - name: 🛠️ Select Xcode Version
         run: |
+          ls -d /Applications/Xcode*.app || true
           SELECTED=""
-          for x in /Applications/Xcode_16*.app /Applications/Xcode_15*.app /Applications/Xcode.app; do
+          for x in /Applications/Xcode.app $(ls -rd /Applications/Xcode_16*.app /Applications/Xcode_15*.app 2>/dev/null); do
             if [ -d "$x" ]; then
               sudo xcode-select -s "$x/Contents/Developer"
               if xcodebuild -showsdks | grep -q "iphoneos"; then
@@ -60,6 +61,10 @@ jobs:
       - name: 🔨 Archive iOS App (ARM64 Generic Device)
         working-directory: ErmayMuhasebe.iOS
         run: |
+          if xcodebuild -project ErmayMobil.xcodeproj -scheme ErmayMobil -showdestinations 2>&1 | grep -q "is not installed"; then
+            echo "iOS platform runtime not installed, downloading..."
+            xcodebuild -downloadPlatform iOS
+          fi
           set -o pipefail
           xcodebuild -project ErmayMobil.xcodeproj \
             -scheme ErmayMobil \
