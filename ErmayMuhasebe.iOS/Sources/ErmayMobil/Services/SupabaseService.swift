@@ -147,8 +147,14 @@ public final class SupabaseService: ObservableObject, @unchecked Sendable {
             sortedStrings = yearsSet.sorted(by: >).map { String($0) }
         }
 
+        let savedSelection = (UserDefaults.standard.string(forKey: "supabase_active_fiscal_year") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedActive: String
-        if let active = cloudActiveYear, sortedStrings.contains(String(active)) {
+        if !savedSelection.isEmpty && sortedStrings.contains(self.activeFiscalYear) {
+            resolvedActive = self.activeFiscalYear
+        } else if !savedSelection.isEmpty && sortedStrings.contains(savedSelection) {
+            resolvedActive = savedSelection
+        } else if let active = cloudActiveYear, sortedStrings.contains(String(active)) {
             resolvedActive = String(active)
         } else if sortedStrings.contains(self.activeFiscalYear) {
             resolvedActive = self.activeFiscalYear
