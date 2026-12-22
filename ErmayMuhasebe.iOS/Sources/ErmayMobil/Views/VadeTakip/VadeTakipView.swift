@@ -406,9 +406,7 @@ public struct VadeTakipView: View {
 
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Button {
-                            openCariEkstre(for: item)
-                        } label: {
+                        NavigationLink(destination: ekstreDestination(for: item)) {
                             Text(item.cariAdi)
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundColor(Color(hex: "60A5FA"))
@@ -463,9 +461,7 @@ public struct VadeTakipView: View {
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppTheme.warning.opacity(0.35), lineWidth: 1))
                     }
 
-                    Button {
-                        openCariEkstre(for: item)
-                    } label: {
+                    NavigationLink(destination: ekstreDestination(for: item)) {
                         HStack(spacing: 5) {
                             Text("Ekstre")
                             Image(systemName: "arrow.right")
@@ -494,6 +490,30 @@ public struct VadeTakipView: View {
                 }
             }
         }
+    }
+
+    private func resolvedLocalCari(for item: CariVadeSummary) -> CariKart {
+        let baseCari = item.cari
+        if let storeMatch = DataStore.shared.cariler.first(where: {
+            $0.id == baseCari.id ||
+            (!(baseCari.syncGuid ?? "").isEmpty && $0.syncGuid == baseCari.syncGuid)
+        }) {
+            return storeMatch
+        }
+        return baseCari
+    }
+
+    @ViewBuilder
+    private func ekstreDestination(for item: CariVadeSummary) -> some View {
+        CariDetailView(
+            cari: resolvedLocalCari(for: item),
+            onUpdate: { _ in
+                Task { await loadFifoVadeData() }
+            },
+            onDelete: { _ in
+                Task { await loadFifoVadeData() }
+            }
+        )
     }
 
     private func openCariEkstre(for item: CariVadeSummary) {
