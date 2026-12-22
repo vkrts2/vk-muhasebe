@@ -39,7 +39,7 @@ public struct SiparisFormView: View {
     public var initialKalemler: [SiparisKalem]?
     public var onSave: ((Siparis) -> Void)?
     
-    @State private var siparisNo: String = "MB-SIP-\(Int.random(in: 100000...999999))"
+    @State private var siparisNo: String = "MBL-SIP-\(Int.random(in: 100000...999999))"
     @State private var siparisTuruSelection: String = "Satış Siparişi" // "Satış Siparişi" (ALINAN) | "Alış Siparişi" (VERILEN)
     @State private var durum: String = "Bekliyor"
     @State private var oncelik: String = "Orta"
@@ -739,7 +739,7 @@ public struct SiparisFormView: View {
         if isEditing {
             finalSiparisNo = trimmedNo
         } else {
-            finalSiparisNo = trimmedNo.hasPrefix("MB-") ? trimmedNo : "MB-\(trimmedNo)"
+            finalSiparisNo = (trimmedNo.hasPrefix("MBL-") || trimmedNo.hasPrefix("MB-")) ? trimmedNo : "MBL-\(trimmedNo)"
         }
         let turCode = resolvedSiparisTuruCode
         let iskontoToplamVal = editingSiparis?.iskontoToplami ?? 0.0

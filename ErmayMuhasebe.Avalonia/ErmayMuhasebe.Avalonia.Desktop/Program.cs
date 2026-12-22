@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -50,18 +50,7 @@ sealed class Program
                 }
             }
 
-            // Initialize SQLite SQLCipher native library at the very beginning
-            try
-            {
-                SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_e_sqlcipher());
-                SQLitePCL.Batteries_V2.Init();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[CRITICAL PROGRAM SQLITE INIT ERROR]: {ex}");
-            }
-
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args ?? Array.Empty<string>());
         }
         catch (Exception ex)
         {
@@ -79,6 +68,9 @@ sealed class Program
                          $"Details:\n{ex}\n" +
                          $"==================================\n";
 
+        // Log to persistent daily AppLogger
+        AppLogger.Error("DesktopProgram", $"Fatal crash ({type})", ex);
+
         // Log to local directory
         try
         {
@@ -95,15 +87,18 @@ sealed class Program
         catch { }
 
         // Log to Desktop
-        try
+        if (showDialog)
         {
-            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-            if (!string.IsNullOrEmpty(desktop))
+            try
             {
-                File.WriteAllText(Path.Combine(desktop, "ermay_crash.txt"), logContent);
+                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                if (!string.IsNullOrEmpty(desktop))
+                {
+                    File.WriteAllText(Path.Combine(desktop, "ermay_crash.txt"), logContent);
+                }
             }
+            catch { }
         }
-        catch { }
 
         // Show Native MessageBox on Windows only for fatal crashes
         if (showDialog && OperatingSystem.IsWindows())
@@ -137,7 +132,7 @@ sealed class Program
         Log("[VK Clean Install CLI] Starting comprehensive clean install reset...");
         try
         {
-            ErmayMuhasebe.Services.DatabaseService.IsResetting = true;
+            AppLifecycleState.IsResetting = true;
 
             string? cliUrl = null;
             string? cliKey = null;
@@ -218,85 +213,104 @@ sealed class Program
                 }
             }
 
-            // 1. Purge Supabase Cloud Tables (Unconditional across all tenants)
+            // 1. Save Supabase config cleanly to LocalSettingsService (no local SQLite DB creation)
             if (!string.IsNullOrEmpty(cliUrl) && !string.IsNullOrEmpty(cliKey))
             {
                 try
                 {
-                    Log($"[VK Clean Install CLI] Connecting to Supabase: {cliUrl}...");
-                    var yearCtx = new YearContext();
-                    var sync = new CloudSyncService(yearCtx);
-                    sync.SaveConfig(cliUrl, cliKey);
-
-                    // 1.a: Call PostgreSQL SECURITY DEFINER RPC `factory_reset_all_tables` (atomic server-side wipe)
-                    Log("[VK Clean Install CLI] Invoking factory_reset_all_tables RPC on Supabase...");
-                    try
+                    Log($"[VK Clean Install CLI] Saving Supabase configuration for {cliUrl}...");
+                    var settings = new LocalSettingsService();
+                    var cfg = settings.GetCloudConfig();
+                    cfg.BaseUrl = cliUrl.Trim().TrimEnd('/');
+                    if (cfg.BaseUrl.EndsWith("/rest/v1", StringComparison.OrdinalIgnoreCase))
+                        cfg.BaseUrl = cfg.BaseUrl[..^"/rest/v1".Length].TrimEnd('/');
+                    cfg.AuthSecret = cliKey.Trim();
+                    cfg.IsActive = true;
+                    cfg.IsAutoSyncEnabled = true;
+                    settings.SaveCloudConfig(cfg);
+                    if (!string.IsNullOrWhiteSpace(cliTenant))
                     {
-                        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-                        string cleanUrl = CloudSyncService.CleanSupabaseUrl(cliUrl);
-                        var rpcReq = new HttpRequestMessage(HttpMethod.Post, $"{cleanUrl}/rest/v1/rpc/factory_reset_all_tables");
-                        rpcReq.Headers.Add("apikey", cliKey);
-                        rpcReq.Headers.Add("Authorization", $"Bearer {cliKey}");
-                        rpcReq.Content = new StringContent("{\"p_tenant_id\":null}", Encoding.UTF8, "application/json");
-                        var rpcResp = httpClient.Send(rpcReq);
-                        Log($"[VK Clean Install CLI] factory_reset_all_tables RPC status: {rpcResp.StatusCode}");
-                    }
-                    catch (Exception rpcEx)
-                    {
-                        Log($"[VK Clean Install CLI] factory_reset_all_tables RPC note: {rpcEx.Message}");
+                        settings.SaveTenantId(cliTenant);
                     }
 
-                    // 1.b: Execute comprehensive REST deletion wave across all operational tables
-                    Log("[VK Clean Install CLI] Executing comprehensive REST table purge on Supabase...");
-                    sync.ClearCloudTablesAsync("all").GetAwaiter().GetResult();
+                    // In first_install mode or clean install, soft-delete all previous operational tables & users
+                    var supa = new SupabaseDataClient(httpClient: null, settingsService: settings);
+                    supa.Configure(cfg.BaseUrl, cfg.AuthSecret, string.IsNullOrWhiteSpace(cliTenant) ? Data.Constants.DefaultEnterpriseTenant : cliTenant);
+                    supa.ClearDiskCache();
 
-                    if (!string.IsNullOrEmpty(cliTenant) && cliTenant != "default" && cliTenant != "all")
-                    {
-                        sync.ClearCloudTablesAsync(cliTenant).GetAwaiter().GetResult();
-                    }
+                    bool isFirstInstall = string.Equals(cliMode, "first_install", StringComparison.OrdinalIgnoreCase);
 
-                    // 1.c: Mode check for kullanicilar (user accounts)
-                    if (string.Equals(cliMode, "first_install", StringComparison.OrdinalIgnoreCase))
+                    // KRİTİK GÜVENLİK KİLİDİ: Yalnızca 'first_install' (İlk Kurulum / Yeni Şirket) modunda bulut tabloları sıfırlanır.
+                    // 'existing_company' (2. Bilgisayar / İş PC) modunda buluttaki (Supabase) mali yıl, cari, portföy vb. veriler ASLA silinmez!
+                    if (isFirstInstall)
                     {
-                        Log("[VK Clean Install CLI] Mode is first_install: cleaning old test users from kullanicilar...");
                         try
                         {
-                            var oldUsers = new[] { "vkrts1992@gmail.com", "v.karatas3458@gmail.com", "volkan", "volkan1", "vkrts02@gmail.com" };
-                            foreach (var u in oldUsers)
+                            supa.RpcAsync("factory_reset_tenant_atomic", new
                             {
-                                try
-                                {
-                                    using var delReq = new HttpRequestMessage(HttpMethod.Delete, $"{CloudSyncService.CleanSupabaseUrl(cliUrl)}/rest/v1/kullanicilar?username=eq.{Uri.EscapeDataString(u)}");
-                                    delReq.Headers.Add("apikey", cliKey);
-                                    delReq.Headers.Add("Authorization", $"Bearer {cliKey}");
-                                    delReq.Headers.TryAddWithoutValidation("Prefer", "return=minimal");
-                                    using var delClient = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                                    delClient.Send(delReq);
-                                }
-                                catch { }
-                            }
+                                p_tenant_id = supa.CurrentTenantId,
+                                p_factory_reset_password = string.Empty,
+                                p_keep_users = false
+                            }, idempotentRetry: false).GetAwaiter().GetResult();
+                            Log("[VK Clean Install CLI] factory_reset_tenant_atomic RPC completed.");
                         }
-                        catch { }
+                        catch
+                        {
+                            // Fallback if 08_MIGRATION RPC is not yet in schema cache
+                        }
+
+                        string[] operationalTables =
+                        {
+                            "fatura_detaylar", "fatura_kalemleri", "faturalar",
+                            "cari_hareketler", "stok_hareketler", "kasa_hareketler", "banka_hareketler",
+                            "siparis_detaylar", "siparisler", "teklif_detaylar", "teklifler",
+                            "stok_sayim_detaylari", "stok_sayim_fisileri",
+                            "cekler", "senetler", "kredi_karti_islemler", "eft_islemler",
+                            "musteri_takip_detaylar", "musteri_takip_klasorler",
+                            "portfoy_kartlar", "notlar", "gorevler", "belge_arsiv",
+                            "satis_hedefleri", "haftalik_satis_hedefleri", "yillik_satis_hedefleri",
+                            "stok_gruplar", "cariler", "stoklar", "bankalar", "kasalar", "mali_yillar"
+                        };
+
+                        foreach (var tbl in operationalTables)
+                        {
+                            try
+                            {
+                                supa.SoftDeleteWhereAsync(tbl, "id=not.is.null").GetAwaiter().GetResult();
+                                Log($"[VK Clean Install CLI] Soft-deleted rows in {tbl}.");
+                            }
+                            catch { }
+                        }
+
+                        Log("[VK Clean Install CLI] Mode is first_install: soft-deleting all previous users from kullanicilar...");
+                        try
+                        {
+                            supa.SoftDeleteWhereAsync("kullanicilar", "is_deleted=is.false").GetAwaiter().GetResult();
+                            Log("[VK Clean Install CLI] All previous users in kullanicilar successfully deactivated.");
+                        }
+                        catch (Exception delEx)
+                        {
+                            Log($"[VK Clean Install CLI] Soft-delete error: {delEx.Message}");
+                        }
                     }
                     else
                     {
-                        Log("[VK Clean Install CLI] Mode is existing_company: registered users in kullanicilar preserved.");
+                        Log("[VK Clean Install CLI] Mode is existing_company: cloud data & registered users preserved (only local cache cleared).");
                     }
 
-                    Log("[VK Clean Install CLI] Supabase tables completely purged.");
+                    supa.ClearDiskCache();
                 }
                 catch (Exception ex)
                 {
-                    Log($"[VK Clean Install CLI] Supabase purge error: {ex.Message}");
+                    Log($"[VK Clean Install CLI] Supabase config error: {ex.Message}");
                 }
             }
             else
             {
-                Log("[VK Clean Install CLI] No Supabase credentials found to purge cloud tables.");
+                Log("[VK Clean Install CLI] No Supabase credentials found.");
             }
 
-            // 2. Delete all local SQLite databases and temporary WAL/SHM files
-            try { SQLite.SQLiteAsyncConnection.ResetPool(); } catch { }
+            // 2. Clean any legacy SQLite files & session caches from disk
             GC.Collect();
             GC.WaitForPendingFinalizers();
 
@@ -306,78 +320,42 @@ sealed class Program
                 foreach (var f in files)
                 {
                     var name = Path.GetFileName(f).ToLowerInvariant();
-                    // Match .db, .db3, .wal, .shm, and session cache files
-                    if (name.Contains(".db") || name.EndsWith(".wal") || name.EndsWith(".shm") || 
-                        name == "login_settings.txt" || name.StartsWith("notifications_") || 
-                        name.StartsWith("dismissed_alerts_"))
+                    if (name.Contains(".db") || name.EndsWith(".wal") || name.EndsWith(".shm") ||
+                        name == "login_settings.txt" || name == "theme_settings.json" || name == "ermay_local_settings.json" ||
+                        name.StartsWith("notifications_") || name.StartsWith("dismissed_alerts_") ||
+                        name == "clean_install_pending.flag")
                     {
-                        try 
+                        try
                         {
-                            // Truncate file first in case file handles are lingering
-                            try
-                            {
-                                using (var fs = new FileStream(f, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
-                                {
-                                    fs.SetLength(0);
-                                    fs.Flush();
-                                }
-                            }
-                            catch { }
-
-                            File.Delete(f); 
-                            Log($"[VK Clean Install CLI] Deleted local file: {name}");
-                        } 
-                        catch (Exception delEx) 
+                            File.Delete(f);
+                            Log($"[VK Clean Install CLI] Deleted local cache/legacy file: {name}");
+                        }
+                        catch (Exception delEx)
                         {
                             Log($"[VK Clean Install CLI] Failed to delete {name}: {delEx.Message}");
                         }
                     }
                 }
+
+                string roCacheDir = Path.Combine(appDir, "readonly_cache");
+                if (Directory.Exists(roCacheDir))
+                {
+                    try
+                    {
+                        Directory.Delete(roCacheDir, recursive: true);
+                        Log("[VK Clean Install CLI] Deleted readonly_cache directory.");
+                    }
+                    catch { }
+                }
             }
 
-            // Leave clean_install_pending.flag so the desktop app doesn't pull stale cloud data on first launch
-            try
+            string legacyThemePath = Path.Combine(localAppData, "theme_settings.json");
+            if (File.Exists(legacyThemePath))
             {
-                var flag1 = Path.Combine(appDir, "clean_install_pending.flag");
-                File.WriteAllText(flag1, "PENDING");
-                var flag2 = Path.Combine(localAppData, "clean_install_pending.flag");
-                File.WriteAllText(flag2, "PENDING");
-                Log("[VK Clean Install CLI] Written clean_install_pending.flag for first launch protection.");
-            }
-            catch { }
-
-            // 3. Re-create empty SQLite schema (all tables intact, 0 rows)
-            try
-            {
-                SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_e_sqlcipher());
-                SQLitePCL.Batteries_V2.Init();
-                ErmayMuhasebe.Services.DatabaseService.IsResetting = false;
-                CloudSyncService.DisableCloudSync = true;
-
-                var dbPath = Path.Combine(appDir, $"ermay_{DateTime.Now.Year}_tenant_ermay_master.db");
-                var dbSvc = new DatabaseService(new YearContext(), dbPath) { IsTestMode = true };
-                dbSvc.InitializeAsync(dbPath).GetAwaiter().GetResult();
-
-                var globalConn = dbSvc.GetGlobalConnection().GetConnection();
-                globalConn.CreateTable<ErmayMuhasebe.Models.User>();
-                globalConn.CreateTable<ErmayMuhasebe.Models.FirmaProfili>();
-                globalConn.Execute("DELETE FROM [User];");
-                globalConn.Execute("DELETE FROM [FirmaProfili];");
-
-                dbSvc.WipeAllLocalTablesAsync().GetAwaiter().GetResult();
-                var syncConn = new SQLite.SQLiteConnection(new SQLite.SQLiteConnectionString(dbPath, SQLite.SQLiteOpenFlags.ReadWrite | SQLite.SQLiteOpenFlags.FullMutex, true, key: ErmayMuhasebe.Data.Constants.DatabasePassword));
-                syncConn.Execute("DELETE FROM [FirmaProfili];");
-                var tableCount = syncConn.ExecuteScalar<int>("SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';");
-                syncConn.Close();
-                dbSvc.CloseConnectionAsync().GetAwaiter().GetResult();
-                Log($"[VK Clean Install CLI] Initialized empty SQLite schema with {tableCount} tables (0 rows).");
-            }
-            catch (Exception schemaInitEx)
-            {
-                Log($"[VK Clean Install CLI] SQLite schema init note: {schemaInitEx.Message}");
+                try { File.Delete(legacyThemePath); } catch { }
             }
 
-            Log("[VK Clean Install CLI] Clean install completed successfully.");
+            Log("[VK Clean Install CLI] Direct PostgreSQL clean setup completed successfully.");
         }
         catch (Exception ex)
         {
@@ -385,7 +363,7 @@ sealed class Program
         }
         finally
         {
-            ErmayMuhasebe.Services.DatabaseService.IsResetting = false;
+            AppLifecycleState.IsResetting = false;
         }
     }
 

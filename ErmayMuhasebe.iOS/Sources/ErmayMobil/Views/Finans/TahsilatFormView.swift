@@ -252,7 +252,7 @@ public struct TahsilatFormView: View {
         }
         isSaving = true
         errorMessage = nil
-        let docNo = isTahsilat ? "MB-THS-\(Int.random(in: 1000...9999))" : "MB-TED-\(Int.random(in: 1000...9999))"
+        let docNo = isTahsilat ? "MBL-THST-\(Int.random(in: 1000...9999))" : "MBL-ÖDM-\(Int.random(in: 1000...9999))"
         let desc = aciklama.isEmpty ? (isTahsilat ? "Tahsilat İşlemi" : "Ödeme İşlemi") : aciklama
         let dateStr = AppFormatters.isoDate.string(from: tarih)
         

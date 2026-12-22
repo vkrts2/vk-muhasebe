@@ -11,12 +11,12 @@
         <Border Width="50" Height="50" CornerRadius="15" Background="rgba(16, 185, 129, 0.15)">
           <ic:SymbolIcon Symbol="ArrowSwap" Foreground="#10B981" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
         </Border>
-        <TextBlock Text="Döviz Dönüştürücü ve Varlık Analizi" FontSize="28" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <TextBlock Text="Döviz Dönüştürücü ve Varlık Analizi" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Text="Tüm döviz varlıklarınızın toplam değerini görün ve istediğiniz para birimine dönüştürün." FontSize="15" Foreground="#9CA3AF" Margin="65,0,0,0"/>
+      <TextBlock Text="Tüm döviz varlıklarınızın toplam değerini görün ve istediğiniz para birimine dönüştürün." FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}" Margin="65,0,0,0"/>
     </StackPanel>
 
-    <Grid Grid.Row="1" ColumnDefinitions="*, 400">
+    <Grid Grid.Row="1" ColumnDefinitions="*, 400" ColumnSpacing="20">
       <!-- Assets List -->
       <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="10" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
          <DataGrid ItemsSource="{Binding Varliklar}" AutoGenerateColumns="False" IsReadOnly="True" GridLinesVisibility="Horizontal">
@@ -32,30 +32,30 @@
       <!-- Conversion Side -->
       <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" VerticalAlignment="Top">
          <StackPanel Spacing="25">
-            <TextBlock Text="Dönüşüm Hesabı" FontSize="18" FontWeight="SemiBold" Foreground="White"/>
+            <TextBlock Text="Dönüşüm Hesabı" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
             
             <StackPanel Spacing="10">
-               <TextBlock Text="Toplam Değer (TRY)" Foreground="#9CA3AF" FontSize="13"/>
+               <TextBlock Text="Toplam Değer (TRY)" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13"/>
                <TextBlock Text="{Binding ToplamTry, StringFormat={}{0:N2} TL}" FontSize="24" FontWeight="Bold" Foreground="#10B981"/>
             </StackPanel>
 
             <Separator Background="{DynamicResource BorderColor}"/>
 
             <StackPanel Spacing="8">
-               <TextBlock Text="Hedef Döviz Kodu" Foreground="#9CA3AF" FontSize="12"/>
+               <TextBlock Text="Hedef Döviz Kodu" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
                <TextBox Text="{Binding HedefDovizKodu}"/>
             </StackPanel>
 
             <StackPanel Spacing="8">
-               <TextBlock Text="Hedef Kur (TRY Bazlı)" Foreground="#9CA3AF" FontSize="12"/>
+               <TextBlock Text="Hedef Kur (TRY Bazlı)" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
                <NumericUpDown Value="{Binding HedefDovizKuru}"  Minimum="0.0001"/>
             </StackPanel>
 
             <Border Background="rgba(96, 165, 250, 0.15)" CornerRadius="12" Padding="25" Margin="0,10,0,0">
                <StackPanel Spacing="10" HorizontalAlignment="Center">
-                  <TextBlock Text="DÖNÜŞTÜRÜLMÜŞ TUTAR" FontSize="12" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
+                  <TextBlock Text="DÖNÜŞTÜRÜLMÜŞ TUTAR" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center"/>
                   <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                    <TextBlock Text="{Binding DonusturulmusTutar, StringFormat={}{0:N2}}" FontSize="32" FontWeight="Black" Foreground="White"/>
+                    <TextBlock Text="{Binding DonusturulmusTutar, StringFormat={}{0:N2}}" FontSize="32" FontWeight="Black" Foreground="{DynamicResource TextBrush}"/>
                     <TextBlock Text="{Binding HedefDovizKodu}" FontSize="18" Foreground="#60A5FA" VerticalAlignment="Bottom" Margin="0,0,0,5"/>
                   </StackPanel>
                </StackPanel>

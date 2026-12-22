@@ -18,7 +18,7 @@ public partial class DovizOtomasyonViewModel : ViewModelBase
     [ObservableProperty] private bool _isOtomatikGuncellemeDurumu = true;
     [ObservableProperty] private string _guncellemeAraligi = "Her Saat"; // Her Saat, Günde 1, Açılışta
     [ObservableProperty] private DateTime? _sonGuncelleme;
-    [ObservableProperty] private string _kaynak = "TCMB (Türkiye Cumhuriyet Merkez Bankası)";
+    [ObservableProperty] private string _kaynak = "Doviz.com Canlı Piyasa & TCMB";
     [ObservableProperty] private string _statusMessage = "Sistem aktif, bir sonraki güncelleme bekleniyor.";
     
     [ObservableProperty]
@@ -28,7 +28,27 @@ public partial class DovizOtomasyonViewModel : ViewModelBase
     {
         _dovizService = dovizService;
         _uow = uow;
-        SonGuncelleme = DateTime.Now.AddMinutes(-45);
+        SonGuncelleme = DateTime.Now;
+        _dovizService.OnLiveRatesUpdated += () =>
+        {
+            _ = InvokeOnUIThreadAsync(() =>
+            {
+                var snap = _dovizService.GetLiveMemoryRatesSnapshot()
+                    .Where(x => x.Kod is "USD" or "EUR" or "GA" or "BRENT" or "GBP")
+                    .ToList();
+                if (snap.Count > 0)
+                {
+                    Kurlar = new ObservableCollection<DovizKur>(snap);
+                    SonGuncelleme = DateTime.Now;
+                    StatusMessage = "Canlı akış aktif (wss://socket.doviz.com).";
+                }
+            });
+        };
+        _ = LoadKurlarAsync();
+    }
+
+    public override void OnNavigatedTo()
+    {
         _ = LoadKurlarAsync();
     }
 
@@ -38,24 +58,33 @@ public partial class DovizOtomasyonViewModel : ViewModelBase
         try 
         {
             StatusMessage = "Kurlar güncelleniyor...";
-            try
+            var snap = _dovizService.GetLiveMemoryRatesSnapshot()
+                .Where(x => x.Kod is "USD" or "EUR" or "GA" or "BRENT" or "GBP")
+                .ToList();
+            if (snap.Count == 0)
             {
-                // Try to update from Web
-                await _dovizService.UpdateRatesFromTcmbAsync();
+                try
+                {
+                    await _dovizService.UpdateRatesFromDovizComAsync();
+                    snap = _dovizService.GetLiveMemoryRatesSnapshot()
+                        .Where(x => x.Kod is "USD" or "EUR" or "GA" or "BRENT" or "GBP")
+                        .ToList();
+                }
+                catch { }
             }
-            catch (Exception ex)
+
+            if (snap.Count == 0)
             {
-                System.Diagnostics.Debug.WriteLine($"TCMB Update Failed: {ex.Message}");
-                // Continue to load local data
+                snap = (await _uow.DovizKurlari.GetLatestAsync())
+                    .Where(x => x.Kod == "USD" || x.Kod == "EUR" || x.Kod == "GA" || x.Kod == "BRENT" || x.Kod == "GBP")
+                    .ToList();
             }
-        
-            var guncelKurlar = (await _uow.DovizKurlari.GetLatestAsync())
-                              .Where(x => x.Kod == "USD" || x.Kod == "EUR" || x.Kod == "GBP")
-                              .ToList();
-            Kurlar = new ObservableCollection<DovizKur>(guncelKurlar);
-            
+
+            Kurlar = new ObservableCollection<DovizKur>(snap);
             SonGuncelleme = DateTime.Now;
-            StatusMessage = "Güncelleme başarıyla tamamlandı.";
+            StatusMessage = _dovizService.IsLiveSocketConnected
+                ? "Canlı akış aktif (wss://socket.doviz.com)."
+                : "Güncelleme başarıyla tamamlandı.";
         }
         catch (Exception ex)
         {

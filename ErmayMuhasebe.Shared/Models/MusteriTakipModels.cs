@@ -1,13 +1,14 @@
-using SQLite;
 using System;
 
 namespace ErmayMuhasebe.Models
 {
-    public class MusteriTakipKlasor : ITenantEntity
+    public class MusteriTakipKlasor : ITenantEntity, IBaseEntity
     {
-        [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
         public string TenantId { get; set; } = "default";
+        public string Uuid { get; set; } = Guid.NewGuid().ToString();
+        public long Version { get; set; } = 1;
+        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
         public int CariId { get; set; }
         public string CariUnvan { get; set; } = string.Empty;
         public string? CariKod { get; set; }
@@ -19,13 +20,16 @@ namespace ErmayMuhasebe.Models
         public DateTime SonIslemTarihi { get; set; } = DateTime.Now;
         public string? Aciklama { get; set; }
         public bool IsDeleted { get; set; }
+        public DateTime? DeletedAt { get; set; }
     }
 
-    public class MusteriTakipDetay : ITenantEntity
+    public class MusteriTakipDetay : ITenantEntity, IBaseEntity
     {
-        [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
         public string TenantId { get; set; } = "default";
+        public string Uuid { get; set; } = Guid.NewGuid().ToString();
+        public long Version { get; set; } = 1;
+        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
         public int KlasorId { get; set; }
         public int CariId { get; set; }
         public string Baslik { get; set; } = string.Empty;
@@ -37,5 +41,6 @@ namespace ErmayMuhasebe.Models
         public string? GorselBase64 { get; set; }
         public DateTime Tarih { get; set; } = DateTime.Now;
         public bool IsDeleted { get; set; }
+        public DateTime? DeletedAt { get; set; }
     }
 }

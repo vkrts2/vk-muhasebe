@@ -13,10 +13,10 @@ namespace ErmayMuhasebe.Services
     {
         private readonly HttpClient _http;
         
-        // Bu anahtarlar normalde Settings'den gelecek, şimdilik placeholder.
-        public string ExchangeRateApiKey { get; set; } = "82eb1525975168e961cf7904";
-        public string PositionStackApiKey { get; set; } = "e56ae2923409f7a5e646314532dc24e6"; 
-        public string EmailableApiKey { get; set; } = "live_0a28e1372851b76d24a0";
+        // API anahtarları kullanıcı tarafından Ayarlar ekranından tanımlanır (gömülü anahtar tutulmaz).
+        public string ExchangeRateApiKey { get; set; } = "";
+        public string PositionStackApiKey { get; set; } = ""; 
+        public string EmailableApiKey { get; set; } = "";
 
         public ExternalApiService(HttpClient http)
         {
@@ -75,7 +75,7 @@ namespace ErmayMuhasebe.Services
             try
             {
                 if (string.IsNullOrEmpty(PositionStackApiKey)) return null;
-                var url = $"http://api.positionstack.com/v1/forward?access_key={PositionStackApiKey}&query={Uri.EscapeDataString(address)}&limit=1";
+                var url = $"https://api.positionstack.com/v1/forward?access_key={Uri.EscapeDataString(PositionStackApiKey)}&query={Uri.EscapeDataString(address)}&limit=1";
                 var response = await _http.GetFromJsonAsync<JsonElement>(url);
                 var data = response.GetProperty("data");
                 if (data.GetArrayLength() > 0)

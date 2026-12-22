@@ -7,6 +7,8 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using CommunityToolkit.Mvvm.Messaging;
+using ErmayMuhasebe.Avalonia.Messages;
 
 namespace ErmayMuhasebe.Avalonia.ViewModels;
 
@@ -26,6 +28,12 @@ public partial class StokSayimViewModel : ViewModelBase
     public StokSayimViewModel(IUnitOfWork uow)
     {
         _uow = uow;
+
+        WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(async () => await LoadFislerAsync());
+        });
+
         _ = LoadFislerAsync();
     }
 

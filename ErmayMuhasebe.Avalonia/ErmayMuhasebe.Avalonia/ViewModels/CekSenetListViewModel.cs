@@ -13,7 +13,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels;
 
 public partial class CekSenetListViewModel : ErmayMuhasebe.Shared.ViewModels.CekSenetListViewModel
 {
-    public CekSenetListViewModel(IUnitOfWork uow, IPdfService pdfService) : base(uow, pdfService)
+    public CekSenetListViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null) : base(uow, pdfService, yearContext)
     {
         WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
         {

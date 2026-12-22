@@ -73,9 +73,10 @@ public partial class FinansViewModel : ViewModelBase
             _ => DashboardViewModel
         };
 
-        if (CurrentFinansPage != newPage)
+        bool changed = !ReferenceEquals(CurrentFinansPage, newPage);
+        CurrentFinansPage = newPage;
+        if (!changed)
         {
-            CurrentFinansPage = newPage;
             CurrentFinansPage?.OnNavigatedTo();
         }
     }
@@ -83,5 +84,20 @@ public partial class FinansViewModel : ViewModelBase
     partial void OnCurrentFinansPageChanged(ErmayMuhasebe.Shared.ViewModels.ViewModelBase? value)
     {
         value?.OnNavigatedTo();
+    }
+
+    public bool HandleBack()
+    {
+        if (CurrentFinansPage is KasaDetayViewModel)
+        {
+            CurrentFinansPage = NakitViewModel;
+            return true;
+        }
+        if (CurrentFinansPage != null && CurrentFinansPage != DashboardViewModel)
+        {
+            CurrentFinansPage = DashboardViewModel;
+            return true;
+        }
+        return false;
     }
 }

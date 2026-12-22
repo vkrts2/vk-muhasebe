@@ -1,8 +1,13 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ErmayMuhasebe.Services;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
 
 namespace ErmayMuhasebe.Avalonia.ViewModels;
 
@@ -10,6 +15,8 @@ public record DurakItem(string Isim, string Adres, string Saat, bool ZiyaretEdil
 
 public partial class RotaPlanlamaViewModel : ViewModelBase
 {
+    private readonly IFileService? _fileService;
+
     [ObservableProperty] private ObservableCollection<DurakItem> _duraklar = new();
     [ObservableProperty] private string _ekipAdi = "Batı Dağıtım Ekibi";
     
@@ -18,11 +25,15 @@ public partial class RotaPlanlamaViewModel : ViewModelBase
     [ObservableProperty] private string _yeniDurakAdres = "";
     [ObservableProperty] private string _yeniDurakSaat = "09:00";
 
-    private string _filePath;
+    private readonly string _filePath;
 
-    public RotaPlanlamaViewModel()
+    public RotaPlanlamaViewModel() : this(null) { }
+
+    [ActivatorUtilitiesConstructor]
+    public RotaPlanlamaViewModel(IFileService? fileService = null)
     {
-        _filePath = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "ErmayRoutes.json");
+        _fileService = fileService;
+        _filePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayRoutes.json");
         LoadData();
     }
 
@@ -77,5 +88,55 @@ public partial class RotaPlanlamaViewModel : ViewModelBase
     {
         Duraklar.Remove(item);
         SaveData();
+    }
+
+    [RelayCommand]
+    public async Task PaylasAsync()
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+
+        try
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("ERMAY MUHASEBE - DAĞITIM ROTA PLANI");
+            sb.AppendLine($"Tarih: {DateTime.Now:dd.MM.yyyy HH:mm}");
+            sb.AppendLine($"Ekip: {EkipAdi}");
+            sb.AppendLine($"Toplam Durak: {Duraklar.Count}");
+            sb.AppendLine(new string('-', 45));
+
+            if (Duraklar.Count == 0)
+            {
+                sb.AppendLine("Henüz durak eklenmemiş.");
+            }
+            else
+            {
+                int index = 1;
+                foreach (var durak in Duraklar)
+                {
+                    var durum = durak.ZiyaretEdildi ? "Ziyaret Edildi" : "Bekliyor";
+                    sb.AppendLine($"{index++}. [{durak.Saat}] {durak.Isim} - {durak.Adres} ({durum})");
+                }
+            }
+
+            var contentBytes = Encoding.UTF8.GetBytes(sb.ToString());
+            if (_fileService != null)
+            {
+                await _fileService.SaveAndOpenFileAsync("Rota_Plani.txt", contentBytes, "text/plain");
+            }
+            else
+            {
+                var appDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
+                if (!Directory.Exists(appDir)) Directory.CreateDirectory(appDir);
+                var exportPath = Path.Combine(appDir, "Rota_Plani.txt");
+                await File.WriteAllBytesAsync(exportPath, contentBytes);
+            }
+
+            SuccessMessage = "Rota özeti oluşturuldu ve paylaşıma hazırlandı.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Rota paylaşılamadı: {ex.Message}";
+        }
     }
 }

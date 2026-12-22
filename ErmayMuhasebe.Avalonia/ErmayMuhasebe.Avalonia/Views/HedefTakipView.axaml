@@ -8,6 +8,7 @@
              x:Class="ErmayMuhasebe.Avalonia.Views.HedefTakipView"
              x:DataType="vm:HedefTakipViewModel">
 
+  <Grid>
   <Grid RowDefinitions="Auto, *" Margin="25">
     
      <!-- Header Section -->
@@ -18,29 +19,29 @@
              <Border Width="45" Height="45" CornerRadius="12" Background="#2660A5FA">
                 <ic:SymbolIcon Symbol="Target" Foreground="#60A5FA" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
              </Border>
-             <TextBlock Text="Aylık Hedef ve Bütçe Takibi" FontSize="26" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+             <TextBlock Text="Aylık Hedef ve Bütçe Takibi" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
            </StackPanel>
            
            <!-- Year Creation Input (Visible only in Year List Mode) -->
            <StackPanel Orientation="Horizontal" Spacing="10" Margin="57,0,0,0" IsVisible="{Binding IsYearListVisible}">
-               <TextBlock Text="Yıl Oluştur:" VerticalAlignment="Center" Foreground="#9CA3AF"/>
-               <TextBox Text="{Binding SelectedFilterYil}" Width="80" VerticalAlignment="Center" TextAlignment="Center"/>
+               <TextBlock Text="Yıl Oluştur:" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+               <TextBox Text="{Binding SelectedFilterYil}" Width="80" Height="34" VerticalContentAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
                <Button Content="Oluştur" Command="{Binding CreateYearlyTargetsCommand}" 
-                       Classes="SideButton Secondary" Width="80"/>
+                       Classes="SideButton Secondary" MinWidth="85" Height="34" CornerRadius="8"/>
            </StackPanel>
 
            <!-- Back Button & Current Year Title (Visible only in Month Mode) -->
            <StackPanel Orientation="Horizontal" Spacing="10" Margin="57,0,0,0" IsVisible="{Binding IsMonthListVisible}">
-                <Button Command="{Binding BackToYearsCommand}" Classes="SideButton Secondary" Width="40" Padding="0">
-                    <ic:SymbolIcon Symbol="ArrowLeft" FontSize="16"/>
+                <Button Command="{Binding BackToYearsCommand}" Classes="SideButton Secondary" Width="38" Height="34" CornerRadius="8" Padding="0">
+                    <ic:SymbolIcon Symbol="ArrowLeft" FontSize="16" VerticalAlignment="Center"/>
                 </Button>
-                <TextBlock Text="{Binding SelectedFilterYil, StringFormat='{}Seçilen Yıl: {0}'}" VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Foreground="#E5E7EB"/>
+                <TextBlock Text="{Binding SelectedFilterYil, StringFormat='{}Seçilen Yıl: {0}'}" VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
            </StackPanel>
          </StackPanel>
          
-         <Button Grid.Column="1" Classes="SideButton Info" Command="{Binding OpenNewFormCommand}" Height="40" IsVisible="{Binding IsMonthListVisible}">
-           <StackPanel Orientation="Horizontal" Spacing="8" Margin="10,0">
-             <ic:SymbolIcon Symbol="Add" FontSize="16"/> 
+         <Button Grid.Column="1" Classes="SideButton Info" Command="{Binding OpenNewFormCommand}" Height="38" CornerRadius="8" Padding="14,0" IsVisible="{Binding IsMonthListVisible}">
+           <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+             <ic:SymbolIcon Symbol="Add" FontSize="16" VerticalAlignment="Center"/> 
              <TextBlock Text="Yeni Ekle" FontWeight="SemiBold" VerticalAlignment="Center"/>
            </StackPanel>
          </Button>
@@ -63,12 +64,12 @@
                      <Button Command="{Binding $parent[UserControl].DataContext.SelectYearCommand}" CommandParameter="{Binding}"
                              Background="Transparent" BorderThickness="0" Margin="10" Padding="0"
                              Cursor="Hand">
-                         <Border Background="{DynamicResource PanelBrush}" CornerRadius="16" Padding="30" BorderBrush="#22FFFFFF" BorderThickness="1" 
+                         <Border Background="{DynamicResource PanelBrush}" CornerRadius="16" Padding="30" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" 
                                  BoxShadow="0 4 15 0 #20000000" Width="220" Height="150">
                              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
                                  <ic:SymbolIcon Symbol="Calendar" FontSize="32" Foreground="#60A5FA"/>
-                                 <TextBlock Text="{Binding}" FontSize="28" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
-                                 <TextBlock Text="Hedefleri Görüntüle" FontSize="12" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
+                                 <TextBlock Text="{Binding}" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
+                                 <TextBlock Text="Hedefleri Görüntüle" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center"/>
                              </StackPanel>
                          </Border>
                      </Button>
@@ -87,24 +88,24 @@
                </ItemsControl.ItemsPanel>
                <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                     <Border Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="20" Margin="0,0,20,20" BorderBrush="#22FFFFFF" BorderThickness="1" BoxShadow="0 4 20 0 #20000000">
+                     <Border Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="20" Margin="0,0,20,20" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" BoxShadow="0 4 20 0 #20000000">
                         <Grid RowDefinitions="Auto, Auto, Auto">
                            <!-- Card Header -->
                            <Grid ColumnDefinitions="*, Auto" Margin="0,0,0,15">
                               <StackPanel>
-                                 <TextBlock Text="{Binding Model.Yil}" FontSize="12" Foreground="#9CA3AF"/>
-                                 <TextBlock Text="{Binding AyAdi}" FontSize="18" FontWeight="Bold" Foreground="White"/>
+                                 <TextBlock Text="{Binding Model.Yil}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                 <TextBlock Text="{Binding AyAdi}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                               </StackPanel>
                               
                               <!-- Actions -->
                               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Top">
                                   <Button Command="{Binding $parent[UserControl].DataContext.OpenEditFormCommand}" CommandParameter="{Binding}" 
-                                          Background="Transparent" BorderThickness="0" Padding="5" Width="30" Height="30" CornerRadius="5" ToolTip.Tip="Düzenle">
-                                      <ic:SymbolIcon Symbol="Edit" FontSize="16" Foreground="#60A5FA"/>
+                                          Classes="IconButton" Padding="0" Width="30" Height="30" CornerRadius="6" ToolTip.Tip="Düzenle">
+                                      <ic:SymbolIcon Symbol="Edit" FontSize="16" Foreground="#60A5FA" VerticalAlignment="Center"/>
                                   </Button>
                                   <Button Command="{Binding $parent[UserControl].DataContext.DeleteCommand}" CommandParameter="{Binding}" 
-                                          Background="Transparent" BorderThickness="0" Padding="5" Width="30" Height="30" CornerRadius="5" ToolTip.Tip="Sil">
-                                      <ic:SymbolIcon Symbol="Delete" FontSize="16" Foreground="#EF4444"/>
+                                          Classes="IconButton" Padding="0" Width="30" Height="30" CornerRadius="6" ToolTip.Tip="Sil">
+                                      <ic:SymbolIcon Symbol="Delete" FontSize="16" Foreground="#EF4444" VerticalAlignment="Center"/>
                                   </Button>
                               </StackPanel>
                            </Grid>
@@ -113,20 +114,20 @@
                            <Grid Grid.Row="1" Margin="0,0,0,15">
                               <StackPanel Spacing="10">
                                  <Grid ColumnDefinitions="*, Auto">
-                                    <TextBlock Text="Gerçekleşme" FontSize="12" Foreground="#9CA3AF"/>
+                                    <TextBlock Text="Gerçekleşme" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding Yuzde, StringFormat='{}{0:N1}%'}" FontSize="12" FontWeight="Bold" Foreground="{Binding Renk}"/>
                                  </Grid>
-                                 <ProgressBar Value="{Binding Yuzde}" Maximum="100" Height="10" CornerRadius="5" Foreground="{Binding Renk}" Background="#10FFFFFF"/>
+                                 <ProgressBar Value="{Binding Yuzde}" Maximum="100" Height="10" CornerRadius="5" Foreground="{Binding Renk}" Background="{DynamicResource SubtleSurfaceBrush}"/>
                               </StackPanel>
                            </Grid>
 
                            <!-- Details -->
                            <Grid Grid.Row="2" ColumnDefinitions="*, *" RowDefinitions="Auto, Auto" RowSpacing="5">
                               <TextBlock Grid.Row="0" Grid.Column="0" Text="HEDEF" FontSize="10" Foreground="#F59E0B" FontWeight="Bold"/>
-                              <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding Model.HedefTutari, StringFormat='{}{0:N0} ₺'}" FontSize="16" FontWeight="SemiBold" Foreground="White"/>
+                              <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding Model.HedefTutari, StringFormat='{}{0:N0} ₺'}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
 
                               <TextBlock Grid.Row="0" Grid.Column="1" Text="ACTUAL" FontSize="10" Foreground="#10B981" FontWeight="Bold" HorizontalAlignment="Right"/>
-                              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Gerceklesen, StringFormat='{}{0:N0} ₺'}" FontSize="16" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Right"/>
+                              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Gerceklesen, StringFormat='{}{0:N0} ₺'}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Right"/>
                            </Grid>
                         </Grid>
                      </Border>
@@ -135,34 +136,35 @@
             </ItemsControl>
          </ScrollViewer>
      </Grid>
+  </Grid>
 
     <!-- Edit Overlay -->
-    <Grid Grid.RowSpan="2" Background="#B3000000" IsVisible="{Binding IsEditFormVisible}" Margin="-25">
-      <Border Width="400" VerticalAlignment="Center" HorizontalAlignment="Center" Background="#1F2937" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="20" Padding="30" BoxShadow="0 10 30 0 #A0000000">
-        <StackPanel Spacing="20">
-          <TextBlock Text="{Binding EditTitle}" FontSize="20" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
+    <Grid Background="#B3000000" IsVisible="{Binding IsEditFormVisible}">
+      <Border Width="400" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16" Padding="24" BoxShadow="0 10 30 0 #A0000000">
+        <StackPanel Spacing="18">
+          <TextBlock Text="{Binding EditTitle}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
           
-          <StackPanel Spacing="8">
-            <TextBlock Text="Yıl" Foreground="#9CA3AF" FontSize="12" FontWeight="SemiBold"/>
+          <StackPanel Spacing="6">
+            <TextBlock Text="Yıl" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontWeight="SemiBold"/>
             <NumericUpDown Value="{Binding EditYil}" ShowButtonSpinner="False" />
           </StackPanel>
           
-          <StackPanel Spacing="8">
-            <TextBlock Text="Ay" Foreground="#9CA3AF" FontSize="12" FontWeight="SemiBold"/>
+          <StackPanel Spacing="6">
+            <TextBlock Text="Ay" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontWeight="SemiBold"/>
             <ComboBox ItemsSource="{Binding Aylar}" SelectedIndex="{Binding SelectedAyIndex}" HorizontalAlignment="Stretch"/>
           </StackPanel>
           
-          <StackPanel Spacing="8">
-            <TextBlock Text="Hedef Tutar" Foreground="#9CA3AF" FontSize="12" FontWeight="SemiBold"/>
+          <StackPanel Spacing="6">
+            <TextBlock Text="Hedef Tutar" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontWeight="SemiBold"/>
             <NumericUpDown Value="{Binding EditHedefTutar}" ShowButtonSpinner="False" />
           </StackPanel>
           
           <Grid ColumnDefinitions="*, 12, *" Margin="0,10,0,0">
-             <Button Grid.Column="0" Classes="SideButton Info" Command="{Binding SaveCommand}" Height="45">
-               <TextBlock Text="KAYDET" FontWeight="Bold"/>
+             <Button Grid.Column="0" Classes="SaveButton" Command="{Binding SaveCommand}" Height="40" CornerRadius="8">
+               <TextBlock Text="KAYDET" FontWeight="Bold" VerticalAlignment="Center"/>
              </Button>
-             <Button Grid.Column="2" Classes="SideButton Secondary" Command="{Binding CloseFormCommand}" Height="45">
-               <TextBlock Text="İPTAL" FontWeight="Bold"/>
+             <Button Grid.Column="2" Classes="SideButton Secondary" Command="{Binding CloseFormCommand}" Height="40" CornerRadius="8">
+               <TextBlock Text="İPTAL" FontWeight="Bold" VerticalAlignment="Center"/>
              </Button>
           </Grid>
         </StackPanel>

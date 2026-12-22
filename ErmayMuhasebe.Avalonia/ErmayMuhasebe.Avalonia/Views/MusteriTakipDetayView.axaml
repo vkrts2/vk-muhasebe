@@ -35,7 +35,7 @@
       </Setter>
     </Style>
     <Style Selector="Button.ModernTab:pointerover">
-      <Setter Property="Background" Value="#15FFFFFF"/>
+      <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
     </Style>
 
     <!-- Küçük Silme Butonu -->
@@ -61,6 +61,35 @@
     <Style Selector="Button.CardDeleteBtn:pointerover /template/ Border#PART_DelBorder">
       <Setter Property="Background" Value="#33EF4444"/>
     </Style>
+
+    <Style Selector="Button.PdfThemeBtn">
+      <Setter Property="Background" Value="{DynamicResource ControlSurfaceBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="7"/>
+      <Setter Property="Padding" Value="9,0"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.PdfThemeBtn:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="Button.PdfThemeBtn.ActiveRed">
+      <Setter Property="Background" Value="#3B1219"/>
+      <Setter Property="Foreground" Value="#FCA5A5"/>
+      <Setter Property="BorderBrush" Value="#DC2626"/>
+      <Setter Property="BorderThickness" Value="1.5"/>
+    </Style>
+    <Style Selector="Button.PdfThemeBtn.ActiveNavy">
+      <Setter Property="Background" Value="#172554"/>
+      <Setter Property="Foreground" Value="#93C5FD"/>
+      <Setter Property="BorderBrush" Value="#3B82F6"/>
+      <Setter Property="BorderThickness" Value="1.5"/>
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto, *" Margin="20">
@@ -70,7 +99,7 @@
         <!-- Sol Taraf: Müşteri Bilgileri -->
         <StackPanel Grid.Column="0" Spacing="5" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal" Spacing="10">
-            <TextBlock Text="{Binding CariUnvan}" FontSize="18" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding CariUnvan}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
             <Border Background="#203B82F6" BorderBrush="#503B82F6" BorderThickness="1" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
               <TextBlock Text="{Binding KlasorEtiket}" FontSize="11" Foreground="#60A5FA" FontWeight="Bold"/>
             </Border>
@@ -78,12 +107,12 @@
           
           <StackPanel Orientation="Horizontal" Spacing="15">
             <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding Telefon, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-              <ic:SymbolIcon Symbol="Call" FontSize="13" Foreground="#9CA3AF" VerticalAlignment="Center"/>
-              <TextBlock Text="{Binding Telefon}" FontSize="12" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+              <ic:SymbolIcon Symbol="Call" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Telefon}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding Yetkili, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-              <ic:SymbolIcon Symbol="Person" FontSize="13" Foreground="#9CA3AF" VerticalAlignment="Center"/>
-              <TextBlock Text="{Binding Yetkili}" FontSize="12" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+              <ic:SymbolIcon Symbol="Person" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Yetkili}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding CariKod, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
               <ic:SymbolIcon Symbol="NumberSymbol" FontSize="13" Foreground="#6B7280" VerticalAlignment="Center"/>
@@ -92,13 +121,41 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- Sağ Taraf: PDF İndir & Etiket Değiştir & Kaydet (Orijinal Boyut ve Butonlar) -->
+        <!-- Sağ Taraf: PDF Tema & İndir & Etiket Değiştir & Kaydet (Orijinal Boyut ve Butonlar) -->
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <!-- PDF TEMA SEÇİMİ (KIRMIZI / LACİVERT) -->
+          <Border Background="{DynamicResource SolidPanelBrush}" CornerRadius="8" Padding="3" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+              <Button Classes="PdfThemeBtn"
+                      Classes.ActiveRed="{Binding IsSwissRedTheme}"
+                      Command="{Binding SetReportThemeCommand}"
+                      CommandParameter="SwissRed"
+                      Height="28" Padding="8,0"
+                      ToolTip.Tip="İsviçre Kırmızı &amp; Siyah denetim temasıyla PDF üret">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <Border Width="8" Height="8" CornerRadius="4" Background="#DC2626" VerticalAlignment="Center"/>
+                  <TextBlock Text="Kırmızı" FontSize="11.5" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="PdfThemeBtn"
+                      Classes.ActiveNavy="{Binding IsAuditNavyTheme}"
+                      Command="{Binding SetReportThemeCommand}"
+                      CommandParameter="AuditNavy"
+                      Height="28" Padding="8,0"
+                      ToolTip.Tip="Denetim Lacivert &amp; Antrasit temasıyla PDF üret">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <Border Width="8" Height="8" CornerRadius="4" Background="#2563EB" VerticalAlignment="Center"/>
+                  <TextBlock Text="Lacivert" FontSize="11.5" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+
           <!-- PDF RAPORU AL BUTONU -->
-          <Button Command="{Binding ExportToPdfCommand}" Width="130" Height="34" Padding="0" CornerRadius="8" Background="#1E293B" BorderBrush="#DC2626" BorderThickness="1" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Görüşme, Fiyat, Evrak ve Notları PDF Olarak İndir">
+          <Button Command="{Binding ExportToPdfCommand}" Width="130" Height="34" Padding="0" CornerRadius="8" Background="{DynamicResource ControlSurfaceBrush}" BorderBrush="#DC2626" BorderThickness="1" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Görüşme, Fiyat, Evrak ve Notları PDF Olarak İndir">
             <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
               <ic:SymbolIcon Symbol="DocumentPdf" FontSize="15" Foreground="#EF4444" VerticalAlignment="Center"/>
-              <TextBlock Text="PDF Rapor Al" FontSize="12" FontWeight="SemiBold" Foreground="#F87171" VerticalAlignment="Center"/>
+              <TextBlock Text="PDF Rapor Al" FontSize="12" FontWeight="SemiBold" Foreground="#DC2626" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
 
@@ -128,7 +185,7 @@
                   BorderBrush="{Binding ActiveTab, Converter={StaticResource ActiveTabBorderBrushConverter}, ConverterParameter=Gorusmeler}">
             <Grid ColumnDefinitions="Auto, *, Auto" HorizontalAlignment="Center" VerticalAlignment="Center">
               <ic:SymbolIcon Grid.Column="0" Symbol="Chat" FontSize="16" Foreground="#60A5FA" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <TextBlock Grid.Column="1" Text="GÖRÜŞMELER" FontWeight="Bold" FontSize="12" Foreground="White" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="GÖRÜŞMELER" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
               <Border Grid.Column="2" Background="#263B82F6" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Gorusmeler.Count}" FontSize="11" Foreground="#60A5FA" FontWeight="Bold"/>
               </Border>
@@ -141,7 +198,7 @@
                   BorderBrush="{Binding ActiveTab, Converter={StaticResource ActiveTabBorderBrushConverter}, ConverterParameter=Fiyatlar}">
             <Grid ColumnDefinitions="Auto, *, Auto" HorizontalAlignment="Center" VerticalAlignment="Center">
               <ic:SymbolIcon Grid.Column="0" Symbol="Tag" FontSize="16" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <TextBlock Grid.Column="1" Text="VERİLEN FİYATLAR" FontWeight="Bold" FontSize="12" Foreground="White" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="VERİLEN FİYATLAR" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
               <Border Grid.Column="2" Background="#2610B981" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Fiyatlar.Count}" FontSize="11" Foreground="#34D399" FontWeight="Bold"/>
               </Border>
@@ -154,7 +211,7 @@
                   BorderBrush="{Binding ActiveTab, Converter={StaticResource ActiveTabBorderBrushConverter}, ConverterParameter=Gorseller}">
             <Grid ColumnDefinitions="Auto, *, Auto" HorizontalAlignment="Center" VerticalAlignment="Center">
               <ic:SymbolIcon Grid.Column="0" Symbol="Image" FontSize="16" Foreground="#8B5CF6" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <TextBlock Grid.Column="1" Text="GÖRSELLER &amp; EVRAK" FontWeight="Bold" FontSize="12" Foreground="White" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="GÖRSELLER &amp; EVRAK" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
               <Border Grid.Column="2" Background="#268B5CF6" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Gorseller.Count}" FontSize="11" Foreground="#A78BFA" FontWeight="Bold"/>
               </Border>
@@ -167,7 +224,7 @@
                   BorderBrush="{Binding ActiveTab, Converter={StaticResource ActiveTabBorderBrushConverter}, ConverterParameter=Notlar}">
             <Grid ColumnDefinitions="Auto, *, Auto" HorizontalAlignment="Center" VerticalAlignment="Center">
               <ic:SymbolIcon Grid.Column="0" Symbol="Note" FontSize="16" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <TextBlock Grid.Column="1" Text="NOTLAR" FontWeight="Bold" FontSize="12" Foreground="White" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="NOTLAR" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
               <Border Grid.Column="2" Background="#26F59E0B" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Notlar.Count}" FontSize="11" Foreground="#FBBF24" FontWeight="Bold"/>
               </Border>
@@ -187,16 +244,16 @@
             <Border Grid.Row="0" Background="{DynamicResource BackgroundBrush}" CornerRadius="10" Padding="15" Margin="0,0,0,15" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
               <Grid RowDefinitions="Auto, Auto">
                 <Grid Grid.Row="0" ColumnDefinitions="*, 150, Auto" Margin="0,0,0,10">
-                  <TextBox Grid.Column="0" Text="{Binding NewGorusmeBaslik}" Watermark="Görüşme Konusu (Örn: Telefon Görüşmesi, Fiyat Revizesi İstendi...)" Height="38" CornerRadius="8" Margin="0,0,8,0"/>
+                  <TextBox Grid.Column="0" Text="{Binding NewGorusmeBaslik}" Watermark="Görüşme Konusu (Örn: Telefon Görüşmesi, Fiyat Revizesi İstendi...)" Height="38" CornerRadius="8" VerticalContentAlignment="Center" Margin="0,0,8,0"/>
                   <CalendarDatePicker Grid.Column="1" SelectedDate="{Binding NewGorusmeTarih, Mode=TwoWay}" SelectedDateFormat="Custom" CustomDateFormatString="dd.MM.yyyy" Height="38" CornerRadius="8" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                  <Button Grid.Column="2" Command="{Binding AddGorusmeCommand}" Width="140" Height="38" Padding="0" CornerRadius="8" Background="#2563EB" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                  <Button Grid.Column="2" Command="{Binding AddGorusmeCommand}" MinWidth="145" Height="38" Padding="14,0" CornerRadius="8" Background="#2563EB" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
-                      <ic:SymbolIcon Symbol="Add" FontSize="16" Foreground="White"/>
+                      <ic:SymbolIcon Symbol="Add" FontSize="16" Foreground="White" VerticalAlignment="Center"/>
                       <TextBlock Text="GÖRÜŞME EKLE" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                     </StackPanel>
                   </Button>
                 </Grid>
-                <TextBox Grid.Row="1" Text="{Binding NewGorusmeIcerik}" Watermark="Görüşme detayları, konuşulanlar, varılan anlaşmalar..." AcceptsReturn="True" Height="70" TextWrapping="Wrap" CornerRadius="8"/>
+                <TextBox Grid.Row="1" Text="{Binding NewGorusmeIcerik}" Watermark="Görüşme detayları, konuşulanlar, varılan anlaşmalar..." AcceptsReturn="True" Height="70" TextWrapping="Wrap" VerticalContentAlignment="Top" Padding="10,8" CornerRadius="8"/>
               </Grid>
             </Border>
 
@@ -217,8 +274,8 @@
                       <Grid RowDefinitions="Auto, Auto" ColumnDefinitions="*, Auto">
                         <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="10">
                           <ic:SymbolIcon Symbol="Chat" FontSize="16" Foreground="#60A5FA" VerticalAlignment="Center"/>
-                          <TextBlock Text="{Binding Baslik}" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
-                          <Border Background="#15FFFFFF" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Baslik}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                          <Border Background="{DynamicResource SectionHeaderBrush}" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Tarih, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" FontSize="10.5" Foreground="#94A3B8"/>
                           </Border>
                         </StackPanel>
@@ -229,7 +286,7 @@
                           <ic:SymbolIcon Symbol="Delete" FontSize="15" Foreground="#EF4444"/>
                         </Button>
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding Icerik}" FontSize="13" Foreground="#CBD5E1" 
+                        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding Icerik}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" 
                                    TextWrapping="Wrap" Margin="0,10,0,0" IsVisible="{Binding Icerik, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                       </Grid>
                     </Border>
@@ -245,18 +302,18 @@
             <Border Grid.Row="0" Background="{DynamicResource BackgroundBrush}" CornerRadius="10" Padding="15" Margin="0,0,0,15" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
               <Grid RowDefinitions="Auto, Auto">
                 <Grid Grid.Row="0" ColumnDefinitions="*, 130, 65, 140, Auto" Margin="0,0,0,10">
-                  <TextBox Grid.Column="0" Text="{Binding NewFiyatBaslik}" Watermark="Teklif Başlığı / Ürün Adı..." Height="38" CornerRadius="8" Margin="0,0,8,0"/>
-                  <NumericUpDown Grid.Column="1" Value="{Binding NewFiyatTutar}" Watermark="Tutar" Height="38" CornerRadius="8" Margin="0,0,8,0" Minimum="0" FormatString="N2"/>
-                  <ComboBox Grid.Column="2" ItemsSource="{Binding ParaBirimleri}" SelectedItem="{Binding NewFiyatParaBirimi}" Height="38" CornerRadius="8" Margin="0,0,8,0"/>
+                  <TextBox Grid.Column="0" Text="{Binding NewFiyatBaslik}" Watermark="Teklif Başlığı / Ürün Adı..." Height="38" CornerRadius="8" VerticalContentAlignment="Center" Margin="0,0,8,0"/>
+                  <NumericUpDown Grid.Column="1" Value="{Binding NewFiyatTutar}" Watermark="Tutar" Height="38" CornerRadius="8" VerticalContentAlignment="Center" Margin="0,0,8,0" Minimum="0" FormatString="N2"/>
+                  <ComboBox Grid.Column="2" ItemsSource="{Binding ParaBirimleri}" SelectedItem="{Binding NewFiyatParaBirimi}" Height="38" CornerRadius="8" VerticalContentAlignment="Center" Margin="0,0,8,0"/>
                   <CalendarDatePicker Grid.Column="3" SelectedDate="{Binding NewFiyatTarih, Mode=TwoWay}" SelectedDateFormat="Custom" CustomDateFormatString="dd.MM.yyyy" Height="38" CornerRadius="8" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                  <Button Grid.Column="4" Command="{Binding AddFiyatCommand}" Width="130" Height="38" Padding="0" CornerRadius="8" Background="#10B981" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                  <Button Grid.Column="4" Command="{Binding AddFiyatCommand}" MinWidth="130" Height="38" Padding="14,0" CornerRadius="8" Background="#10B981" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
-                      <ic:SymbolIcon Symbol="Add" FontSize="16" Foreground="White"/>
+                      <ic:SymbolIcon Symbol="Add" FontSize="16" Foreground="White" VerticalAlignment="Center"/>
                       <TextBlock Text="FİYAT EKLE" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                     </StackPanel>
                   </Button>
                 </Grid>
-                <TextBox Grid.Row="1" Text="{Binding NewFiyatAciklama}" Watermark="Teklif detayları, opsiyonlar, geçerlilik süresi vb..." AcceptsReturn="True" Height="60" TextWrapping="Wrap" CornerRadius="8"/>
+                <TextBox Grid.Row="1" Text="{Binding NewFiyatAciklama}" Watermark="Teklif detayları, opsiyonlar, geçerlilik süresi vb..." AcceptsReturn="True" Height="60" TextWrapping="Wrap" VerticalContentAlignment="Top" Padding="10,8" CornerRadius="8"/>
               </Grid>
             </Border>
 
@@ -277,8 +334,8 @@
                       <Grid RowDefinitions="Auto, Auto" ColumnDefinitions="*, Auto, Auto">
                         <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="10">
                           <ic:SymbolIcon Symbol="Tag" FontSize="16" Foreground="#10B981" VerticalAlignment="Center"/>
-                          <TextBlock Text="{Binding Baslik}" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
-                          <Border Background="#15FFFFFF" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Baslik}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                          <Border Background="{DynamicResource SectionHeaderBrush}" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Tarih, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" FontSize="10.5" Foreground="#94A3B8"/>
                           </Border>
                         </StackPanel>
@@ -297,7 +354,7 @@
                           <ic:SymbolIcon Symbol="Delete" FontSize="15" Foreground="#EF4444"/>
                         </Button>
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Text="{Binding Icerik}" FontSize="13" Foreground="#CBD5E1" 
+                        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Text="{Binding Icerik}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" 
                                    TextWrapping="Wrap" Margin="0,10,0,0" IsVisible="{Binding Icerik, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                       </Grid>
                     </Border>
@@ -312,10 +369,10 @@
             <!-- Yeni Görsel Yükle Kartı -->
             <Border Grid.Row="0" Background="{DynamicResource BackgroundBrush}" CornerRadius="10" Padding="15" Margin="0,0,0,15" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
               <Grid ColumnDefinitions="*, Auto">
-                <TextBox Grid.Column="0" Text="{Binding NewGorselBaslik}" Watermark="Görsel / Belge Açıklaması (Örn: Saha Keşif Fotoğrafı, Çizim, Sözleşme)..." Height="38" CornerRadius="8" Margin="0,0,10,0"/>
-                <Button Grid.Column="1" Command="{Binding AddGorselCommand}" Width="190" Height="38" Padding="0" CornerRadius="8" Background="#8B5CF6" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <TextBox Grid.Column="0" Text="{Binding NewGorselBaslik}" Watermark="Görsel / Belge Açıklaması (Örn: Saha Keşif Fotoğrafı, Çizim, Sözleşme)..." Height="38" CornerRadius="8" VerticalContentAlignment="Center" Margin="0,0,10,0"/>
+                <Button Grid.Column="1" Command="{Binding AddGorselCommand}" MinWidth="185" Height="38" Padding="14,0" CornerRadius="8" Background="#8B5CF6" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                   <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <ic:SymbolIcon Symbol="AddCircle" FontSize="18" Foreground="White"/>
+                    <ic:SymbolIcon Symbol="AddCircle" FontSize="17" Foreground="White" VerticalAlignment="Center"/>
                     <TextBlock Text="GÖRSEL / EVRAK SEÇ" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                   </StackPanel>
                 </Button>
@@ -344,7 +401,7 @@
                       <Grid RowDefinitions="*, Auto">
                         <!-- Görsel Önizleme / Tıklayınca Aç -->
                         <Button Grid.Row="0" Command="{Binding $parent[UserControl].DataContext.OpenGorselCommand}" CommandParameter="{Binding}"
-                                Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                           <Image Source="{Binding PreviewBitmap}" Stretch="UniformToFill"/>
                         </Button>
 
@@ -377,16 +434,16 @@
             <Border Grid.Row="0" Background="{DynamicResource BackgroundBrush}" CornerRadius="10" Padding="15" Margin="0,0,0,15" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
               <Grid RowDefinitions="Auto, Auto">
                 <Grid Grid.Row="0" ColumnDefinitions="*, 150, Auto" Margin="0,0,0,10">
-                  <TextBox Grid.Column="0" Text="{Binding NewNotBaslik}" Watermark="Not Başlığı (Örn: Ödeme Hatırlatması, Sevkiyat Tercihi...)" Height="38" CornerRadius="8" Margin="0,0,8,0"/>
+                  <TextBox Grid.Column="0" Text="{Binding NewNotBaslik}" Watermark="Not Başlığı (Örn: Ödeme Hatırlatması, Sevkiyat Tercihi...)" Height="38" CornerRadius="8" VerticalContentAlignment="Center" Margin="0,0,8,0"/>
                   <CalendarDatePicker Grid.Column="1" SelectedDate="{Binding NewNotTarih, Mode=TwoWay}" SelectedDateFormat="Custom" CustomDateFormatString="dd.MM.yyyy" Height="38" CornerRadius="8" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                  <Button Grid.Column="2" Command="{Binding AddNotCommand}" Width="130" Height="38" Padding="0" CornerRadius="8" Background="#D97706" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                  <Button Grid.Column="2" Command="{Binding AddNotCommand}" MinWidth="130" Height="38" Padding="14,0" CornerRadius="8" Background="#D97706" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
-                      <ic:SymbolIcon Symbol="Add" FontSize="16" Foreground="White"/>
+                      <ic:SymbolIcon Symbol="Add" FontSize="16" Foreground="White" VerticalAlignment="Center"/>
                       <TextBlock Text="NOT EKLE" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                     </StackPanel>
                   </Button>
                 </Grid>
-                <TextBox Grid.Row="1" Text="{Binding NewNotIcerik}" Watermark="Özel notunuzu buraya yazın..." AcceptsReturn="True" Height="70" TextWrapping="Wrap" CornerRadius="8"/>
+                <TextBox Grid.Row="1" Text="{Binding NewNotIcerik}" Watermark="Özel notunuzu buraya yazın..." AcceptsReturn="True" Height="70" TextWrapping="Wrap" VerticalContentAlignment="Top" Padding="10,8" CornerRadius="8"/>
               </Grid>
             </Border>
 
@@ -407,8 +464,8 @@
                       <Grid RowDefinitions="Auto, Auto" ColumnDefinitions="*, Auto">
                         <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="10">
                           <ic:SymbolIcon Symbol="Note" FontSize="16" Foreground="#F59E0B" VerticalAlignment="Center"/>
-                          <TextBlock Text="{Binding Baslik}" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
-                          <Border Background="#15FFFFFF" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Baslik}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                          <Border Background="{DynamicResource SectionHeaderBrush}" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Tarih, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" FontSize="10.5" Foreground="#94A3B8"/>
                           </Border>
                         </StackPanel>
@@ -419,7 +476,7 @@
                           <ic:SymbolIcon Symbol="Delete" FontSize="15" Foreground="#EF4444"/>
                         </Button>
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding Icerik}" FontSize="13" Foreground="#CBD5E1" 
+                        <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding Icerik}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" 
                                    TextWrapping="Wrap" Margin="0,10,0,0" IsVisible="{Binding Icerik, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                       </Grid>
                     </Border>

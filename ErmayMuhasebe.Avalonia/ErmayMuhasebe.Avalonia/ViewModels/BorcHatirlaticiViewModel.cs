@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using System.Linq;
 using System;
 using System.Collections.Generic;
+using CommunityToolkit.Mvvm.Messaging;
+using ErmayMuhasebe.Avalonia.Messages;
 
 namespace ErmayMuhasebe.Avalonia.ViewModels;
 
@@ -22,38 +24,83 @@ public partial class BorcHatirlaticiViewModel : ViewModelBase
     public BorcHatirlaticiViewModel(IUnitOfWork uow)
     {
         _uow = uow;
+
+        WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) =>
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(async () => await LoadDataAsync());
+        });
+
         _ = LoadDataAsync();
     }
 
     public async Task LoadDataAsync()
     {
-        var cariler = await _uow.Cariler.GetAllAsync();
-        var list = new List<BorcHatirlatmaItem>();
-        
-        foreach (var c in cariler.Where(x => x.Borc > x.Alacak))
+        try
         {
-            // Simüle edilmiş vade: Bugünün 10 gün öncesi
-            var vade = DateTime.Now.AddDays(-10);
-            int gecikme = (DateTime.Now - vade).Days;
-            
-            list.Add(new BorcHatirlatmaItem(c.Unvan ?? "Adsız Cari", c.Borc - c.Alacak, vade, gecikme, "Ödeme Bekliyor"));
-        }
+            var cariler = await _uow.Cariler.GetAllAsync();
+            var faturalar = await _uow.Faturalar.GetAllAsync();
 
-        Hatirlatmalar = new ObservableCollection<BorcHatirlatmaItem>(list.OrderByDescending(x => x.GecikmeGunu));
-        ToplamGecikenCount = list.Count;
+            var acikSatisFaturalari = faturalar
+                .Where(f => !f.IsDeleted && !f.IptalMi && (f.GenelToplam - f.Odenen) > 0.01m)
+                .ToList();
+
+            var list = new List<BorcHatirlatmaItem>();
+            DateTime today = DateTime.Today;
+
+            foreach (var c in cariler.Where(x => !x.IsDeleted && (x.Borc - x.Alacak) > 0.01m))
+            {
+                decimal netBorc = c.Borc - c.Alacak;
+                var cariFaturalari = acikSatisFaturalari
+                    .Where(f => (c.Id > 0 && f.CariId == c.Id) ||
+                                (!string.IsNullOrWhiteSpace(c.Uuid) && string.Equals(f.CariUuid, c.Uuid, StringComparison.OrdinalIgnoreCase)))
+                    .OrderBy(f => f.VadeTarihi)
+                    .ToList();
+
+                DateTime enEskiVade;
+                if (cariFaturalari.Count > 0)
+                {
+                    enEskiVade = cariFaturalari[0].VadeTarihi.Year >= 2000
+                        ? cariFaturalari[0].VadeTarihi.Date
+                        : cariFaturalari[0].Tarih.AddDays(c.VadeGunu > 0 ? c.VadeGunu : 30).Date;
+                }
+                else
+                {
+                    int vadeGun = c.VadeGunu > 0 ? c.VadeGunu : 15;
+                    enEskiVade = (c.UpdatedAt.Year >= 2000 ? c.UpdatedAt.Date : today).AddDays(-vadeGun);
+                }
+
+                int gecikme = Math.Max(0, (today - enEskiVade).Days);
+                string durum = gecikme > 0 ? $"Vadesi {gecikme} Gün Geçti" : "Vadesi Yaklaşıyor";
+
+                list.Add(new BorcHatirlatmaItem(
+                    c.Unvan ?? "Adsız Cari",
+                    netBorc,
+                    enEskiVade,
+                    gecikme,
+                    durum));
+            }
+
+            Hatirlatmalar = new ObservableCollection<BorcHatirlatmaItem>(
+                list.OrderByDescending(x => x.GecikmeGunu).ThenByDescending(x => x.Tutar));
+            ToplamGecikenCount = list.Count(x => x.GecikmeGunu > 0);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[BorcHatirlaticiViewModel] LoadDataAsync Error: {ex.Message}");
+        }
     }
 
     [RelayCommand]
     public void SmsGonder(BorcHatirlatmaItem item)
     {
-        // SMS Servis Entegrasyonu Simülasyonu
-        System.Diagnostics.Debug.WriteLine($"SMS Gönderildi: {item.CariUnvan} - Tutar: {item.Tutar}");
+        if (item == null) return;
+        System.Diagnostics.Debug.WriteLine($"[BorcHatirlatici] SMS Bildirimi: {item.CariUnvan} - Tutar: {item.Tutar:N2}");
     }
 
     [RelayCommand]
     public void EmailGonder(BorcHatirlatmaItem item)
     {
-        // Email Servis Entegrasyonu Simülasyonu
-        System.Diagnostics.Debug.WriteLine($"Email Gönderildi: {item.CariUnvan}");
+        if (item == null) return;
+        System.Diagnostics.Debug.WriteLine($"[BorcHatirlatici] E-Posta Bildirimi: {item.CariUnvan} - Tutar: {item.Tutar:N2}");
     }
 }

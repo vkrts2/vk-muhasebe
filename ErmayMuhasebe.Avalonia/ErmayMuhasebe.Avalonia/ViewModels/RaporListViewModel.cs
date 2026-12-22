@@ -10,7 +10,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels;
 
 public partial class RaporListViewModel : ErmayMuhasebe.Shared.ViewModels.RaporListViewModel
 {
-    public RaporListViewModel(IUnitOfWork uow, IPdfService pdfService) : base(uow, pdfService)
+    public RaporListViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null) : base(uow, pdfService, yearContext)
     {
     }
 

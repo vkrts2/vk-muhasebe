@@ -1,13 +1,16 @@
-using SQLite;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using ErmayMuhasebe.Avalonia.Messages;
+using ErmayMuhasebe.Data;
 using ErmayMuhasebe.Repositories.DataProviders;
 using ErmayMuhasebe.Services;
 using ErmayMuhasebe.Repositories;
 using ErmayMuhasebe.Models;
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using Avalonia.Controls;
@@ -45,6 +48,46 @@ public partial class SettingCategory : ObservableObject
         _isImplemented = isImplemented;
     }
 }
+
+public partial class ThemeOptionItem : ObservableObject
+{
+    public string Key { get; }
+    public string Title { get; }
+    public string Subtitle { get; }
+    public string CategoryTag { get; }
+    public string PreviewBg { get; }
+    public string PreviewSidebar { get; }
+    public string PreviewCard { get; }
+    public string PreviewAccent { get; }
+    public string PreviewText { get; }
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    public ThemeOptionItem(
+        string key,
+        string title,
+        string subtitle,
+        string categoryTag,
+        string previewBg,
+        string previewSidebar,
+        string previewCard,
+        string previewAccent,
+        string previewText,
+        bool isSelected = false)
+    {
+        Key = key;
+        Title = title;
+        Subtitle = subtitle;
+        CategoryTag = categoryTag;
+        PreviewBg = previewBg;
+        PreviewSidebar = previewSidebar;
+        PreviewCard = previewCard;
+        PreviewAccent = previewAccent;
+        PreviewText = previewText;
+        _isSelected = isSelected;
+    }
+}
 public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.SettingsViewModel, IHandleBack
 {
     private readonly BackupService _backupService;
@@ -54,7 +97,63 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
     private readonly IDataProvider _dataProvider;
     private readonly StatusBarService _statusBarService;
     private readonly IFileService _fileService;
-    private readonly SecuritySyncService _securitySyncService;
+    private readonly ISupabaseDataClient? _supabaseClient;
+    private readonly ILocalSettingsService? _localSettings;
+    private readonly YearRolloverService? _rolloverService;
+    private readonly IAppUpdateService? _appUpdateService;
+
+    private ISupabaseDataClient? SupabaseClient =>
+        _supabaseClient ?? (global::Avalonia.Application.Current as App)?.Services?.GetService<ISupabaseDataClient>();
+    private ILocalSettingsService? LocalSettings =>
+        _localSettings ?? (global::Avalonia.Application.Current as App)?.Services?.GetService<ILocalSettingsService>();
+    private YearRolloverService? RolloverService =>
+        _rolloverService ?? (global::Avalonia.Application.Current as App)?.Services?.GetService<YearRolloverService>();
+    private IAppUpdateService? AppUpdateService =>
+        _appUpdateService ?? (global::Avalonia.Application.Current as App)?.Services?.GetService<IAppUpdateService>();
+
+    protected override string GetAppDataDirectory() =>
+        LocalSettings?.AppDataDirectory ?? base.GetAppDataDirectory();
+
+    private static Models.User MapUserFromJson(JsonElement r)
+    {
+        return new Models.User
+        {
+            Id = SupabaseDataClient.GetInt(r, "id"),
+            Uuid = SupabaseDataClient.GetFirstString(r, "uuid", "id"),
+            Username = SupabaseDataClient.GetFirstString(r, "username", "kullanici_adi"),
+            Email = SupabaseDataClient.GetFirstString(r, "email", "eposta"),
+            Password = SupabaseDataClient.GetFirstString(r, "password_hash", "sifre_hash", "password", "sifre"),
+            PasswordSalt = SupabaseDataClient.GetFirstString(r, "password_salt", "sifre_salt"),
+            Role = SupabaseDataClient.GetFirstString(r, "role", "rol"),
+            TelegramChatId = SupabaseDataClient.GetString(r, "telegram_chat_id"),
+            FirebaseAuthUid = SupabaseDataClient.GetString(r, "firebase_auth_uid"),
+            TenantId = LocalSettingsService.NormalizeTenantId(SupabaseDataClient.GetString(r, "tenant_id")),
+            CreatedAt = SupabaseDataClient.GetDateTime(r, "created_at", DateTime.UtcNow)
+        };
+    }
+
+    private async Task<List<Models.User>> GetRemoteUsersAsync(bool allTenants = false)
+    {
+        var client = SupabaseClient;
+        if (client == null || !client.IsConfigured) return new List<Models.User>();
+        var rows = await client.QueryRawAsync("kullanicilar", order: "id.asc", includeAllTenants: allTenants, bypassCache: true).ConfigureAwait(false);
+        return rows.Select(MapUserFromJson).ToList();
+    }
+
+    private async Task<Models.User?> FindRemoteUserAsync(string identifier, bool allTenants = true)
+    {
+        var client = SupabaseClient;
+        if (client == null || !client.IsConfigured || string.IsNullOrWhiteSpace(identifier)) return null;
+        string clean = Uri.EscapeDataString(identifier.Trim().ToLowerInvariant());
+        var rows = await client.QueryRawAsync(
+            "kullanicilar",
+            $"or=(username.ilike.{clean},kullanici_adi.ilike.{clean},email.ilike.{clean},eposta.ilike.{clean})",
+            order: "updated_at.desc",
+            pageSize: 5,
+            includeAllTenants: allTenants,
+            bypassCache: true).ConfigureAwait(false);
+        return rows.Count > 0 ? MapUserFromJson(rows[0]) : null;
+    }
 
     [ObservableProperty] private Models.User? _selectedSecurityUser;
     [ObservableProperty] private bool _isWaitingForTelegramApproval;
@@ -108,7 +207,7 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
     private string _backupStatus = "Yedekleme durumu bekleniyor...";
 
     [ObservableProperty]
-    private string _selectedTheme = "ModernSaaS";
+    private string _selectedTheme = "IDEProfessional";
 
     [ObservableProperty] private bool _showResetPasswordPanel;
     [ObservableProperty] private string _resetEmail = "";
@@ -140,12 +239,32 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
     [ObservableProperty] private string _firebaseAuthDomain = "";
     [ObservableProperty] private string _newUserFirebaseAuthUid = "";
 
-    [ObservableProperty] private string _cloudPdfApiUrl = "https://ermay-pdf-api-390930978984.europe-west1.run.app";
+    [ObservableProperty] private string _cloudPdfApiUrl = "";
     [ObservableProperty] private string _cloudPdfApiKey = "";
 
     [ObservableProperty] private int _startingYear = 2026;
     [ObservableProperty] private ObservableCollection<int> _availableYearsForDeletion = new();
     [ObservableProperty] private int? _selectedYearToDelete;
+
+    // Supabase Otomatik Güncelleme Durumu
+    [ObservableProperty] private string _updateStatusText = "Güncelleme durumu henüz denetlenmedi.";
+    [ObservableProperty] private bool _isCheckingUpdate;
+    [ObservableProperty] private bool _isUpdateAvailable;
+    [ObservableProperty] private string _availableUpdateVersion = string.Empty;
+    [ObservableProperty] private string _availableUpdateSize = string.Empty;
+    [ObservableProperty] private string _availableUpdateNotes = string.Empty;
+    [ObservableProperty] private string _updateWarningText = string.Empty;
+    [ObservableProperty] private bool _requiresFullInstallerUpdate;
+    [ObservableProperty] private bool _isDownloadingUpdate;
+    [ObservableProperty] private double _updateDownloadPercent;
+    [ObservableProperty] private string _updateDownloadStatus = string.Empty;
+    private AppReleaseInfo? _latestFoundRelease;
+
+    public bool CanInstallUpdate => IsUpdateAvailable && !IsDownloadingUpdate && !RequiresFullInstallerUpdate;
+
+    partial void OnIsUpdateAvailableChanged(bool value) => OnPropertyChanged(nameof(CanInstallUpdate));
+    partial void OnIsDownloadingUpdateChanged(bool value) => OnPropertyChanged(nameof(CanInstallUpdate));
+    partial void OnRequiresFullInstallerUpdateChanged(bool value) => OnPropertyChanged(nameof(CanInstallUpdate));
 
 
     private void UpdateManagerSelectionVisibility()
@@ -163,7 +282,10 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
         IDataProvider dataProvider,
         StatusBarService statusBarService,
         IFileService fileService,
-        SecuritySyncService securitySyncService) 
+        ISupabaseDataClient? supabaseClient = null,
+        ILocalSettingsService? localSettings = null,
+        YearRolloverService? rolloverService = null,
+        IAppUpdateService? appUpdateService = null) 
         : base(uow, externalApi)
     {
         _backupService = backupService;
@@ -173,7 +295,20 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
         _dataProvider = dataProvider;
         _statusBarService = statusBarService;
         _fileService = fileService;
-        _securitySyncService = securitySyncService;
+        _supabaseClient = supabaseClient;
+        _localSettings = localSettings;
+        _rolloverService = rolloverService;
+        _appUpdateService = appUpdateService;
+
+        SyncFromAppUpdateService();
+        var updaterSvc = AppUpdateService;
+        if (updaterSvc != null)
+        {
+            updaterSvc.UpdateAvailableChanged += _ =>
+            {
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(SyncFromAppUpdateService);
+            };
+        }
         
         ActiveUsername = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<MainViewModel>()?.CurrentUserName ?? "admin";
 
@@ -192,6 +327,7 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
         _displayService.ScalingChanged += (s) => CurrentScaling = s;
         _displayService.AutoScalingChanged += (a) => IsAutoScalingEnabled = a;
         InitializeCategories();
+        InitializeThemeOptions();
         LoadAvailableYears();
         _ = LoadFirmaProfiliAsync();
         if (OperatingSystem.IsWindows())
@@ -390,24 +526,11 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
         {
             try
             {
-                var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<DatabaseService>();
-                if (db != null)
+                var user = await FindRemoteUserAsync(currentUsername);
+                if (user != null)
                 {
-                    var user = await db.GetUserByUsernameAsync(currentUsername);
-                    if (user != null)
-                    {
-                        isAdmin = string.Equals(user.Role, "Admin", StringComparison.OrdinalIgnoreCase) ||
-                                  string.Equals(user.Role, "Yönetici", StringComparison.OrdinalIgnoreCase) ||
-                                  (!string.IsNullOrWhiteSpace(user.Email) && user.Email.Contains("@"));
-                    }
-                    else
-                    {
-                        var globalConn = db.GetGlobalConnection();
-                        var anyAdmin = await globalConn.Table<Models.User>().FirstOrDefaultAsync(u => 
-                            (u.Username == currentUsername || u.Email == currentUsername) &&
-                            (u.Role == "Admin" || u.Role == "Yönetici"));
-                        if (anyAdmin != null) isAdmin = true;
-                    }
+                    isAdmin = string.Equals(user.Role, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(user.Role, "Yönetici", StringComparison.OrdinalIgnoreCase);
                 }
             }
             catch { }
@@ -503,7 +626,7 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
             IsFirebaseAuthEnabled = profil.IsFirebaseAuthEnabled;
             FirebaseAuthApiKey = profil.FirebaseAuthApiKey ?? "";
             FirebaseAuthDomain = profil.FirebaseAuthDomain ?? "";
-            CloudPdfApiUrl = (string.IsNullOrWhiteSpace(profil.CloudPdfApiUrl) || profil.CloudPdfApiUrl.Contains("916435485627")) ? "https://ermay-pdf-api-390930978984.europe-west1.run.app" : profil.CloudPdfApiUrl;
+            CloudPdfApiUrl = profil.CloudPdfApiUrl ?? "";
             CloudPdfApiKey = profil.CloudPdfApiKey ?? "";
 
             // Gelişmiş Bildirim Ayarları
@@ -916,12 +1039,38 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
         if (ps != null) ps.AcilisBakiyeOrientation = value;
     }
 
+    [ObservableProperty] private ObservableCollection<ThemeOptionItem> _themeOptions = new();
+
+    private void InitializeThemeOptions()
+    {
+        string active = string.IsNullOrWhiteSpace(SelectedTheme) ? ThemeService.AppTheme.IDEProfessional.ToString() : SelectedTheme;
+        ThemeOptions.Clear();
+        ThemeOptions.Add(new ThemeOptionItem("IDEProfessional", "IDE Profesyonel", "Mevcut standart VS Code koyu arayüz düzeni.", "Varsayılan • Koyu", "#1E1E1E", "#333333", "#252526", "#007ACC", "#FFFFFF", active == "IDEProfessional"));
+        ThemeOptions.Add(new ThemeOptionItem("WindowsFluentMica", "Windows 11 Fluent Mica", "Mica sol açılır menü ve tek satır komut çubuğu.", "Koyu • Mica", "#1C1D20", "#23252A", "#27282C", "#60CDFF", "#F3F3F3", active == "WindowsFluentMica"));
+        ThemeOptions.Add(new ThemeOptionItem("TokyoMinimalIndigo", "Tokyo Minimal Indigo", "Üst yatay menülü, ferah açık tema & 3 sütunlu Zen düzen.", "Açık Tema • Zen", "#F8F9FB", "#FFFFFF", "#FFFFFF", "#E11D48", "#0F172A", active == "TokyoMinimalIndigo"));
+        ThemeOptions.Add(new ThemeOptionItem("Rivet", "Rivet Fintech Acid", "Pitch Black zemin, yüzen kapsül dock ve asit lime (#D4FF00) vurgu.", "Koyu • Fintech", "#050507", "#0C0D12", "#0C0D12", "#D4FF00", "#FFFFFF", active == "Rivet"));
+        ThemeOptions.Add(new ThemeOptionItem("NotionWorkspace", "Notion Workspace Canvas", "Sıcak antrasit klasör menüsü ve sakin callout çalışma alanı.", "Koyu • Çalışma Alanı", "#191919", "#202020", "#232323", "#60A5FA", "#E7E5E4", active == "NotionWorkspace"));
+        ThemeOptions.Add(new ThemeOptionItem("ClassicErpRibbon", "Classic Kurumsal ERP Ribbon", "Lacivert başlık, üst Ribbon komut şeridi ve hareket tablosu.", "Açık Tema • ERP", "#E8EDF3", "#F1F5F9", "#FFFFFF", "#1E3A8A", "#0F172A", active == "ClassicErpRibbon"));
+        ThemeOptions.Add(new ThemeOptionItem("VisionOsGlass", "VisionOS Spatial Glass", "Sidebar yerine alt yüzen Dock, gece mavisi cam paneller.", "Cam • Alt Dock", "#090E1C", "#0D1426", "#16223A", "#38BDF8", "#F8FAFC", active == "VisionOsGlass"));
+        ThemeOptions.Add(new ThemeOptionItem("LinearGraphite", "Linear Graphite", "48px dar grafit ray, ⌘K komut barı ve 1px hairline KPI şeridi.", "Koyu • Saf Grafit", "#0B0C0E", "#0E1013", "#0F1116", "#3B82F6", "#F1F5F9", active == "LinearGraphite"));
+        ThemeOptions.Add(new ThemeOptionItem("MacOsClearGlassDock", "macOS Clear Glass & Sol Dock", "Sol kenarda yüzen renkli Liquid Glass Dock, şeffaf cam paneller ve macOS üst bar.", "Apple • Sol Dock", "#08101E", "#132238", "#16263E", "#0A84FF", "#F8FAFC", active == "MacOsClearGlassDock"));
+        ThemeOptions.Add(new ThemeOptionItem("MacOsTahoeDark", "macOS Tahoe 26 Liquid Glass Dark", "Yüzen koyu alpin cam kenar çubuğu, üst cam araç çubuğu ve Apple HIG koyu mat kartlar.", "Apple • Tahoe Dark", "#0B0E14", "#1C202C", "#1B1E26", "#0A84FF", "#F5F7FA", active == "MacOsTahoeDark"));
+    }
+
     public override void ChangeTheme(string themeName)
     {
-        if (Enum.TryParse<ThemeService.AppTheme>(themeName, out var theme))
+        if (Enum.TryParse<ThemeService.AppTheme>(themeName, true, out var theme))
         {
-            SelectedTheme = themeName;
+            SelectedTheme = theme.ToString();
             _themeService.SetTheme(theme);
+            foreach (var opt in ThemeOptions)
+            {
+                opt.IsSelected = string.Equals(opt.Key, theme.ToString(), StringComparison.OrdinalIgnoreCase);
+            }
+            var chosen = ThemeOptions.FirstOrDefault(x => x.IsSelected);
+            SuccessMessage = chosen != null
+                ? $"'{chosen.Title}' arayüz tasarımı tüm modüllere uygulandı."
+                : "Arayüz teması güncellendi.";
         }
     }
 
@@ -977,50 +1126,49 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
                 return;
             }
 
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
+            var client = SupabaseClient;
+            if (client != null && client.IsConfigured)
             {
-                var conn = db.GetGlobalConnection();
-                var currentUsername = SelectedSecurityUser?.Username?.Trim()?.ToLower() ?? ActiveUsername?.Trim()?.ToLower() ?? "admin";
-                
+                var currentUsername = SelectedSecurityUser?.Username?.Trim()?.ToLowerInvariant() ?? ActiveUsername?.Trim()?.ToLowerInvariant() ?? "admin";
                 if (currentUsername == "admin" && (SelectedSecurityUser?.Username == "admin" || ActiveUsername == "admin"))
                 {
                     ErrorMessage = "Ana yönetici (admin) kullanıcı adı değiştirilemez.";
                     return;
                 }
 
-                var user = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username.ToLower() == currentUsername);
+                var user = await FindRemoteUserAsync(currentUsername, allTenants: false);
                 if (user != null)
                 {
-                    var existing = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username.ToLower() == trimmedNewUsername.ToLower());
-                    if (existing != null && existing.Id != user.Id)
+                    var existing = await FindRemoteUserAsync(trimmedNewUsername, allTenants: false);
+                    if (existing != null && !string.Equals(existing.Uuid, user.Uuid, StringComparison.OrdinalIgnoreCase))
                     {
                         ErrorMessage = "Bu kullanıcı adı zaten başka bir kullanıcı tarafından kullanılıyor.";
                         return;
                     }
 
                     var oldUsername = user.Username;
-                    user.Username = trimmedNewUsername;
-                    await conn.UpdateAsync(user);
+                    string filter = !string.IsNullOrWhiteSpace(user.Uuid)
+                        ? $"uuid=eq.{Uri.EscapeDataString(user.Uuid)}"
+                        : $"username=ilike.{Uri.EscapeDataString(oldUsername)}";
 
-                    if (db.SyncService != null)
+                    await client.PatchWhereAsync("kullanicilar", filter, new Dictionary<string, object?>
                     {
-                        try { await db.SyncService.SyncUserAsync(user); } catch { }
-                    }
+                        ["username"] = trimmedNewUsername,
+                        ["kullanici_adi"] = trimmedNewUsername,
+                        ["updated_at"] = DateTime.UtcNow.ToString("o")
+                    }, throwIfZeroRows: true);
 
-                    try { await _securitySyncService.UpdateUserSecurityStateAsync(user.Username); } catch { }
-
-                    // Also update setup_initial_user.json so on restart/sync the new username persists
+                    // Also update setup_config.json / setup_initial_user.json if present
                     try
                     {
-                        var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                        var setupPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
-                        var permPath = System.IO.Path.Combine(configDir, "setup_config.json");
+                        var configDir = LocalSettings?.AppDataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
+                        var setupPath = Path.Combine(configDir, "setup_initial_user.json");
+                        var permPath = Path.Combine(configDir, "setup_config.json");
                         foreach (var path in new[] { setupPath, permPath })
                         {
-                            if (System.IO.File.Exists(path))
+                            if (File.Exists(path))
                             {
-                                var json = await System.IO.File.ReadAllTextAsync(path);
+                                var json = await File.ReadAllTextAsync(path);
                                 var node = System.Text.Json.Nodes.JsonNode.Parse(json);
                                 if (node != null && node["Users"] is System.Text.Json.Nodes.JsonArray uArr)
                                 {
@@ -1031,7 +1179,7 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
                                             u["Username"] = trimmedNewUsername;
                                         }
                                     }
-                                    await System.IO.File.WriteAllTextAsync(path, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                                    await File.WriteAllTextAsync(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                                 }
                             }
                         }
@@ -1088,64 +1236,73 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
                 return;
             }
 
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
+            var client = SupabaseClient;
+            if (client != null && client.IsConfigured)
             {
-                var conn = db.GetGlobalConnection();
-                var currentUsername = SelectedSecurityUser?.Username?.Trim()?.ToLower() ?? ActiveUsername?.Trim()?.ToLower() ?? "admin";
-                var user = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username.ToLower() == currentUsername);
-                
+                var currentUsername = SelectedSecurityUser?.Username?.Trim()?.ToLowerInvariant() ?? ActiveUsername?.Trim()?.ToLowerInvariant() ?? "admin";
+                var user = await FindRemoteUserAsync(currentUsername, allTenants: false);
+
                 if (user != null)
                 {
                     var newSalt = AuthService.GenerateSalt();
                     var newHash = AuthService.HashPassword(trimmedNewPassword, newSalt);
 
-                    user.Password = newHash;
-                    user.PasswordSalt = newSalt;
-                    await conn.UpdateAsync(user);
-
-                    if (db.SyncService != null)
+                    JsonElement rpcRes;
+                    try
                     {
-                        try { await db.SyncService.SyncUserAsync(user); } catch { }
+                        rpcRes = await client.RpcAsync("change_user_password", new
+                        {
+                            p_user_id = string.IsNullOrWhiteSpace(user.Uuid) ? $"user_{user.Username}" : user.Uuid,
+                            p_old_password_hash = user.Password ?? "",
+                            p_new_password_hash = newHash,
+                            p_new_password_salt = newSalt,
+                            p_tenant_id = string.IsNullOrWhiteSpace(user.TenantId) ? client.CurrentTenantId : user.TenantId
+                        }, idempotentRetry: false, invalidateTables: new[] { "kullanicilar" });
+
+                        if (!SupabaseDataClient.GetBool(rpcRes, "success", false))
+                        {
+                            rpcRes = await client.RpcAsync("register_or_setup_user", new
+                            {
+                                p_kullanici_adi = user.Username,
+                                p_email = user.Email ?? "",
+                                p_sifre_hash = newHash,
+                                p_sifre_salt = newSalt,
+                                p_ad_soyad = user.Username,
+                                p_tenant_id = string.IsNullOrWhiteSpace(user.TenantId) ? client.CurrentTenantId : user.TenantId,
+                                p_role = string.IsNullOrWhiteSpace(user.Role) ? "Admin" : user.Role,
+                                p_factory_reset_password = ""
+                            }, idempotentRetry: false, invalidateTables: new[] { "kullanicilar" });
+                        }
+                    }
+                    catch
+                    {
+                        rpcRes = await client.RpcAsync("register_or_setup_user", new
+                        {
+                            p_kullanici_adi = user.Username,
+                            p_email = user.Email ?? "",
+                            p_sifre_hash = newHash,
+                            p_sifre_salt = newSalt,
+                            p_ad_soyad = user.Username,
+                            p_tenant_id = string.IsNullOrWhiteSpace(user.TenantId) ? client.CurrentTenantId : user.TenantId,
+                            p_role = string.IsNullOrWhiteSpace(user.Role) ? "Admin" : user.Role,
+                            p_factory_reset_password = ""
+                        }, idempotentRetry: false, invalidateTables: new[] { "kullanicilar" });
+                    }
+
+                    if (!SupabaseDataClient.GetBool(rpcRes, "success", true))
+                    {
+                        ErrorMessage = SupabaseDataClient.GetString(rpcRes, "message", "Şifre güncellenemedi.");
+                        return;
                     }
 
                     ClearSavedCredentials();
-                    try { await _securitySyncService.UpdateUserSecurityStateAsync(user.Username); } catch { }
-
-                    // Also update setup_initial_user.json so on restart/sync the new password persists
-                    try
-                    {
-                        var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                        var setupPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
-                        var permPath = System.IO.Path.Combine(configDir, "setup_config.json");
-                        foreach (var path in new[] { setupPath, permPath })
-                        {
-                            if (System.IO.File.Exists(path))
-                            {
-                                var json = await System.IO.File.ReadAllTextAsync(path);
-                                var node = System.Text.Json.Nodes.JsonNode.Parse(json);
-                                if (node != null && node["Users"] is System.Text.Json.Nodes.JsonArray uArr)
-                                {
-                                    foreach (var u in uArr)
-                                    {
-                                        if (u?["Username"]?.ToString()?.Equals(currentUsername, StringComparison.OrdinalIgnoreCase) == true)
-                                        {
-                                            u["Password"] = trimmedNewPassword;
-                                        }
-                                    }
-                                    await System.IO.File.WriteAllTextAsync(path, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-                                }
-                            }
-                        }
-                    }
-                    catch { }
 
                     SuccessMessage = "Şifreniz başarıyla güncellendi!";
                     ErrorMessage = "";
                     NewPassword = "";
                     AuthFactoryResetPasswordForPassword = "";
                 }
-                else 
+                else
                 {
                     ErrorMessage = "Sistem kullanıcısı bulunamadı.";
                 }
@@ -1161,7 +1318,6 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
     private void StopTelegramApproval()
     {
         IsWaitingForTelegramApproval = false;
-        _securitySyncService.StopListeners();
         ErrorMessage = "İşlem kullanıcı tarafından iptal edildi.";
     }
 
@@ -1184,11 +1340,10 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
     private string GenerateTempPassword(int length = 8)
     {
         const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-        var random = new Random();
         var result = new char[length];
         for (int i = 0; i < length; i++)
         {
-            result[i] = chars[random.Next(chars.Length)];
+            result[i] = chars[System.Security.Cryptography.RandomNumberGenerator.GetInt32(chars.Length)];
         }
         return new string(result);
     }
@@ -1206,48 +1361,7 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
         try
         {
             IsBusy = true;
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db == null) return;
-            var conn = db.GetGlobalConnection();
-            var allUsers = await conn.Table<Models.User>().ToListAsync();
-            var user = allUsers.FirstOrDefault(u =>
-                (!string.IsNullOrEmpty(u.Username) && u.Username.Trim().ToLower() == query) ||
-                (!string.IsNullOrEmpty(u.Email) && u.Email.Trim().ToLower() == query));
-
-            if (user == null && db.SyncService != null)
-            {
-                try
-                {
-                    db.SyncService.ReloadConfig();
-                    if (db.SyncService.IsConnected)
-                    {
-                        var cloudUsers = await db.SyncService.PullUsersAsync();
-                        var cloudUser = cloudUsers.FirstOrDefault(u =>
-                            (!string.IsNullOrEmpty(u.Username) && u.Username.Trim().ToLower() == query) ||
-                            (!string.IsNullOrEmpty(u.Email) && u.Email.Trim().ToLower() == query));
-
-                        if (cloudUser != null)
-                        {
-                            var existing = allUsers.FirstOrDefault(u => u.Username?.ToLower() == cloudUser.Username?.ToLower());
-                            if (existing == null)
-                            {
-                                await conn.InsertAsync(cloudUser);
-                                user = cloudUser;
-                            }
-                            else
-                            {
-                                existing.Email = cloudUser.Email;
-                                existing.Password = cloudUser.Password;
-                                existing.PasswordSalt = cloudUser.PasswordSalt;
-                                existing.Role = cloudUser.Role;
-                                await conn.UpdateAsync(existing);
-                                user = existing;
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
+            var user = await FindRemoteUserAsync(query, allTenants: false);
 
             if (user == null)
             {
@@ -1260,7 +1374,7 @@ public partial class SettingsViewModel : ErmayMuhasebe.Shared.ViewModels.Setting
                 return;
             }
 
-            var randomCode = new Random().Next(100000, 999999).ToString();
+            var randomCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
             
             string subject = "VK Ön Muhasebe - Şifre Sıfırlama Doğrulama Kodu";
             string body = $@"Hesap şifrenizi sıfırlamak için doğrulama kodu talep ettiniz.
@@ -1305,48 +1419,7 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
         try
         {
             IsBusy = true;
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db == null) return;
-            var conn = db.GetGlobalConnection();
-            var allUsers = await conn.Table<Models.User>().ToListAsync();
-            var user = allUsers.FirstOrDefault(u =>
-                (!string.IsNullOrEmpty(u.Username) && u.Username.Trim().ToLower() == query) ||
-                (!string.IsNullOrEmpty(u.Email) && u.Email.Trim().ToLower() == query));
-
-            if (user == null && db.SyncService != null)
-            {
-                try
-                {
-                    db.SyncService.ReloadConfig();
-                    if (db.SyncService.IsConnected)
-                    {
-                        var cloudUsers = await db.SyncService.PullUsersAsync();
-                        var cloudUser = cloudUsers.FirstOrDefault(u =>
-                            (!string.IsNullOrEmpty(u.Username) && u.Username.Trim().ToLower() == query) ||
-                            (!string.IsNullOrEmpty(u.Email) && u.Email.Trim().ToLower() == query));
-
-                        if (cloudUser != null)
-                        {
-                            var existing = allUsers.FirstOrDefault(u => u.Username?.ToLower() == cloudUser.Username?.ToLower());
-                            if (existing == null)
-                            {
-                                await conn.InsertAsync(cloudUser);
-                                user = cloudUser;
-                            }
-                            else
-                            {
-                                existing.Email = cloudUser.Email;
-                                existing.Password = cloudUser.Password;
-                                existing.PasswordSalt = cloudUser.PasswordSalt;
-                                existing.Role = cloudUser.Role;
-                                await conn.UpdateAsync(existing);
-                                user = existing;
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
+            var user = await FindRemoteUserAsync(query, allTenants: false);
 
             if (user == null)
             {
@@ -1366,7 +1439,7 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
                 return;
             }
 
-            var randomCode = new Random().Next(100000, 999999).ToString();
+            var randomCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
             
             await TelegramService.SendVerificationCodeAsync(profil.TelegramBotToken, user.TelegramChatId, randomCode);
 
@@ -1392,40 +1465,41 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
 
     private async Task SendEmailAsync(string toEmail, string subject, string body)
     {
+        var profil = await _uow.GetFirmaProfiliAsync();
+        if (profil == null || string.IsNullOrWhiteSpace(profil.SmtpUser) || string.IsNullOrWhiteSpace(profil.SmtpPass))
+        {
+            throw new Exception("SMTP e-posta ayarlarınız yapılandırılmamış. Lütfen Ayarlar > E-Posta (SMTP) bölümünden kendi kurumsal/kişisel SMTP bilgilerinizi tanımlayın.");
+        }
+
         try
         {
-            using (var client = new HttpClient())
+            var host = !string.IsNullOrWhiteSpace(profil.SmtpHost) ? profil.SmtpHost.Trim() : "smtp.gmail.com";
+            var port = profil.SmtpPort > 0 ? profil.SmtpPort : 587;
+            var smtpPass = AuthService.DecryptOrPlain(profil.SmtpPass).Trim();
+
+            using var smtp = new System.Net.Mail.SmtpClient(host, port)
             {
-                client.DefaultRequestHeaders.Accept.Clear();
-                client.DefaultRequestHeaders.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
-                client.Timeout = TimeSpan.FromSeconds(10);
+                EnableSsl = profil.SmtpSsl,
+                Credentials = new System.Net.NetworkCredential(profil.SmtpUser.Trim(), smtpPass),
+                DeliveryMethod = System.Net.Mail.SmtpDeliveryMethod.Network,
+                Timeout = 10000
+            };
 
-                var payload = new
-                {
-                    _subject = subject,
-                    message = body,
-                    _captcha = "false",
-                    _template = "table"
-                };
+            using var msg = new System.Net.Mail.MailMessage
+            {
+                From = new System.Net.Mail.MailAddress(profil.SmtpUser.Trim(), "VK Ön Muhasebe"),
+                Subject = subject,
+                Body = body,
+                IsBodyHtml = false
+            };
+            msg.To.Add(toEmail.Trim());
 
-                var response = await client.PostAsJsonAsync($"https://formsubmit.co/ajax/{Uri.EscapeDataString(toEmail)}", payload);
-                if (response.IsSuccessStatusCode)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[SettingsVM.SendEmail] FormSubmit ile başarıyla gönderildi: {toEmail}");
-                    return;
-                }
-                else
-                {
-                    string errorResponse = await response.Content.ReadAsStringAsync();
-                    System.Diagnostics.Debug.WriteLine($"[SettingsVM.SendEmail] FormSubmit hata: {response.StatusCode} - {errorResponse}");
-                    throw new Exception($"FormSubmit servis hatası: {response.StatusCode} - {errorResponse}");
-                }
-            }
+            await smtp.SendMailAsync(msg);
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[SettingsVM.SendEmail] Exception: {ex.Message}");
-            throw new Exception($"E-posta gönderim hatası: {ex.Message}");
+            throw new Exception($"SMTP E-posta gönderim hatası: {ex.Message}");
         }
     }
 
@@ -1471,40 +1545,34 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
         try
         {
             IsBusy = true;
-            var query = (ResetUsername ?? "").Trim().ToLower();
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
+            var query = (ResetUsername ?? "").Trim().ToLowerInvariant();
+            var client = SupabaseClient;
+            if (client != null && client.IsConfigured)
             {
-                var conn = db.GetGlobalConnection();
-                var allUsers = await conn.Table<Models.User>().ToListAsync();
-                var user = allUsers.FirstOrDefault(u =>
-                    (!string.IsNullOrEmpty(u.Username) && u.Username.Trim().ToLower() == query) ||
-                    (!string.IsNullOrEmpty(u.Email) && u.Email.Trim().ToLower() == query));
+                var user = await FindRemoteUserAsync(query, allTenants: false);
 
                 if (user != null)
                 {
                     var salt = AuthService.GenerateSalt();
-                    user.Password = AuthService.HashPassword(trimmedNewPassword, salt);
-                    user.PasswordSalt = salt;
-                    await conn.UpdateAsync(user);
-                    if (db.SyncService != null)
+                    var hash = AuthService.HashPassword(trimmedNewPassword, salt);
+
+                    await client.RpcAsync("register_or_setup_user", new
                     {
-                        try
-                        {
-                            db.SyncService.ReloadConfig();
-                            if (db.SyncService.IsConnected)
-                            {
-                                await db.SyncService.SyncUserAsync(user);
-                            }
-                        }
-                        catch { }
-                    }
-                    
+                        p_kullanici_adi = user.Username,
+                        p_email = user.Email ?? "",
+                        p_sifre_hash = hash,
+                        p_sifre_salt = salt,
+                        p_ad_soyad = user.Username,
+                        p_tenant_id = string.IsNullOrWhiteSpace(user.TenantId) ? client.CurrentTenantId : user.TenantId,
+                        p_role = string.IsNullOrWhiteSpace(user.Role) ? "Admin" : user.Role,
+                        p_factory_reset_password = ""
+                    }, idempotentRetry: false, invalidateTables: new[] { "kullanicilar" });
+
                     ClearSavedCredentials();
 
                     SuccessMessage = $"'{user.Username}' şifresi başarıyla güncellendi.";
                     ErrorMessage = "";
-                    
+
                     ShowResetPasswordPanel = false;
                     IsResetCodeSent = false;
                     IsResetCodeVerified = false;
@@ -1541,11 +1609,10 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
 
         try
         {
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
+            var client = SupabaseClient;
+            if (client != null && client.IsConfigured)
             {
-                var conn = db.GetGlobalConnection();
-                var existing = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username == trimmedUsername);
+                var existing = await FindRemoteUserAsync(trimmedUsername, allTenants: false);
                 if (existing != null)
                 {
                     ErrorMessage = "Bu kullanıcı adı zaten mevcuttur.";
@@ -1553,49 +1620,46 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
                 }
 
                 var salt = AuthService.GenerateSalt();
+                var hash = AuthService.HashPassword(trimmedPassword, salt);
                 var role = NewUserRole ?? "Operatör";
-                string tenantId;
+                string tenantId = (role != "Yönetici" && IsAdmin && SelectedManagerForOperator != null && !string.IsNullOrWhiteSpace(SelectedManagerForOperator.TenantId))
+                    ? SelectedManagerForOperator.TenantId
+                    : client.CurrentTenantId;
 
-                if (role == "Yönetici")
+                var rpcRes = await client.RpcAsync("register_or_setup_user", new
                 {
-                    tenantId = $"tenant_{trimmedUsername}";
-                }
-                else
+                    p_kullanici_adi = trimmedUsername,
+                    p_email = NewUserEmail?.Trim() ?? "",
+                    p_sifre_hash = hash,
+                    p_sifre_salt = salt,
+                    p_ad_soyad = trimmedUsername,
+                    p_tenant_id = tenantId,
+                    p_role = role,
+                    p_factory_reset_password = ""
+                }, idempotentRetry: false, invalidateTables: new[] { "kullanicilar" });
+
+                if (!SupabaseDataClient.GetBool(rpcRes, "success", true))
                 {
-                    if (IsAdmin)
-                    {
-                        if (SelectedManagerForOperator == null)
-                        {
-                            ErrorMessage = "Lütfen operatörün bağlı olacağı yöneticiyi seçin.";
-                            return;
-                        }
-                        tenantId = SelectedManagerForOperator.TenantId;
-                    }
-                    else
-                    {
-                        tenantId = db.CurrentTenantId;
-                    }
+                    ErrorMessage = SupabaseDataClient.GetString(rpcRes, "message", "Kullanıcı oluşturulamadı.");
+                    return;
                 }
 
-                var newUser = new Models.User
+                if (!string.IsNullOrWhiteSpace(NewUserTelegramChatId) || !string.IsNullOrWhiteSpace(NewUserFirebaseAuthUid))
                 {
-                    Username = trimmedUsername,
-                    Password = AuthService.HashPassword(trimmedPassword, salt),
-                    PasswordSalt = salt,
-                    Role = role,
-                    TenantId = tenantId,
-                    Email = NewUserEmail?.Trim(),
-                    TelegramChatId = NewUserTelegramChatId?.Trim(),
-                    FirebaseAuthUid = NewUserFirebaseAuthUid?.Trim(),
-                    CreatedAt = DateTime.Now
-                };
-                await conn.InsertAsync(newUser);
-                if (db.SyncService != null) await db.SyncService.SyncUserAsync(newUser);
-                
+                    try
+                    {
+                        var extra = new Dictionary<string, object?> { ["updated_at"] = DateTime.UtcNow.ToString("o") };
+                        if (!string.IsNullOrWhiteSpace(NewUserTelegramChatId)) extra["telegram_chat_id"] = NewUserTelegramChatId.Trim();
+                        if (!string.IsNullOrWhiteSpace(NewUserFirebaseAuthUid)) extra["firebase_auth_uid"] = NewUserFirebaseAuthUid.Trim();
+                        await client.PatchWhereAsync("kullanicilar", $"username=ilike.{Uri.EscapeDataString(trimmedUsername)}", extra, throwIfZeroRows: false);
+                    }
+                    catch { }
+                }
+
                 SuccessMessage = $"'{trimmedUsername}' kullanıcısı başarıyla oluşturuldu.";
                 ErrorMessage = "";
                 NewUsername = "";
-                                    AuthFactoryResetPasswordForUsername = "";
+                AuthFactoryResetPasswordForUsername = "";
                 NewUserPassword = "";
                 NewUserRole = "Operatör";
                 NewUserEmail = "";
@@ -1613,29 +1677,16 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
 
     public override async Task LoadUsersAsync()
     {
-        try 
+        try
         {
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
-            {
-                var conn = db.GetGlobalConnection();
-                var users = await conn.Table<Models.User>().ToListAsync();
-                UsersList = new System.Collections.ObjectModel.ObservableCollection<Models.User>(users);
+            var users = await GetRemoteUsersAsync(allTenants: false);
+            UsersList = new System.Collections.ObjectModel.ObservableCollection<Models.User>(users);
 
-                var currentActive = users.FirstOrDefault(u => u.Username.Equals(ActiveUsername, StringComparison.OrdinalIgnoreCase));
-                if (currentActive != null)
-                {
-                    SelectedSecurityUser = currentActive;
-                }
-                else
-                {
-                    SelectedSecurityUser = users.FirstOrDefault();
-                }
+            var currentActive = users.FirstOrDefault(u => u.Username.Equals(ActiveUsername, StringComparison.OrdinalIgnoreCase));
+            SelectedSecurityUser = currentActive ?? users.FirstOrDefault();
 
-                // Yöneticileri filtrele (Admin, Yönetici veya username'i admin olanlar)
-                var managers = users.Where(u => u.Role == "Yönetici" || u.Role == "Admin" || u.Username == "admin").ToList();
-                ManagersList = new ObservableCollection<Models.User>(managers);
-            }
+            var managers = users.Where(u => u.Role == "Yönetici" || u.Role == "Admin" || u.Username == "admin").ToList();
+            ManagersList = new ObservableCollection<Models.User>(managers);
         }
         catch { }
     }
@@ -1644,59 +1695,24 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
     public override async Task DeleteUserAsync(Models.User user)
     {
         if (user == null) return;
-        if (user.Username == "admin") 
+        if (user.Username == "admin")
         {
             ErrorMessage = "Ana yönetici hesabı silinemez!";
             return;
         }
 
-        try 
+        try
         {
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
+            var client = SupabaseClient;
+            if (client != null && client.IsConfigured)
             {
-                var conn = db.GetGlobalConnection();
-                
-                // Cascade Delete: Eğer bir yönetici siliniyorsa, ona bağlı operatörleri ve veri dosyalarını sil
-                if (user.Role == "Yönetici" || user.Role == "Admin")
-                {
-                    var targetTenantId = user.TenantId;
-                    if (!string.IsNullOrEmpty(targetTenantId) && targetTenantId != "default")
-                    {
-                        // 1. Operatörleri sil
-                        var ops = await conn.Table<Models.User>().Where(u => u.TenantId == targetTenantId && u.Username != user.Username).ToListAsync();
-                        foreach (var op in ops)
-                        {
-                            await conn.DeleteAsync(op);
-                        }
+                string filter = !string.IsNullOrWhiteSpace(user.Uuid)
+                    ? $"uuid=eq.{Uri.EscapeDataString(user.Uuid)}"
+                    : $"username=ilike.{Uri.EscapeDataString(user.Username)}";
 
-                        // 2. Disk üzerindeki kiracı veritabanlarını temizle
-                        string appData = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                        if (System.IO.Directory.Exists(appData))
-                        {
-                            var tenantFiles = System.IO.Directory.GetFiles(appData, $"ermay_*_{targetTenantId}.db");
-                            foreach (var file in tenantFiles)
-                            {
-                                try
-                                {
-                                    if (System.IO.File.Exists(file))
-                                    {
-                                        System.IO.File.Delete(file);
-                                    }
-                                }
-                                catch (Exception fileEx)
-                                {
-                                    System.Diagnostics.Debug.WriteLine($"[DeleteUser] Database file deletion failed: {fileEx.Message}");
-                                }
-                            }
-                        }
-                    }
-                }
-
-                await conn.DeleteAsync(user);
-                if (db.SyncService != null) await db.SyncService.DeleteUserFromCloudAsync(user.Id, user.Username);
+                await client.SoftDeleteWhereAsync("kullanicilar", filter);
                 await LoadUsersAsync();
-                SuccessMessage = $"'{user.Username}' kullanıcısı ve ilişkili verileri başarıyla silindi.";
+                SuccessMessage = $"'{user.Username}' kullanıcısı başarıyla pasifleştirildi.";
             }
         }
         catch (Exception ex)
@@ -1727,12 +1743,22 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
         if (user == null) return;
         try
         {
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
+            var client = SupabaseClient;
+            if (client != null && client.IsConfigured)
             {
-                var conn = db.GetGlobalConnection();
-                await conn.UpdateAsync(user);
-                if (db.SyncService != null) await db.SyncService.SyncUserAsync(user);
+                string filter = !string.IsNullOrWhiteSpace(user.Uuid)
+                    ? $"uuid=eq.{Uri.EscapeDataString(user.Uuid)}"
+                    : $"username=ilike.{Uri.EscapeDataString(user.Username)}";
+
+                await client.PatchWhereAsync("kullanicilar", filter, new Dictionary<string, object?>
+                {
+                    ["email"] = user.Email?.Trim() ?? "",
+                    ["eposta"] = user.Email?.Trim() ?? "",
+                    ["telegram_chat_id"] = user.TelegramChatId?.Trim() ?? "",
+                    ["firebase_auth_uid"] = user.FirebaseAuthUid?.Trim() ?? "",
+                    ["updated_at"] = DateTime.UtcNow.ToString("o")
+                }, throwIfZeroRows: true);
+
                 SuccessMessage = $"'{user.Username}' kullanıcısının iletişim bilgileri güncellendi.";
                 ErrorMessage = "";
                 await LoadUsersAsync();
@@ -1752,10 +1778,8 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
         try
         {
             IsBusy = true;
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db == null) return;
-            var conn = db.GetGlobalConnection();
-            var adminUser = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username == "admin");
+            var adminUser = await FindRemoteUserAsync("admin", allTenants: false)
+                ?? (await GetRemoteUsersAsync(allTenants: false)).FirstOrDefault(u => u.Role == "Admin" || u.Role == "Yönetici");
             if (adminUser == null || string.IsNullOrWhiteSpace(adminUser.Email))
             {
                 ErrorMessage = "Yönetici (admin) e-posta adresi bulunamadı. Lütfen kullanıcı listesinden admin e-posta adresini tanımlayın.";
@@ -1798,10 +1822,8 @@ Sıfırlama yapmak için bu şifreyi onay şifresi olarak kullanabilirsiniz.";
         try
         {
             IsBusy = true;
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db == null) return;
-            var conn = db.GetGlobalConnection();
-            var adminUser = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username == "admin");
+            var adminUser = await FindRemoteUserAsync("admin", allTenants: false)
+                ?? (await GetRemoteUsersAsync(allTenants: false)).FirstOrDefault(u => u.Role == "Admin" || u.Role == "Yönetici");
             if (adminUser == null || string.IsNullOrWhiteSpace(adminUser.TelegramChatId))
             {
                 ErrorMessage = "Yönetici (admin) Telegram Chat ID bulunamadı. Lütfen kullanıcı listesinden admin Telegram Chat ID'sini tanımlayın.";
@@ -1868,7 +1890,7 @@ Sıfırlama yapmak için bu şifreyi onay şifresi olarak kullanabilirsiniz.";
 
             try
             {
-                var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
+                var configDir = GetAppDataDirectory();
                 var setupPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
                 var permPath = System.IO.Path.Combine(configDir, "setup_config.json");
                 foreach (var path in new[] { setupPath, permPath })
@@ -1879,7 +1901,7 @@ Sıfırlama yapmak için bu şifreyi onay şifresi olarak kullanabilirsiniz.";
                         var node = System.Text.Json.Nodes.JsonNode.Parse(json);
                         if (node != null)
                         {
-                            node["FactoryResetPassword"] = newResetPass;
+                            node["FactoryResetPassword"] = AuthService.Encrypt(newResetPass);
                             await System.IO.File.WriteAllTextAsync(path, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
                         }
                     }
@@ -1914,7 +1936,7 @@ Sıfırlama yapmak için bu şifreyi onay şifresi olarak kullanabilirsiniz.";
                 return;
             }
 
-            var randomCode = new Random().Next(100000, 999999).ToString();
+            var randomCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
             string subject = "Ermay Muhasebe - Kullanıcı Şifre Değiştirme Doğrulama Kodu";
             string body = $@"'{PendingPasswordUsername}' kullanıcısının şifre sıfırlama işlemi için doğrulama kodu talep edildi.
 
@@ -1959,7 +1981,7 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
                 return;
             }
 
-            var randomCode = new Random().Next(100000, 999999).ToString();
+            var randomCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
             await TelegramService.SendVerificationCodeAsync(
                 profil.TelegramBotToken, _pendingPasswordUser.TelegramChatId, randomCode);
 
@@ -2003,16 +2025,23 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
         {
             IsBusy = true;
             var tempPass = GenerateTempPassword();
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
+            var client = SupabaseClient;
+            if (client != null && client.IsConfigured)
             {
-                var conn = db.GetGlobalConnection();
                 var salt = AuthService.GenerateSalt();
-                _pendingPasswordUser.Password = AuthService.HashPassword(tempPass, salt);
-                _pendingPasswordUser.PasswordSalt = salt;
-                await conn.UpdateAsync(_pendingPasswordUser);
-                if (db?.SyncService != null) await db.SyncService.SyncUserAsync(_pendingPasswordUser);
-                
+                var hash = AuthService.HashPassword(tempPass, salt);
+                await client.RpcAsync("register_or_setup_user", new
+                {
+                    p_kullanici_adi = _pendingPasswordUser.Username,
+                    p_email = _pendingPasswordUser.Email ?? "",
+                    p_sifre_hash = hash,
+                    p_sifre_salt = salt,
+                    p_ad_soyad = _pendingPasswordUser.Username,
+                    p_tenant_id = string.IsNullOrWhiteSpace(_pendingPasswordUser.TenantId) ? client.CurrentTenantId : _pendingPasswordUser.TenantId,
+                    p_role = string.IsNullOrWhiteSpace(_pendingPasswordUser.Role) ? "Admin" : _pendingPasswordUser.Role,
+                    p_factory_reset_password = ""
+                }, idempotentRetry: false, invalidateTables: new[] { "kullanicilar" });
+
                 ClearSavedCredentials();
 
                 var profil = await _uow.GetFirmaProfiliAsync();
@@ -2090,6 +2119,14 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
     [RelayCommand]
     public override async Task FactoryResetAsync()
     {
+        if (!await ValidateSetupSecurityPasswordAsync(ResetPassword))
+        {
+            ErrorMessage = "Fabrika ayarlarına dönmek için geçerli Onay Şifresini veya Yönetici Şifresini girmelisiniz.";
+            return;
+        }
+
+        ErrorMessage = "";
+
         bool confirmed = await _fileService.ShowConfirmationAsync(
             "Fabrika Ayarlarına Dön", 
             "DİKKAT: Sistemi fabrika ayarlarına döndürerek tüm mali yılları ve verileri kalıcı olarak silmek istiyor musunuz?\n\nBu işlemin geri dönüşü yoktur!");
@@ -2103,40 +2140,35 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
     {
         if (IsBusy) return;
 
-        // 1. Kullanıcı zaten masaüstünde Google ile oturum açmış mı kontrol et
         var mainVm = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<MainViewModel>();
-        var dbService = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<DatabaseService>();
         var currentGoogleUser = mainVm?.CurrentUserName?.Trim() ?? ActiveUsername?.Trim();
 
         Models.User? activeUser = null;
-        if (dbService != null && !string.IsNullOrWhiteSpace(currentGoogleUser))
+        if (!string.IsNullOrWhiteSpace(currentGoogleUser))
         {
-            try { activeUser = await dbService.GetUserByUsernameAsync(currentGoogleUser); } catch { }
+            try { activeUser = await FindRemoteUserAsync(currentGoogleUser, allTenants: false); } catch { }
         }
 
         bool isAlreadyGoogleLoggedIn = (!string.IsNullOrWhiteSpace(currentGoogleUser) && 
             (currentGoogleUser.Contains("@") || currentGoogleUser.Contains("google") || currentGoogleUser.EndsWith(".com") || currentGoogleUser.EndsWith(".net") || currentGoogleUser.EndsWith(".org")))
-            || (activeUser != null && !string.IsNullOrWhiteSpace(activeUser.Email) && activeUser.Email.Contains("@"))
-            || (dbService != null && !string.IsNullOrWhiteSpace(dbService.CurrentTenantId) && dbService.CurrentTenantId.StartsWith("tenant_") && dbService.CurrentTenantId != "default");
+            || (activeUser != null && !string.IsNullOrWhiteSpace(activeUser.Email) && activeUser.Email.Contains("@"));
 
         if (isAlreadyGoogleLoggedIn)
         {
             var displayAccount = !string.IsNullOrWhiteSpace(activeUser?.Email) ? $"{currentGoogleUser} ({activeUser.Email})" : currentGoogleUser;
             bool confirmedDirect = await _fileService.ShowConfirmationAsync(
                 "Google Hesabıyla Fabrika Ayarlarına Dön", 
-                $"Şu anda aktif Google hesabınız ({displayAccount}) ile oturum açılmış durumdasınız.\n\nSistemi fabrika ayarlarına döndürerek tüm verileri kalıcı olarak silmek istiyor musunuz?\n\nBu işlemin geri dönüşü yoktur!");
+                $"Şu anda aktif Google hesabınız ({displayAccount}) ile oturum açılmış durumdasınız.\n\nSistemi fabrika ayarlarına döndürerek yerel önbellek ve oturumu sıfırlamak istiyor musunuz?");
             
             if (!confirmedDirect) return;
 
-            // Zaten Google ile oturum açılmış, doğrudan sıfırlama sürecini başlat
             await ExecuteFactoryResetInternalAsync();
             return;
         }
 
-        // 2. Google oturumu aktif değilse tarayıcı üzerinden Google ile doğrulama yap
         bool confirmed = await _fileService.ShowConfirmationAsync(
             "Google ile Fabrika Ayarlarına Dön", 
-            "Google hesabınız ile doğrulama yapılarak sistem tamamen sıfırlanacak ve tüm veriler kalıcı olarak silinecektir.\n\nBu işlem geri alınamaz. Devam etmek istiyor musunuz?");
+            "Google hesabınız ile doğrulama yapılarak yerel oturum ve ayarlar sıfırlanacaktır.\n\nDevam etmek istiyor musunuz?");
         if (!confirmed) return;
 
         IsBusy = true;
@@ -2145,11 +2177,8 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
 
         try
         {
-            var cleanBase = CloudSyncService.CleanSupabaseUrl(dbService?.SyncService?.Config?.BaseUrl);
-            if (string.IsNullOrWhiteSpace(cleanBase))
-            {
-                cleanBase = CloudConfig.DefaultSupabaseUrl;
-            }
+            var cfg = LocalSettings?.GetCloudConfig();
+            var cleanBase = string.IsNullOrWhiteSpace(cfg?.BaseUrl) ? CloudConfig.DefaultSupabaseUrl : cfg.BaseUrl.Trim().TrimEnd('/');
 
             int port = 54328; // Login ekranı ile aynı standart port
             string redirectUri = $"http://localhost:{port}/auth/callback/";
@@ -2292,6 +2321,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
 
     private async Task ExecuteFactoryResetInternalAsync()
     {
+        AppLifecycleState.IsResetting = true;
         bool wantsBackup = await _fileService.ShowConfirmationAsync("Yedek Alınsın Mı?", "Sistemi sıfırlamadan önce mevcut verilerin yedeğini almak ister misiniz?");
         if (wantsBackup)
         {
@@ -2301,242 +2331,71 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
         try
         {
             IsBusy = true;
-            DatabaseService.IsResetting = true;
+            AppLifecycleState.IsResetting = true;
             BackupStatus = "Fabrika ayarlarına dönülüyor...";
 
-            var dbService = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<DatabaseService>();
-            var firebaseService = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<IFirebaseService>();
+            var client = SupabaseClient;
+            var settings = LocalSettings;
 
-            // 0. Mevcut Bulut (Supabase) yapılandırmasını güvene al - Fabrika ayarlarında kullanıcı ayarları korunmalıdır
+            // Preserve cloud connection config
             var (savedCloudUrl, savedCloudSecret) = _uow.GetCloudConfig();
             if (string.IsNullOrWhiteSpace(savedCloudUrl) && !string.IsNullOrWhiteSpace(CloudUrl))
             {
                 savedCloudUrl = CloudUrl;
                 savedCloudSecret = CloudSecret;
             }
-            if (string.IsNullOrWhiteSpace(savedCloudUrl) && dbService?.SyncService?.Config != null && !string.IsNullOrWhiteSpace(dbService.SyncService.Config.BaseUrl))
+
+            if (client != null)
             {
-                savedCloudUrl = dbService.SyncService.Config.BaseUrl;
-                savedCloudSecret = dbService.SyncService.AuthSecret;
+                try { await client.StopRealtimeAsync(); } catch { }
             }
+            await Task.Delay(200);
 
-            // 1. Arka plan dinleyicilerini ve timer'ları durdur (Yarış durumunu engelle)
-            try { _securitySyncService?.StopListeners(); } catch { }
-            if (dbService != null)
+            string appDir = settings?.AppDataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
+
+            try { await _uow.ClearAllTablesAsync(); } catch { }
+
+            // Clean cached local files and any legacy local db leftovers
+            if (Directory.Exists(appDir))
             {
-                try { dbService.StopRealtimeSync(); } catch { }
-            }
-
-            // 2. Sıfırlanacak tüm tenant'ları belirle
-            var tenantsToClear = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (dbService != null && !string.IsNullOrWhiteSpace(dbService.CurrentTenantId))
-            {
-                tenantsToClear.Add(dbService.CurrentTenantId);
-            }
-            tenantsToClear.Add("default");
-
-            string appDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-            try
-            {
-                var setupCfgPath = System.IO.Path.Combine(appDir, "setup_config.json");
-                if (System.IO.File.Exists(setupCfgPath))
-                {
-                    var cfgJson = await System.IO.File.ReadAllTextAsync(setupCfgPath);
-                    var cfgDoc = System.Text.Json.JsonDocument.Parse(cfgJson);
-                    if (cfgDoc.RootElement.TryGetProperty("TenantId", out var tProp) && !string.IsNullOrWhiteSpace(tProp.GetString()))
-                    {
-                        tenantsToClear.Add(tProp.GetString()!);
-                    }
-                    if (cfgDoc.RootElement.TryGetProperty("GoogleEmail", out var geProp) && !string.IsNullOrWhiteSpace(geProp.GetString()))
-                    {
-                        var cleanEmail = new string(geProp.GetString()!.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
-                        if (!string.IsNullOrEmpty(cleanEmail)) tenantsToClear.Add($"tenant_{cleanEmail}");
-                    }
-                }
-            }
-            catch { }
-
-            var mainVm = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<MainViewModel>();
-            var currentUserStr = mainVm?.CurrentUserName?.Trim() ?? ActiveUsername?.Trim();
-            if (!string.IsNullOrWhiteSpace(currentUserStr))
-            {
-                try
-                {
-                    var u = dbService != null ? await dbService.GetUserByUsernameAsync(currentUserStr) : null;
-                    if (u != null && !string.IsNullOrWhiteSpace(u.Email))
-                    {
-                        var cleanEmail = new string(u.Email.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
-                        if (!string.IsNullOrEmpty(cleanEmail)) tenantsToClear.Add($"tenant_{cleanEmail}");
-                    }
-                }
-                catch { }
-            }
-
-            // 3. Yerel SQLite tablolarındaki tüm verileri kalıcı olarak sıfırla (Doğrudan SQL ile truncate/vacuum)
-            if (dbService != null)
-            {
-                BackupStatus = "Yerel veritabanı kayıtları temizleniyor...";
-                try { await dbService.WipeAllLocalTablesAsync(); } catch { }
-            }
-
-            // 4. Buluttaki tüm verileri kalıcı olarak temizle (Supabase ve Firebase)
-            if (dbService != null)
-            {
-                if (!dbService.IsCloudConnected && !string.IsNullOrWhiteSpace(savedCloudUrl) && !string.IsNullOrWhiteSpace(savedCloudSecret))
-                {
-                    try { dbService.SetCloudConfig(savedCloudUrl, savedCloudSecret); } catch { }
-                }
-
-                if (dbService.IsCloudConnected && dbService.SyncService != null)
-                {
-                    foreach (var tenant in tenantsToClear)
-                    {
-                        BackupStatus = $"Bulut verileri (Supabase - {tenant}) tamamen temizleniyor...";
-                        try 
-                        { 
-                            await dbService.SyncService.ClearCloudTablesAsync(tenant); 
-                        } 
-                        catch { }
-                    }
-                }
-            }
-
-            if (firebaseService != null && firebaseService.IsConfigured)
-            {
-                try
-                {
-                    var cloudYears = await firebaseService.GetAvailableYearsAsync();
-                    foreach (var yr in cloudYears)
-                    {
-                        try { await firebaseService.DeleteYearAsync(yr); } catch { }
-                    }
-                }
-                catch { }
-            }
-
-            // 5. Veritabanı bağlantılarını ve handle'ları kapat ki dosya kilitleri serbest kalsın
-            if (dbService != null)
-            {
-                await dbService.CloseConnectionAsync();
-            }
-            try { SQLite.SQLiteAsyncConnection.ResetPool(); } catch { }
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-
-            // 6. Oluşturulmuş tüm veritabanlarını ve mali yılları diskten kalıcı olarak sil
-            if (System.IO.Directory.Exists(appDir))
-            {
-                var patterns = new[] { "ermay_*.db*", "ErmayV4_Stable*", "*.db3*", "*.db-wal", "*.db-shm", "*.db", "login_settings.txt", "notifications_*.json", "dismissed_alerts_*.json" };
+                var patterns = new[] { "ermay_*.db*", "*.db-wal", "*.db-shm", "login_settings.txt", "notifications_*.json", "dismissed_alerts_*.json" };
                 foreach (var pattern in patterns)
                 {
                     try
                     {
-                        var matchedFiles = System.IO.Directory.GetFiles(appDir, pattern, System.IO.SearchOption.TopDirectoryOnly);
-                        foreach (var file in matchedFiles)
+                        foreach (var file in Directory.GetFiles(appDir, pattern, SearchOption.TopDirectoryOnly))
                         {
-                            try
-                            {
-                                // Önce dosyayı 0 bayta küçült (FileShare ile açık handle olsa bile Windows'ta çalışır)
-                                using (var fs = new System.IO.FileStream(file, System.IO.FileMode.Open, System.IO.FileAccess.Write, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
-                                {
-                                    fs.SetLength(0);
-                                    fs.Flush();
-                                }
-                            }
-                            catch { }
-
-                            bool deleted = false;
-                            for (int a = 0; a < 5; a++)
-                            {
-                                try
-                                {
-                                    System.IO.File.Delete(file);
-                                    deleted = true;
-                                    break;
-                                }
-                                catch
-                                {
-                                    GC.Collect();
-                                    GC.WaitForPendingFinalizers();
-                                    await Task.Delay(100);
-                                }
-                            }
-
-                            // Kilit nedeniyle hemen silinemeyen dosyaları yeniden adlandır ki GetAvailableYears ve SQLite bir daha bulamasın
-                            if (!deleted && System.IO.File.Exists(file))
-                            {
-                                try
-                                {
-                                    var tempDeleted = file + ".deleted_" + Guid.NewGuid().ToString("N");
-                                    System.IO.File.Move(file, tempDeleted);
-                                    try { System.IO.File.Delete(tempDeleted); } catch { }
-                                }
-                                catch { }
-                            }
+                            try { File.Delete(file); } catch { }
                         }
                     }
                     catch { }
                 }
-
-                try
-                {
-                    var corruptedDir = System.IO.Path.Combine(appDir, "Corrupted");
-                    if (System.IO.Directory.Exists(corruptedDir))
-                    {
-                        System.IO.Directory.Delete(corruptedDir, true);
-                    }
-                }
-                catch { }
             }
 
-            // 7. Mali yıl durumunu tamamen sıfırla - Otomatik varsayılan yıl OLUŞTURULMAZ
             _yearContext.CurrentYear = 0;
             ActiveYear = 0;
 
-            // 8. Bulut (Supabase) yapılandırmasını dosyalarda koru (Arka plan dinleyicilerini tetiklemeden)
             if (!string.IsNullOrWhiteSpace(savedCloudUrl) && !string.IsNullOrWhiteSpace(savedCloudSecret))
             {
-                try { dbService?.SyncService?.SaveConfig(savedCloudUrl, savedCloudSecret); } catch { }
-                CloudUrl = savedCloudUrl;
-                CloudSecret = savedCloudSecret;
-
-                // setup_config.json ve setup_initial_user.json dosyalarını da güncelle (yeniden başlatmada eski firebaseio.com bilgisiyle ezilmesin)
                 try
                 {
-                    var setupPath = System.IO.Path.Combine(appDir, "setup_initial_user.json");
-                    var permPath = System.IO.Path.Combine(appDir, "setup_config.json");
-                    foreach (var path in new[] { setupPath, permPath })
-                    {
-                        if (System.IO.File.Exists(path))
-                        {
-                            var json = await System.IO.File.ReadAllTextAsync(path);
-                            var node = System.Text.Json.Nodes.JsonNode.Parse(json);
-                            if (node != null)
-                            {
-                                node["SupabaseUrl"] = savedCloudUrl;
-                                node["SupabaseKey"] = savedCloudSecret;
-                                await System.IO.File.WriteAllTextAsync(path, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-                            }
-                        }
-                    }
+                    _uow.SetCloudConfig(savedCloudUrl, savedCloudSecret);
+                    if (client != null) client.Configure(savedCloudUrl, savedCloudSecret, Constants.DefaultEnterpriseTenant);
                 }
                 catch { }
+                CloudUrl = savedCloudUrl;
+                CloudSecret = savedCloudSecret;
             }
 
-            // 9. Profil ve yerel durumu yenile
             LogoBytes = null;
             _dataProvider.InvalidateAllCache();
 
-            // 10. Sıfırlama modundan çık
-            DatabaseService.IsResetting = false;
-
-            SuccessMessage = "Sistem başarıyla fabrika ayarlarına döndürüldü; tüm veriler tamamen temizlendi.";
+            SuccessMessage = "Sistem yerel önbelleği sıfırlandı ve oturum kapatıldı.";
             ErrorMessage = "";
             ResetPassword = "";
 
-            // 11. Oturumu temiz şekilde kapatarak kullanıcıyı ilk kurulum / mali yıl belirleme ekranına yönlendir
             WeakReferenceMessenger.Default.Send(new LogoutMessage());
+            await Task.Delay(300);
         }
         catch (Exception ex)
         {
@@ -2544,7 +2403,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
         }
         finally
         {
-            DatabaseService.IsResetting = false;
+            AppLifecycleState.IsResetting = false;
             IsBusy = false;
         }
     }
@@ -2580,48 +2439,25 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
     [RelayCommand]
     public override async Task ChangeDatabasePathAsync()
     {
-        try
-        {
-            var topLevel = TopLevel.GetTopLevel(App.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop ? desktop.MainWindow : null);
-            if (topLevel == null) return;
-
-            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Yeni Veritabanı Seç veya Oluştur",
-                AllowMultiple = false,
-                FileTypeFilter = new[] { new FilePickerFileType("SQLite Veritabanı") { Patterns = new[] { "*.db3" } } }
-            });
-
-            if (files.Count >= 1)
-            {
-                var newPath = files[0].Path.LocalPath;
-                ErmayMuhasebe.Data.Constants.DatabasePath = newPath;
-                DatabasePath = newPath;
-                SuccessMessage = "Veritabanı yolu değiştirildi. Lütfen programı yeniden başlatın.";
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Yol değiştirme hatası: {ex.Message}";
-        }
+        SuccessMessage = "Doğrudan Bulut PostgreSQL (Supabase) modunda yerel veritabanı dosyası kullanılmamaktadır. Bağlantı bilgilerini Bulut Ayarları sekmesinden düzenleyebilirsiniz.";
+        DatabasePath = await _uow.GetDatabasePathAsync();
     }
 
     [RelayCommand]
     public override async Task CreateBackupAsync()
     {
         IsBusy = true;
-        BackupStatus = "Yedekleme oluşturuluyor...";
-        
-        string backupName = $"Ermay_Yedek_{DateTime.Now:yyyyMMdd_HHmm}.db3";
+        BackupStatus = "Bulut verileri yedekleniyor...";
+
+        string backupName = $"Ermay_Yedek_{DateTime.Now:yyyyMMdd_HHmm}.json";
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-        string path = System.IO.Path.Combine(desktop, backupName);
+        string path = Path.Combine(desktop, backupName);
 
         try
         {
             await _backupService.CreateBackupAsync(path);
-            BackupStatus = $"BAŞARILI: Yedek Masaüstüne kaydedildi ({backupName}).";
-            
-            // Güncelle LastBackupDate
+            BackupStatus = $"BAŞARILI: JSON yedeği Masaüstüne kaydedildi ({backupName}).";
+
             var profil = await _uow.GetFirmaProfiliAsync();
             profil.LastBackupDate = DateTime.Now;
             await _uow.SaveFirmaProfiliAsync(profil);
@@ -2643,20 +2479,17 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
         try
         {
             BackupStatus = "Yedek geri yükleme başlatılıyor...";
-            
-            // 1. File picker ile yedek seç
-            var pickedFile = await _fileService.OpenFilePickerAsync("Geri Yüklenecek SQLite Yedek Dosyası (.db3)", new[] { "db3" });
+
+            var pickedFile = await _fileService.OpenFilePickerAsync("Geri Yüklenecek JSON Yedek Dosyası (.json)", new[] { "json" });
             if (pickedFile == null)
             {
                 BackupStatus = "İşlem iptal edildi.";
                 return;
             }
 
-            // 2. Kullanıcıdan onay al
             bool confirm = await _fileService.ShowConfirmationAsync(
-                "Yedeği Geri Yükle", 
-                "Seçilen veritabanı yedeğini geri yüklemek mevcut tüm verilerinizi silecektir. Bu işlem geri alınamaz. Devam etmek istiyor musunuz?"
-            );
+                "Yedeği Geri Yükle",
+                "Seçilen JSON yedek dosyasındaki kayıtlar Supabase bulut veritabanına aktarılacak ve bakiyeler yeniden hesaplanacaktır. Devam etmek istiyor musunuz?");
             if (!confirm)
             {
                 BackupStatus = "Geri yükleme iptal edildi.";
@@ -2664,58 +2497,17 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
             }
 
             IsBusy = true;
-            BackupStatus = "Veritabanı bağlantısı kapatılıyor...";
+            BackupStatus = "Yedek dosyası okunuyor...";
 
-            // 3. Veritabanını kapat
-            var db = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<DatabaseService>();
-            if (db != null)
+            string jsonData;
+            using (var sourceStream = await pickedFile.OpenReadAsync())
+            using (var reader = new StreamReader(sourceStream))
             {
-                await db.CloseAsync();
+                jsonData = await reader.ReadToEndAsync();
             }
 
-            BackupStatus = "Yedek dosyası kopyalanıyor...";
-            
-            // 4. Veritabanı yedeğini üzerine yazmadan önce eski WAL ve SHM dosyalarını temizle
-            var dbPath = await _uow.GetDatabasePathAsync();
-            string walPath = dbPath + "-wal";
-            string shmPath = dbPath + "-shm";
-            if (System.IO.File.Exists(walPath)) { try { System.IO.File.Delete(walPath); } catch { } }
-            if (System.IO.File.Exists(shmPath)) { try { System.IO.File.Delete(shmPath); } catch { } }
-
-            await Task.Run(async () =>
-            {
-                bool copied = false;
-                Exception? lastEx = null;
-                for (int attempt = 0; attempt < 6; attempt++)
-                {
-                    try
-                    {
-                        using (var sourceStream = await pickedFile.OpenReadAsync())
-                        using (var destStream = new FileStream(dbPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                        {
-                            await sourceStream.CopyToAsync(destStream);
-                        }
-                        copied = true;
-                        break;
-                    }
-                    catch (IOException ioEx)
-                    {
-                        lastEx = ioEx;
-                        GC.Collect();
-                        GC.WaitForPendingFinalizers();
-                        await Task.Delay(250);
-                    }
-                }
-                if (!copied && lastEx != null) throw lastEx;
-            });
-
-            BackupStatus = "Veritabanı yeniden başlatılıyor...";
-            
-            // 5. Veritabanını tekrar aç
-            if (db != null)
-            {
-                await db.InitializeAsync();
-            }
+            BackupStatus = "Veriler Supabase üzerine yükleniyor...";
+            await _uow.RestoreBackupAsync(jsonData);
 
             try
             {
@@ -2724,20 +2516,19 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
             }
             catch { }
 
-            // 6. Başlangıç verilerini yeniden oku
             if (OperatingSystem.IsWindows())
             {
                 await LoadInitialDataAsync();
             }
 
-            SuccessMessage = "Yedek başarıyla geri yüklendi. Değişikliklerin tamamen geçerli olması için uygulamayı kapatıp açmanız önerilir.";
+            SuccessMessage = "JSON yedek başarıyla Supabase üzerine geri yüklendi.";
             ErrorMessage = "";
             BackupStatus = "Yedek başarıyla geri yüklendi.";
         }
         catch (Exception ex)
         {
             ErrorMessage = $"Geri yükleme hatası: {ex.Message}";
-            BackupStatus = $"HATA: Geri yükleme başarısız.";
+            BackupStatus = "HATA: Geri yükleme başarısız.";
         }
         finally
         {
@@ -2756,26 +2547,16 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
         try
         {
             _yearContext.CurrentYear = SelectedYearToSwitch.Value;
-            var dbName = $"ermay_{SelectedYearToSwitch.Value}.db";
-            await _dataProvider.InitializeAsync(dbName);
-
-            _ = Task.Run(async () =>
+            LocalSettings?.SaveActiveFiscalYear(SelectedYearToSwitch.Value);
+            await _dataProvider.InitializeAsync(SelectedYearToSwitch.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (RolloverService != null)
             {
-                try
-                {
-                    var dbService = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<DatabaseService>();
-                    if (dbService != null)
-                    {
-                        await dbService.SyncService.SyncActiveMaliYilAsync(SelectedYearToSwitch.Value);
-                    }
-                }
-                catch { }
-            });
+                await RolloverService.EnsureFiscalYearExistsAsync(SelectedYearToSwitch.Value, setActive: true);
+            }
 
             ActiveYear = SelectedYearToSwitch.Value;
             SuccessMessage = $"{SelectedYearToSwitch} yılına başarıyla geçiş yapıldı.";
 
-            // UI'ı tazelemek veya Dashboard'a dönmek için MainViewModel'i kullan
             var mainVm = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetRequiredService<MainViewModel>();
             if (mainVm != null)
             {
@@ -2795,7 +2576,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
     }
 
     [RelayCommand]
-    public async Task SaveStartingYearCommandAsync()
+    public async Task SaveStartingYearAsync()
     {
         IsBusy = true;
         try
@@ -2843,40 +2624,18 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
 
         try
         {
-            var dbService = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<DatabaseService>();
-            var firebaseService = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<IFirebaseService>();
+            var client = SupabaseClient;
 
-            // 1. Arka plan dinleyicilerini durdur
-            try { _securitySyncService?.StopListeners(); } catch { }
-            if (dbService != null)
+            if (client != null && client.IsConfigured)
             {
-                try { dbService.StopRealtimeSync(); } catch { }
+                BackupStatus = "Bulut mali yıl kaydı pasifleştiriliyor...";
+                try
+                {
+                    await client.SoftDeleteWhereAsync("mali_yillar", $"yil=eq.{yearToDelete}");
+                }
+                catch { }
             }
 
-            // 2. Buluttan (Supabase veya Firebase) sil (Bağlantılar kapanmadan önce)
-            if (dbService != null && dbService.IsCloudConnected)
-            {
-                BackupStatus = "Bulut verileri (Supabase) tamamen temizleniyor...";
-                try { await dbService.SyncService.ClearCloudTablesAsync(); } catch { }
-                try { await dbService.SyncService.DeleteMaliYilAsync(yearToDelete); } catch { }
-            }
-            
-            if (firebaseService != null && firebaseService.IsConfigured)
-            {
-                try { await firebaseService.DeleteYearAsync(yearToDelete); } catch { }
-            }
-
-            // 3. Veritabanı bağlantılarını tamamen kapat
-            if (dbService != null)
-            {
-                await dbService.CloseConnectionAsync();
-            }
-            try { SQLite.SQLiteAsyncConnection.ResetPool(); } catch { }
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-
-            // 4. Eğer aktif yıl siliniyorsa hemen logout yap ki tüm view ve timer bağları kopsun
             bool isCurrentYear = (yearToDelete == ActiveYear);
             if (isCurrentYear)
             {
@@ -2885,57 +2644,9 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
                 SelectedYearToDelete = null;
                 SelectedYearToSwitch = null;
                 WeakReferenceMessenger.Default.Send(new LogoutMessage());
-                await Task.Delay(500); // UI ve background taskların oturumu kapatması için bekle
+                await Task.Delay(300);
             }
 
-            // 5. Yerel veritabanı dosyasını kesin olarak sil
-            string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-            var rollover = dbService != null ? new YearRolloverService(dbService, _yearContext) : null;
-            string mainDbFile = rollover != null ? rollover.GetDbPathForYear(yearToDelete) : System.IO.Path.Combine(dir, $"ermay_{yearToDelete}.db");
-            
-            if (System.IO.Directory.Exists(dir))
-            {
-                var targetPattern = rollover != null && dbService?.CurrentTenantId != "default"
-                    ? $"ermay_{yearToDelete}_{dbService?.CurrentTenantId}*.db*"
-                    : $"ermay_{yearToDelete}.db*";
-
-                for (int attempt = 1; attempt <= 12; attempt++)
-                {
-                    try { SQLite.SQLiteAsyncConnection.ResetPool(); } catch { }
-                    GC.Collect();
-                    GC.WaitForPendingFinalizers();
-                    GC.Collect();
-
-                    try
-                    {
-                        var matchingFiles = System.IO.Directory.GetFiles(dir, targetPattern);
-                        foreach (var f in matchingFiles)
-                        {
-                            try
-                            {
-                                using (var fs = new System.IO.FileStream(f, System.IO.FileMode.Open, System.IO.FileAccess.Write, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
-                                {
-                                    fs.SetLength(0);
-                                    fs.Flush();
-                                }
-                            }
-                            catch { }
-
-                            try { System.IO.File.Delete(f); } catch { }
-                        }
-                    }
-                    catch { }
-
-                    if (!System.IO.File.Exists(mainDbFile))
-                    {
-                        break; // Başarıyla silindi
-                    }
-
-                    await Task.Delay(attempt * 250);
-                }
-            }
-
-            // 6. Yıl listelerinden kaldır
             AvailableYears.Remove(yearToDelete);
             AvailableYearsForDeletion.Remove(yearToDelete);
 
@@ -2954,7 +2665,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
                     SelectedYearToDelete = null;
                     SelectedYearToSwitch = AvailableYears.FirstOrDefault();
                     LoadAvailableYears();
-                    SuccessMessage = $"{yearToDelete} yılı bilgisayardan ve buluttan başarıyla silindi.";
+                    SuccessMessage = $"{yearToDelete} yılı listeden ve bulut mali yıllarından kaldırıldı.";
                 }
             }
         }
@@ -3014,56 +2725,41 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
 
     private void LoadAvailableYears()
     {
-        var dbService = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<DatabaseService>();
-        List<int> sorted;
-        if (dbService != null)
-        {
-            var rollover = new YearRolloverService(dbService, _yearContext);
-            sorted = rollover.GetAvailableYears();
-        }
-        else
-        {
-            sorted = new List<int>();
-        }
+        var fallback = new List<int> { _yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : DateTime.Now.Year };
+        AvailableYears = new ObservableCollection<int>(fallback);
+        AvailableYearsForDeletion = new ObservableCollection<int>(fallback);
 
-        AvailableYears = new ObservableCollection<int>(sorted);
-        AvailableYearsForDeletion = new ObservableCollection<int>(sorted);
-        
-        ActiveYear = _yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : (sorted.FirstOrDefault());
-        SelectedYearToSwitch = sorted.Contains(ActiveYear) ? ActiveYear : (sorted.FirstOrDefault());
-        SelectedYearToDelete = sorted.Contains(ActiveYear) ? ActiveYear : (sorted.FirstOrDefault() > 0 ? sorted.FirstOrDefault() : null);
-        RolloverSourceYear = ActiveYear > 0 ? ActiveYear : (sorted.FirstOrDefault() > 0 ? sorted.FirstOrDefault() : DateTime.Now.Year);
-        RolloverTargetYear = RolloverSourceYear + 1;
+        ActiveYear = _yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : fallback[0];
+        SelectedYearToSwitch = ActiveYear;
+        SelectedYearToDelete = ActiveYear;
+        RolloverSourceYear = ActiveYear;
+        RolloverTargetYear = ActiveYear + 1;
 
-        // Yalnızca varsayılan kiracıdaysa buluttan mali yılları çekip listeyi senkronize et
-        if (dbService != null && dbService.CurrentTenantId == "default")
+        _ = Task.Run(async () =>
         {
-            _ = Task.Run(async () =>
+            try
             {
-                try
+                var cloudYears = await _uow.GetAvailableYearsAsync();
+                if (cloudYears != null && cloudYears.Any())
                 {
-                    if (dbService.IsCloudConnected || dbService.SyncService.IsConnected)
+                    await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        var cloudYears = await dbService.SyncService.PullMaliYillarAsync();
-                        if (cloudYears != null && cloudYears.Any())
+                        var merged = cloudYears.Distinct().OrderByDescending(y => y).ToList();
+                        AvailableYears = new ObservableCollection<int>(merged);
+                        AvailableYearsForDeletion = new ObservableCollection<int>(merged);
+                        if (SelectedYearToSwitch == null || !merged.Contains(SelectedYearToSwitch.Value))
                         {
-                            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-                            {
-                                var merged = AvailableYears.Concat(cloudYears).Distinct().OrderByDescending(y => y).ToList();
-                                AvailableYears = new ObservableCollection<int>(merged);
-                                AvailableYearsForDeletion = new ObservableCollection<int>(merged);
-
-                                if (SelectedYearToSwitch == null || !merged.Contains(SelectedYearToSwitch.Value))
-                                {
-                                    SelectedYearToSwitch = merged.Contains(ActiveYear) ? ActiveYear : merged.FirstOrDefault();
-                                }
-                            });
+                            SelectedYearToSwitch = merged.Contains(ActiveYear) ? ActiveYear : merged.FirstOrDefault();
                         }
-                    }
+                        if (SelectedYearToDelete == null || !merged.Contains(SelectedYearToDelete.Value))
+                        {
+                            SelectedYearToDelete = merged.Contains(ActiveYear) ? ActiveYear : merged.FirstOrDefault();
+                        }
+                    });
                 }
-                catch { }
-            });
-        }
+            }
+            catch { }
+        });
     }
 
     [RelayCommand]
@@ -3262,39 +2958,77 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
     }
 
     [RelayCommand]
-    public override Task RunTableAnalyzerAsync()
+    public override async Task RunTableAnalyzerAsync()
     {
-        return Task.CompletedTask;
+        IsBusy = true;
+        try
+        {
+            var client = SupabaseClient;
+            if (client == null || !client.IsConfigured)
+            {
+                ErrorMessage = "Supabase bulut bağlantısı yapılandırılmamış.";
+                return;
+            }
+
+            var res = await client.RpcAsync("auto_repair_system_integrity", new
+            {
+                p_tenant_id = client.CurrentTenantId
+            }, idempotentRetry: false);
+            SuccessMessage = "Veritabanı bütünlük analizi ve bakiye doğrulaması (Cari/Stok/Kasa/Banka) tamamlandı.";
+            ErrorMessage = "";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Tablo analizi hatası: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     [RelayCommand]
     public override async Task RunDiagnosticAsync()
     {
         IsBusy = true;
-        await Task.Delay(1500); // Simulate check
-        string dbPath = DatabasePath;
-        if (!string.IsNullOrEmpty(dbPath) && System.IO.File.Exists(dbPath))
+        try
         {
-            SuccessMessage = "Dosya bütünlük testi başarılı. Kritik veritabanı dosyaları sağlıklı çalışıyor.";
+            var client = SupabaseClient;
+            if (client == null || !client.IsConfigured)
+            {
+                ErrorMessage = "Supabase bulut bağlantı ayarları eksik.";
+                return;
+            }
+
+            bool online = await client.PingAsync();
+            if (!online)
+            {
+                ErrorMessage = "Supabase bulut sunucusuna erişilemedi. İnternet bağlantınızı kontrol edin.";
+                return;
+            }
+
+            var health = await client.RpcAsync("verify_schema_health", new { }, idempotentRetry: true);
+            bool healthy = SupabaseDataClient.GetBool(health, "healthy", true);
+            SuccessMessage = healthy
+                ? "Sistem sağlık testi başarılı: Supabase PostgreSQL bağlantısı, RLS ve tüm RPC'ler sağlıklı."
+                : "Supabase bağlantısı aktif; ancak bazı seed/yapılandırma kontrolleri uyarı veriyor.";
+            ErrorMessage = "";
         }
-        else
+        catch (Exception ex)
         {
-            string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-            if (System.IO.Directory.Exists(dir) && System.IO.File.Exists(System.IO.Path.Combine(dir, "ErmayData.db")))
-            {
-                SuccessMessage = "Dosya bütünlük testi başarılı. Kritik veritabanı dosyaları sağlıklı çalışıyor.";
-            }
-            else
-            {
-                ErrorMessage = "Bazı sistem dosyaları bulunamadı. Lütfen kurulumu kontrol edin.";
-            }
+            ErrorMessage = $"Sistem sağlık testi hatası: {ex.Message}";
         }
-        IsBusy = false;
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
+    [RelayCommand]
     public override Task OpenRecycleBinAsync()
     {
         ShowRecycleBin = !ShowRecycleBin;
+        ShowSmtpSettings = false;
         ShowCronManager = false;
         ShowShortcutsManager = false;
         ShowAlertManager = false;
@@ -3376,6 +3110,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
     public override Task OpenCronManagerAsync()
     {
         ShowCronManager = !ShowCronManager;
+        ShowSmtpSettings = false;
         ShowRecycleBin = false;
         ShowShortcutsManager = false;
         ShowAlertManager = false;
@@ -3495,6 +3230,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
     public override Task OpenShortcutsManagerAsync()
     {
         ShowShortcutsManager = !ShowShortcutsManager;
+        ShowSmtpSettings = false;
         ShowRecycleBin = false;
         ShowCronManager = false;
         ShowAlertManager = false;
@@ -3633,7 +3369,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
             // setup_config.json ve setup_initial_user.json varsa daima senkronize tut
             try
             {
-                var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
+                var configDir = GetAppDataDirectory();
                 var setupPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
                 var permPath = System.IO.Path.Combine(configDir, "setup_config.json");
                 foreach (var path in new[] { setupPath, permPath })
@@ -3653,13 +3389,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
             }
             catch { }
 
-            var httpPdf = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<PdfService>() as HttpPdfService;
-            if (httpPdf != null)
-            {
-                httpPdf.SetApiConfig(CloudPdfApiUrl, CloudPdfApiKey);
-            }
-
-            SuccessMessage = "Bulut ve QuestPDF API ayarları başarıyla kaydedildi.";
+            SuccessMessage = "Bulut ayarları başarıyla kaydedildi.";
             ErrorMessage = "";
             CloudStatus = "Bulut ve API ayarları güncellendi.";
         }
@@ -3725,7 +3455,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
         // 2. setup_initial_user.json veya setup_config.json dosyasından kontrol (FactoryResetPassword veya Users şifresi)
         try
         {
-            var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
+            var configDir = GetAppDataDirectory();
             var setupPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
             var permPath = System.IO.Path.Combine(configDir, "setup_config.json");
             var fileToRead = System.IO.File.Exists(setupPath) ? setupPath : (System.IO.File.Exists(permPath) ? permPath : null);
@@ -3735,7 +3465,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("FactoryResetPassword", out var frpElem) && frpElem.ValueKind == System.Text.Json.JsonValueKind.String)
                 {
-                    var frp = frpElem.GetString()?.Trim();
+                    var frp = AuthService.DecryptOrPlain(frpElem.GetString()?.Trim());
                     if (!string.IsNullOrEmpty(frp))
                     {
                         // Veritabanına da eşitle
@@ -3759,7 +3489,7 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
                 {
                     foreach (var u in usersElem.EnumerateArray())
                     {
-                        if (u.TryGetProperty("Password", out var passElem) && passElem.GetString()?.Trim() == trimmed)
+                        if (u.TryGetProperty("Password", out var passElem) && AuthService.DecryptOrPlain(passElem.GetString()?.Trim()) == trimmed)
                         {
                             return true;
                         }
@@ -3769,41 +3499,198 @@ Bu geçici şifreyle giriş yaptıktan sonra Ayarlar alanından şifrenizi deği
         }
         catch { }
 
-        // 3. Veritabanındaki Admin veya ilk kullanıcıların şifresi ile kontrol
+        // 3. Veritabanındaki (Supabase) kullanıcı şifreleri ile kontrol
         try
         {
-            var dbService = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<DatabaseService>();
-            if (dbService != null)
+            var remoteUsers = await GetRemoteUsersAsync(allTenants: false);
+            foreach (var u in remoteUsers)
             {
-                var conn = await dbService.GetConnectionAsync();
-                var adminUsers = await conn.Table<Models.User>().ToListAsync();
-                foreach (var u in adminUsers)
+                if (!string.IsNullOrEmpty(u.Password) && AuthService.VerifyPassword(trimmed, u.Password, u.PasswordSalt ?? ""))
                 {
-                    if (!string.IsNullOrEmpty(u.Password) && !string.IsNullOrEmpty(u.PasswordSalt))
-                    {
-                        if (AuthService.VerifyPassword(trimmed, u.Password, u.PasswordSalt))
-                        {
-                            return true;
-                        }
-                    }
+                    return true;
                 }
-            }
-        }
-        catch { }
-
-        // 4. Aktif kullanıcı Google kullanıcısı ise ve kendi e-postasını veya adını girdiyse onay ver
-        try
-        {
-            var mainVm = ((ErmayMuhasebe.Avalonia.App)App.Current!).Services?.GetService<MainViewModel>();
-            var currentUser = mainVm?.CurrentUserName?.Trim();
-            if (!string.IsNullOrWhiteSpace(currentUser) && currentUser.Contains("@") && currentUser.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
             }
         }
         catch { }
 
         return false;
+    }
+
+    // =========================================================================
+    // SUPABASE UYGULAMA İÇİ GÜNCELLEME KOMUTLARI
+    // =========================================================================
+    private void SyncFromAppUpdateService()
+    {
+        var updater = AppUpdateService;
+        if (updater == null) return;
+
+        if (updater.LastCheckResult != null)
+        {
+            ApplyUpdateCheckResult(updater.LastCheckResult);
+            return;
+        }
+
+        if (updater.LatestAvailableRelease != null)
+        {
+            var rel = updater.LatestAvailableRelease;
+            _latestFoundRelease = rel;
+            IsUpdateAvailable = true;
+            RequiresFullInstallerUpdate = false;
+            AvailableUpdateVersion = $"v{rel.Version}";
+            AvailableUpdateSize = rel.FormattedFileSize;
+            AvailableUpdateNotes = string.IsNullOrWhiteSpace(rel.ReleaseNotes)
+                ? "Hata düzeltmeleri ve iyileştirmeler."
+                : rel.ReleaseNotes;
+            UpdateStatusText = $"Yeni sürüm mevcut: v{rel.Version} ({rel.FormattedFileSize})";
+            UpdateWarningText = string.Empty;
+        }
+    }
+
+    private void ApplyUpdateCheckResult(AppUpdateCheckResult result)
+    {
+        UpdateStatusText = result.StatusMessage;
+
+        if (result.IsUpdateAvailable && result.LatestRelease != null)
+        {
+            _latestFoundRelease = result.LatestRelease;
+            IsUpdateAvailable = true;
+            RequiresFullInstallerUpdate = result.RequiresFullInstaller;
+            AvailableUpdateVersion = $"v{result.LatestRelease.Version}";
+            AvailableUpdateSize = result.LatestRelease.FormattedFileSize;
+            AvailableUpdateNotes = string.IsNullOrWhiteSpace(result.LatestRelease.ReleaseNotes)
+                ? "Hata düzeltmeleri ve iyileştirmeler."
+                : result.LatestRelease.ReleaseNotes;
+
+            if (result.RequiresFullInstaller)
+            {
+                UpdateWarningText = $"Bu sürüm (v{result.LatestRelease.Version}), mevcut sürümünüzden doğrudan yama ile kurulamaz. Lütfen tam kurulum paketini (VK_On_Muhasebe_Kurulum.exe) çalıştırın.";
+            }
+            else if (result.RequiresSchemaMigration)
+            {
+                UpdateWarningText = $"Uyarı: Bu sürüm Supabase veritabanı şeması v{result.LatestRelease.MinSchemaVersion} gerektirir. Güncellemeden önce ilgili SQL migration dosyasını uygulayın.";
+            }
+            else
+            {
+                UpdateWarningText = string.Empty;
+            }
+        }
+        else
+        {
+            _latestFoundRelease = null;
+            IsUpdateAvailable = false;
+            RequiresFullInstallerUpdate = false;
+            AvailableUpdateVersion = string.Empty;
+            AvailableUpdateSize = string.Empty;
+            AvailableUpdateNotes = string.Empty;
+            UpdateWarningText = string.Empty;
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                ErrorMessage = result.ErrorMessage;
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task CheckForUpdatesAsync()
+    {
+        if (IsCheckingUpdate || IsDownloadingUpdate) return;
+
+        var updater = AppUpdateService;
+        if (updater == null)
+        {
+            UpdateStatusText = "Güncelleme servisi başlatılamadı.";
+            return;
+        }
+
+        IsCheckingUpdate = true;
+        ErrorMessage = string.Empty;
+        SuccessMessage = string.Empty;
+        UpdateStatusText = "Supabase üzerinden yeni sürüm denetleniyor...";
+
+        try
+        {
+            var result = await updater.CheckForUpdatesAsync();
+            ApplyUpdateCheckResult(result);
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = "Güncelleme denetimi sırasında hata oluştu.";
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsCheckingUpdate = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task InstallUpdateAsync()
+    {
+        if (IsDownloadingUpdate || _latestFoundRelease == null) return;
+        if (RequiresFullInstallerUpdate)
+        {
+            ErrorMessage = "Bu güncelleme için tam kurulum paketi (VK_On_Muhasebe_Kurulum.exe) gereklidir.";
+            return;
+        }
+
+        var updater = AppUpdateService;
+        if (updater == null) return;
+
+        IsDownloadingUpdate = true;
+        ErrorMessage = string.Empty;
+        SuccessMessage = string.Empty;
+        UpdateDownloadPercent = 0;
+        UpdateDownloadStatus = $"{AvailableUpdateVersion} indiriliyor...";
+
+        try
+        {
+            var progress = new Progress<AppUpdateDownloadProgress>(p =>
+            {
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    UpdateDownloadPercent = p.Percentage;
+                    UpdateDownloadStatus = p.StatusText;
+                });
+            });
+
+            string verifiedZip = await updater.DownloadAndVerifyUpdateAsync(_latestFoundRelease, progress);
+
+            UpdateDownloadPercent = 100;
+            UpdateDownloadStatus = "Güncelleme uygulanıyor ve program yeniden başlatılıyor...";
+
+            var applyResult = await updater.StageAndLaunchUpdateAsync(verifiedZip, _latestFoundRelease);
+            if (!applyResult.Success)
+            {
+                ErrorMessage = applyResult.Message;
+                IsDownloadingUpdate = false;
+                return;
+            }
+
+            SuccessMessage = applyResult.Message;
+
+            if (applyResult.ShouldExitApplication)
+            {
+                try
+                {
+                    if (SupabaseClient != null) await SupabaseClient.StopRealtimeAsync();
+                }
+                catch { }
+
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (global::Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                    {
+                        desktop.Shutdown(0);
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Güncelleme başarısız: {ex.Message}";
+            UpdateDownloadStatus = string.Empty;
+            IsDownloadingUpdate = false;
+        }
     }
 }
 

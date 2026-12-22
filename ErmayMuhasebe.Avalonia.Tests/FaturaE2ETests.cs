@@ -23,6 +23,18 @@ public class FaturaE2ETests : HeadlessTestBase
         mainVm.LoginViewModel!.Username = "admin";
         mainVm.LoginViewModel.Password = "123";
         await mainVm.LoginViewModel.LoginCommand.ExecuteAsync(null);
+        Assert.NotNull(mainVm.YearSelectionViewModel);
+        Assert.Same(mainVm.YearSelectionViewModel, mainVm.ActiveAuthView);
+        await mainVm.YearSelectionViewModel.LoadCloudYearsAsync();
+        if (mainVm.YearSelectionViewModel.SelectedYear == null)
+        {
+            mainVm.YearSelectionViewModel.NewYearToCreateText = DateTime.Now.Year.ToString();
+            await mainVm.YearSelectionViewModel.CreateNewYearCommand.ExecuteAsync(null);
+        }
+        else
+        {
+            await mainVm.YearSelectionViewModel.SelectYearCommand.ExecuteAsync(null);
+        }
 
         Assert.True(mainVm.IsAuthenticated, "Kullanıcı başarıyla giriş yapmalı.");
         Assert.Same(mainVm, mainVm.ActiveAuthView);
@@ -94,7 +106,7 @@ public class FaturaE2ETests : HeadlessTestBase
         Assert.Equal(6000.00m, faturaDetayVm.GenelToplam);
 
         // Faturayı kaydet
-        await faturaDetayVm.SaveFaturaCommand.ExecuteAsync(null);
+        await faturaDetayVm.SaveFaturaAsync();
         Assert.Null(faturaDetayVm.ErrorMessage);
 
         // =========================================================================
@@ -127,5 +139,48 @@ public class FaturaE2ETests : HeadlessTestBase
         Assert.NotNull(_testFileService.LastSavedBytes);
         Assert.True(_testFileService.LastSavedBytes.Length > 500, "Geçerli bir PDF bayt dizisi oluşturulmuş olmalı.");
         Assert.Contains("FAT-2026-E2E", _testFileService.LastSavedFileName ?? "");
+    }
+
+    [AvaloniaFact]
+    public async Task FaturaDetay_Calculates_VadeTarihi_From_Cari_VadeGunu_Automatically()
+    {
+        var testCari = new CariKart 
+        { 
+            Unvan = "Test Vade Cari", 
+            VadeGunu = 30, 
+            Grup = "Müşteri" 
+        };
+        await _uow.Cariler.SaveAsync(testCari);
+
+        var faturaDetayVm = new FaturaDetayViewModel(_uow, _pdfService, testCari, "Satış");
+        faturaDetayVm.Tarih = new DateTime(2026, 10, 25);
+        faturaDetayVm.Cari = testCari;
+
+        Assert.NotNull(faturaDetayVm.VadeTarihi);
+        Assert.Equal(new DateTime(2026, 11, 24), faturaDetayVm.VadeTarihi.Value.Date);
+        Assert.Equal("24.11.2026", faturaDetayVm.VadeTarihiStr);
+    }
+
+    [AvaloniaFact]
+    public async Task FaturaDetay_Updates_VadeTarihi_When_Tarih_Changes()
+    {
+        var testCari = new CariKart 
+        { 
+            Unvan = "Test Vade Cari 2", 
+            VadeGunu = 30, 
+            Grup = "Müşteri" 
+        };
+        await _uow.Cariler.SaveAsync(testCari);
+
+        var faturaDetayVm = new FaturaDetayViewModel(_uow, _pdfService, testCari, "Satış");
+        faturaDetayVm.Cari = testCari;
+        faturaDetayVm.Tarih = new DateTime(2026, 10, 25);
+
+        Assert.Equal(new DateTime(2026, 11, 24), faturaDetayVm.VadeTarihi!.Value.Date);
+
+        // Kullanıcı fatura tarihini 5 gün ileri alır
+        faturaDetayVm.Tarih = new DateTime(2026, 10, 30);
+        Assert.Equal(new DateTime(2026, 11, 29), faturaDetayVm.VadeTarihi.Value.Date);
+        Assert.Equal("29.11.2026", faturaDetayVm.VadeTarihiStr);
     }
 }

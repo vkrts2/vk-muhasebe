@@ -7,13 +7,35 @@ namespace ErmayMuhasebe.Avalonia.ViewModels;
 
 public partial class MaliyetHesaplamaViewModel : ErmayMuhasebe.Shared.ViewModels.ViewModelBase
 {
-    private double Parse(string? value)
+    private static decimal ParseDecimal(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value)) return 0;
-        value = value.Replace(",", ".");
-        if (double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out double result))
+        if (string.IsNullOrWhiteSpace(value)) return 0m;
+        var clean = value.Trim();
+
+        int lastDot = clean.LastIndexOf('.');
+        int lastComma = clean.LastIndexOf(',');
+
+        if (lastDot >= 0 && lastComma >= 0)
+        {
+            if (lastComma > lastDot)
+            {
+                // Türkçe format: 1.250,50
+                clean = clean.Replace(".", string.Empty).Replace(",", ".");
+            }
+            else
+            {
+                // İngilizce format: 1,250.50
+                clean = clean.Replace(",", string.Empty);
+            }
+        }
+        else if (lastComma >= 0)
+        {
+            clean = clean.Replace(",", ".");
+        }
+
+        if (decimal.TryParse(clean, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal result))
             return result;
-        return 0;
+        return 0m;
     }
 
     // Section 1: Toplam KG Hesaplama
@@ -25,15 +47,15 @@ public partial class MaliyetHesaplamaViewModel : ErmayMuhasebe.Shared.ViewModels
     [RelayCommand]
     private void HesaplaKg()
     {
-        double g = Parse(Gr);
-        double e = Parse(En);
-        double s = Parse(Sarim);
+        decimal g = ParseDecimal(Gr);
+        decimal e = ParseDecimal(En);
+        decimal s = ParseDecimal(Sarim);
 
-        double sonuc = (g * e * s) / 100000.0;
+        decimal sonuc = Math.Round((g * e * s) / 100000m, 4, MidpointRounding.AwayFromZero);
         ToplamKgSonuc = $"{sonuc:N2} KG";
-        
+
         // Transfer to Section 2
-        ToplamKg = sonuc.ToString("N2", CultureInfo.CurrentCulture);
+        ToplamKg = sonuc.ToString("F2", CultureInfo.CurrentCulture);
     }
 
     partial void OnSarimChanged(string value)
@@ -50,14 +72,14 @@ public partial class MaliyetHesaplamaViewModel : ErmayMuhasebe.Shared.ViewModels
     [RelayCommand]
     private void HesaplaTopFiyati()
     {
-        double kg = Parse(ToplamKg);
-        double f = Parse(KgFiyati);
+        decimal kg = ParseDecimal(ToplamKg);
+        decimal f = ParseDecimal(KgFiyati);
 
-        double sonuc = kg * f;
+        decimal sonuc = Math.Round(kg * f, 4, MidpointRounding.AwayFromZero);
         TopFiyatiSonuc = $"{sonuc:N2} $";
-        
+
         // Transfer to Section 4
-        TopFiyatiInput = sonuc.ToString("N2", CultureInfo.CurrentCulture);
+        TopFiyatiInput = sonuc.ToString("F2", CultureInfo.CurrentCulture);
     }
 
     // Section 3: Metrekare Hesaplama
@@ -67,13 +89,13 @@ public partial class MaliyetHesaplamaViewModel : ErmayMuhasebe.Shared.ViewModels
     [RelayCommand]
     private void HesaplaMetrekare()
     {
-        double boy = Parse(TopBoy);
+        decimal boy = ParseDecimal(TopBoy);
         // En is fixed at 160cm = 1.6m as per UI title
-        double sonuc = boy * 1.6;
+        decimal sonuc = Math.Round(boy * 1.6m, 4, MidpointRounding.AwayFromZero);
         MetrekareSonuc = $"{sonuc:N2} m²";
-        
+
         // Transfer to Section 4
-        ToplamMetrekare = sonuc.ToString("N2", CultureInfo.CurrentCulture);
+        ToplamMetrekare = sonuc.ToString("F2", CultureInfo.CurrentCulture);
     }
 
     // Section 4: Birim Metrekare Maliyeti Hesaplama
@@ -84,16 +106,16 @@ public partial class MaliyetHesaplamaViewModel : ErmayMuhasebe.Shared.ViewModels
     [RelayCommand]
     private void HesaplaBirimMaliyet()
     {
-        double m2 = Parse(ToplamMetrekare);
-        double f = Parse(TopFiyatiInput);
+        decimal m2 = ParseDecimal(ToplamMetrekare);
+        decimal f = ParseDecimal(TopFiyatiInput);
 
-        if (m2 == 0) 
+        if (m2 == 0m)
         {
             BirimMaliyetSonuc = "0,00 $";
             return;
         }
 
-        double sonuc = f / m2;
+        decimal sonuc = Math.Round(f / m2, 4, MidpointRounding.AwayFromZero);
         BirimMaliyetSonuc = $"{sonuc:N2} $";
     }
 }

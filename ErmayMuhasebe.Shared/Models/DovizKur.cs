@@ -1,11 +1,9 @@
-using SQLite;
 using System;
 
 namespace ErmayMuhasebe.Models
 {
     public class DovizKur
     {
-        [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
         public string? Kod { get; set; }
         public string? Isim { get; set; }

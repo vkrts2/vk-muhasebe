@@ -1,5 +1,7 @@
 using Avalonia.Data.Converters;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using ErmayMuhasebe.Services;
 using System;
 using System.Globalization;
 
@@ -27,6 +29,9 @@ namespace ErmayMuhasebe.Avalonia.Converters
     public class ActiveTabBrushConverter : IValueConverter
     {
         public static readonly ActiveTabBrushConverter Instance = new();
+        private static readonly IBrush ActiveDarkBrush = new ImmutableSolidColorBrush(Color.Parse("#22242A"));
+        private static readonly IBrush ActiveLightBrush = new ImmutableSolidColorBrush(Color.Parse("#E2E8F0"));
+        private static readonly IBrush InactiveBrush = Brushes.Transparent;
 
         public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
@@ -35,12 +40,10 @@ namespace ErmayMuhasebe.Avalonia.Converters
                 bool isMatch = string.Equals(activeTab, targetTab, StringComparison.OrdinalIgnoreCase);
                 if (isMatch)
                 {
-                    // Aktif sekme: Elevated panel tonu
-                    return new SolidColorBrush(Color.Parse("#22242A"));
+                    return ThemeService.IsCurrentThemeLight() ? ActiveLightBrush : ActiveDarkBrush;
                 }
             }
-            // Pasif sekme: Şeffaf (segment çubuğunun zeminini temiz gösterir)
-            return new SolidColorBrush(Colors.Transparent);
+            return InactiveBrush;
         }
 
         public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -52,6 +55,8 @@ namespace ErmayMuhasebe.Avalonia.Converters
     public class ActiveTabBorderBrushConverter : IValueConverter
     {
         public static readonly ActiveTabBorderBrushConverter Instance = new();
+        private static readonly IBrush ActiveBorderBrush = new ImmutableSolidColorBrush(Color.Parse("#4060A5FA"));
+        private static readonly IBrush InactiveBorderBrush = Brushes.Transparent;
 
         public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
@@ -61,10 +66,10 @@ namespace ErmayMuhasebe.Avalonia.Converters
                 if (isMatch)
                 {
                     // Aktif sekme: İnce parlak mavi/kenarlık vurgusu
-                    return new SolidColorBrush(Color.Parse("#4060A5FA"));
+                    return ActiveBorderBrush;
                 }
             }
-            return new SolidColorBrush(Colors.Transparent);
+            return InactiveBorderBrush;
         }
 
         public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

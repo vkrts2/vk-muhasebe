@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Generic;
 using System.Linq;
 using ErmayMuhasebe.Models;
+using ErmayMuhasebe.Services;
 
 namespace ErmayMuhasebe.Shared.ViewModels;
 
@@ -45,6 +46,17 @@ public class ChartDataSet
 public partial class DashboardViewModel : ViewModelBase
 {
     protected readonly IUnitOfWork _uow;
+    protected readonly IYearContext? _yearContext;
+
+    protected int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
+
+    protected DateTime AlignDateToActiveYear(DateTime source)
+    {
+        int targetYear = ActiveYear;
+        if (source.Year == targetYear) return source;
+        int day = Math.Min(source.Day, DateTime.DaysInMonth(targetYear, source.Month));
+        return new DateTime(targetYear, source.Month, day, source.Hour, source.Minute, source.Second, source.Millisecond, source.Kind);
+    }
 
     // KPI Cards
     [ObservableProperty] private decimal _gunlukSatis;
@@ -95,11 +107,12 @@ public partial class DashboardViewModel : ViewModelBase
     // State for Goal Toggling
     [ObservableProperty] private bool _isWeeklyGoal = true;
 
-    public DashboardViewModel(IUnitOfWork uow)
+    public DashboardViewModel(IUnitOfWork uow, IYearContext? yearContext = null)
     {
         System.Diagnostics.Debug.WriteLine("=== Shared DashboardViewModel Constructor START ===");
         
         _uow = uow;
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
         
         // Initial Data for UI feedback
         RecentTransactions = new ObservableCollection<RecentTransactionItem>
@@ -235,8 +248,8 @@ public partial class DashboardViewModel : ViewModelBase
 
     private async Task LoadGoalTrackingDataAsync()
     {
-        var today = DateTime.Now;
-        var currentYear = today.Year;
+        var today = AlignDateToActiveYear(DateTime.Now);
+        var currentYear = ActiveYear;
         var currentMonth = today.Month;
 
         // Fetch Data
@@ -258,13 +271,21 @@ public partial class DashboardViewModel : ViewModelBase
             monthNames = System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.AbbreviatedMonthNames;
         }
 
+        Func<Fatura, bool> isSatis = f => !f.IsDeleted && !string.IsNullOrEmpty(f.Tur) && 
+            (f.Tur.Equals("Satış", StringComparison.OrdinalIgnoreCase) || 
+             f.Tur.Equals("Satis", StringComparison.OrdinalIgnoreCase) || 
+             f.Tur.IndexOf("Satış Faturası", StringComparison.OrdinalIgnoreCase) >= 0 ||
+             f.Tur.IndexOf("Satis Faturasi", StringComparison.OrdinalIgnoreCase) >= 0 ||
+             ((f.Tur.IndexOf("Satış", StringComparison.OrdinalIgnoreCase) >= 0 || f.Tur.IndexOf("Satis", StringComparison.OrdinalIgnoreCase) >= 0) &&
+              f.Tur.IndexOf("İade", StringComparison.OrdinalIgnoreCase) < 0 && f.Tur.IndexOf("Iade", StringComparison.OrdinalIgnoreCase) < 0));
+
         for (int m = 1; m <= 12; m++)
         {
             var mt = monthlyTargets.FirstOrDefault(x => x.Yil == currentYear && x.Ay == m);
             mTargets.Add(mt?.HedefTutari ?? 0);
 
             var ma = allFaturalar?
-                .Where(f => !string.IsNullOrEmpty(f.Tur) && (f.Tur.Equals("Satış", StringComparison.OrdinalIgnoreCase) || f.Tur.Equals("Satis", StringComparison.OrdinalIgnoreCase)) && f.Tarih.Year == currentYear && f.Tarih.Month == m)
+                .Where(f => isSatis(f) && f.Tarih.Year == currentYear && f.Tarih.Month == m)
                 .Sum(x => x.GenelToplam) ?? 0;
             mActuals.Add(ma);
             mLabels.Add(monthNames[m - 1]);
@@ -273,7 +294,7 @@ public partial class DashboardViewModel : ViewModelBase
         _chartMonthlyActuals = mActuals.ToArray();
         _chartMonthlyLabels = mLabels.ToArray();
 
-        // 2. Weekly Trend Calculation (Weeks of Current Month)
+        // 2. Weekly Trend Calculation (Weeks of Current Month + Active Weeks with Sales)
         var wTargets = new List<decimal>();
         var wActuals = new List<decimal>();
         var wLabels = new List<string>();
@@ -289,6 +310,26 @@ public partial class DashboardViewModel : ViewModelBase
             } catch { }
         }
 
+        // Also ensure any weeks around current period (or current month) that have sales transactions are included
+        if (allFaturalar != null)
+        {
+            var currentIsoWeek = System.Globalization.ISOWeek.GetWeekOfYear(today);
+            foreach (var f in allFaturalar.Where(f => isSatis(f) && f.Tarih.Year == currentYear))
+            {
+                int fw = System.Globalization.ISOWeek.GetWeekOfYear(f.Tarih);
+                if (fw < 1 || fw > totalWeeks) continue;
+                var th = System.Globalization.ISOWeek.ToDateTime(currentYear, fw, DayOfWeek.Thursday);
+                if (Math.Abs(th.Month - currentMonth) <= 1 || Math.Abs(fw - currentIsoWeek) <= 4)
+                {
+                    if (!weeksOfMonth.Contains(fw))
+                    {
+                        weeksOfMonth.Add(fw);
+                    }
+                }
+            }
+        }
+        weeksOfMonth.Sort();
+
         // Fallback weekly target
         decimal fallbackWeekly = 0;
         var currentMonthTargarObj = monthlyTargets.FirstOrDefault(x => x.Yil == currentYear && x.Ay == currentMonth);
@@ -301,12 +342,31 @@ public partial class DashboardViewModel : ViewModelBase
         {
             var wtObj = weeklyTargets.FirstOrDefault(x => x.Yil == currentYear && x.Hafta == w);
             decimal wt = wtObj?.HedefTutari ?? 0;
-            if (wt == 0) wt = fallbackWeekly;
+            if (wt == 0)
+            {
+                var th = System.Globalization.ISOWeek.ToDateTime(currentYear, w, DayOfWeek.Thursday);
+                var mTarget = monthlyTargets.FirstOrDefault(x => x.Yil == currentYear && x.Ay == th.Month);
+                if (mTarget != null && mTarget.HedefTutari > 0)
+                {
+                    int wCount = 0;
+                    for (int ww = 1; ww <= totalWeeks; ww++)
+                    {
+                        try {
+                            if (System.Globalization.ISOWeek.ToDateTime(currentYear, ww, DayOfWeek.Thursday).Month == th.Month) wCount++;
+                        } catch { }
+                    }
+                    wt = wCount > 0 ? Math.Round(mTarget.HedefTutari / wCount, 2) : fallbackWeekly;
+                }
+                else
+                {
+                    wt = fallbackWeekly;
+                }
+            }
 
             wTargets.Add(wt);
 
             var wa = allFaturalar?
-                .Where(f => !string.IsNullOrEmpty(f.Tur) && (f.Tur.Equals("Satış", StringComparison.OrdinalIgnoreCase) || f.Tur.Equals("Satis", StringComparison.OrdinalIgnoreCase)) && f.Tarih.Year == currentYear && System.Globalization.ISOWeek.GetWeekOfYear(f.Tarih) == w)
+                .Where(f => isSatis(f) && f.Tarih.Year == currentYear && System.Globalization.ISOWeek.GetWeekOfYear(f.Tarih) == w)
                 .Sum(x => x.GenelToplam) ?? 0;
             wActuals.Add(wa);
             wLabels.Add($"{w}.H");

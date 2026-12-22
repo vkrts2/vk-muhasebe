@@ -10,21 +10,21 @@
         <Border Width="50" Height="50" CornerRadius="15" Background="#26F59E0B">
           <ic:SymbolIcon Symbol="Pulse" Foreground="#F59E0B" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
         </Border>
-        <TextBlock Text="Cari Risk Puanlama ve Analiz" FontSize="28" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <TextBlock Text="Cari Risk Puanlama ve Analiz" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Text="Ödeme alışkanlıkları ve finansal geçmişe göre carilerinizin risk skorlarını takip edin." FontSize="15" Foreground="#9CA3AF" Margin="65,0,0,0"/>
+      <TextBlock Text="Ödeme alışkanlıkları ve finansal geçmişe göre carilerinizin risk skorlarını takip edin." FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}" Margin="65,0,0,0"/>
     </StackPanel>
 
     <Grid Grid.Row="1" ColumnDefinitions="*, 350" ColumnSpacing="20">
       <!-- Risk List -->
-      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="10" BorderBrush="#22FFFFFF" BorderThickness="1">
+      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
          <DataGrid ItemsSource="{Binding RiskListesi}" AutoGenerateColumns="False" IsReadOnly="True">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Cari Ünvan" Binding="{Binding CariUnvan}" Width="*"/>
                 <DataGridTemplateColumn Header="Risk Skoru" Width="120">
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                            <ProgressBar Value="{Binding Puan}" Width="60" Height="4" VerticalAlignment="Center" Foreground="{Binding Renk}" Background="#15FFFFFF"/>
+                            <ProgressBar Value="{Binding Puan}" Width="60" Height="4" VerticalAlignment="Center" Foreground="{Binding Renk}" Background="{DynamicResource SectionHeaderBrush}"/>
                             <TextBlock Text="{Binding Puan, StringFormat={}{0:N1}}" FontWeight="Bold" Foreground="{Binding Renk}"/>
                         </StackPanel>
                     </DataTemplate>
@@ -42,15 +42,15 @@
 
       <!-- Summary -->
       <StackPanel Grid.Column="1" Spacing="20">
-         <Border Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="#22FFFFFF" BorderThickness="1">
+         <Border Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <StackPanel Spacing="20" HorizontalAlignment="Center">
-               <TextBlock Text="GENEL PORTFÖY RİSKİ" FontSize="14" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
+               <TextBlock Text="GENEL PORTFÖY RİSKİ" FontSize="14" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center"/>
                <Panel HorizontalAlignment="Center">
-                  <Ellipse Width="150" Height="150" Stroke="#15FFFFFF" StrokeThickness="10"/>
+                  <Ellipse Width="150" Height="150" Stroke="{DynamicResource ControlBorderBrush}" StrokeThickness="10"/>
                   <Ellipse Width="150" Height="150" Stroke="#F59E0B" StrokeThickness="10" StrokeDashArray="10,2" Opacity="0.5"/>
                   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                     <TextBlock Text="{Binding GenelRiskPuani, StringFormat={}{0:N1}}" FontSize="40" FontWeight="Black" Foreground="White" HorizontalAlignment="Center"/>
-                     <TextBlock Text="PUAN" FontSize="12" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
+                     <TextBlock Text="{Binding GenelRiskPuani, StringFormat={}{0:N1}}" FontSize="40" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
+                     <TextBlock Text="PUAN" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center"/>
                   </StackPanel>
                </Panel>
             </StackPanel>
@@ -60,11 +60,11 @@
             <StackPanel Spacing="15">
                <StackPanel Orientation="Horizontal" Spacing="10">
                   <ic:SymbolIcon Symbol="Lightbulb" Foreground="#F59E0B"/> 
-                  <TextBlock Text="Yapay Zeka Analizi" FontWeight="Bold" Foreground="White"/>
+                  <TextBlock Text="Yapay Zeka Analizi" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                </StackPanel>
-               <TextBlock Text="{Binding AnalizOzeti}" FontSize="13" Foreground="#9CA3AF" TextWrapping="Wrap"/>
-               <Button Command="{Binding DownloadRaporCommand}" Classes="SideButton Info" Background="#F59E0B" Height="40" HorizontalAlignment="Stretch">
-                  <TextBlock Text="DETAYLI RAPOR AL" FontWeight="Bold" FontSize="12"/>
+               <TextBlock Text="{Binding AnalizOzeti}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+               <Button Command="{Binding DownloadRaporCommand}" Classes="SideButton Info" Background="#D97706" Foreground="White" Height="40" HorizontalAlignment="Stretch">
+                  <TextBlock Text="DETAYLI RAPOR AL" FontWeight="Bold" FontSize="12" Foreground="White"/>
                </Button>
             </StackPanel>
          </Border>

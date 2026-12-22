@@ -1,23 +1,19 @@
-using SQLite;
 using System;
 
 namespace ErmayMuhasebe.Models
 {
     public class FaturaDetay : IBaseEntity
     {
-        [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
         public long Version { get; set; } = 1;
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
-        [Indexed]
         public string Uuid { get; set; } = Guid.NewGuid().ToString();
         public bool IsDeleted { get; set; }
-        
-        [Indexed]
+        public DateTime? DeletedAt { get; set; }
         public int FaturaId { get; set; }
-        
-        [Indexed]
+        public string? FaturaUuid { get; set; }
         public int StokId { get; set; }
+        public string? StokUuid { get; set; }
         public string? StokKodu { get; set; }
         public string? StokAdi { get; set; }
         
@@ -27,8 +23,6 @@ namespace ErmayMuhasebe.Models
         public decimal BirimFiyat { get; set; }
         public int KDVOrani { get; set; } 
         public decimal KdvTutari { get; set; }
-
-        [Ignore]
         [System.Text.Json.Serialization.JsonIgnore]
         public decimal KDVTutari { get => KdvTutari; set => KdvTutari = value; } // Made settable
         

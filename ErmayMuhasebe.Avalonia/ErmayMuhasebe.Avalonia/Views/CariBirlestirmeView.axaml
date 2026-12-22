@@ -12,17 +12,17 @@
         <Border Width="50" Height="50" CornerRadius="15" Background="#263B82F6">
           <ic:SymbolIcon Symbol="Merge" Foreground="#3B82F6" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
         </Border>
-        <TextBlock Text="Cari Birleştirme Sihirbazı" FontSize="28" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <TextBlock Text="Cari Birleştirme Sihirbazı" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Text="Mükerrer açılmış cari kartları tüm hareketleri, bakiyeleri ve belgeleriyle birlikte tek bir kartta birleştirin." FontSize="15" Foreground="#9CA3AF" Margin="65,0,0,0"/>
+      <TextBlock Text="Mükerrer açılmış cari kartları tüm hareketleri, bakiyeleri ve belgeleriyle birlikte tek bir kartta birleştirin." FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}" Margin="65,0,0,0"/>
     </StackPanel>
 
-    <Grid Grid.Row="1" ColumnDefinitions="*, Auto, *" VerticalAlignment="Top">
+    <Grid Grid.Row="1" ColumnDefinitions="*, Auto, *" RowDefinitions="Auto, Auto" RowSpacing="24" VerticalAlignment="Top">
       <!-- Source Item -->
-      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="#22FFFFFF" BorderThickness="1">
+      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
          <StackPanel Spacing="20">
             <TextBlock Text="KAYNAK CARİ (SİLİNECEK)" FontSize="16" FontWeight="Bold" Foreground="#EF4444" HorizontalAlignment="Center"/>
-            <TextBlock Text="Bu karttaki tüm borç, alacak ve hareketler aktarılacak ve bu kart silinecektir." FontSize="12" Foreground="#9CA3AF" TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock Text="Bu karttaki tüm borç, alacak ve hareketler aktarılacak ve bu kart silinecektir." FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextAlignment="Center" TextWrapping="Wrap"/>
             
             <AutoCompleteBox ItemsSource="{Binding Cariler}" SelectedItem="{Binding KaynakCari, Mode=TwoWay}" ValueMemberBinding="{Binding Unvan}" Watermark="Silinecek Cariyi Ara..." FilterMode="Contains" MinimumPrefixLength="1">
                 <AutoCompleteBox.ItemTemplate>
@@ -32,10 +32,10 @@
                 </AutoCompleteBox.ItemTemplate>
             </AutoCompleteBox>
 
-            <Border Background="#10FFFFFF" CornerRadius="12" Padding="20" Height="150">
+            <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="12" Padding="20" Height="150">
                <StackPanel Spacing="10" IsVisible="{Binding KaynakCari, Converter={x:Static ObjectConverters.IsNotNull}}">
-                  <TextBlock Text="{Binding KaynakCari.CariKod}" Foreground="#9CA3AF" FontSize="12"/>
-                  <TextBlock Text="{Binding KaynakCari.Unvan}" FontWeight="Bold" Foreground="White" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding KaynakCari.CariKod}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
+                  <TextBlock Text="{Binding KaynakCari.Unvan}" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding KaynakCari.Bakiye, StringFormat='Güncel Bakiye: {0:N2} ₺'}" Foreground="#EF4444"/>
                </StackPanel>
             </Border>
@@ -43,13 +43,13 @@
       </Border>
 
       <!-- Arrow -->
-      <ic:SymbolIcon Grid.Column="1" Symbol="ArrowRight" FontSize="40" Foreground="#9CA3AF" Margin="40,150,40,0" VerticalAlignment="Top"/> 
+      <ic:SymbolIcon Grid.Row="0" Grid.Column="1" Symbol="ArrowRight" FontSize="40" Foreground="{DynamicResource SecondaryTextBrush}" Margin="40,0" VerticalAlignment="Center"/> 
 
       <!-- Destination Item -->
-      <Border Grid.Column="2" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="#22FFFFFF" BorderThickness="1">
+      <Border Grid.Column="2" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
          <StackPanel Spacing="20">
             <TextBlock Text="HEDEF CARİ (KALACAK)" FontSize="16" FontWeight="Bold" Foreground="#10B981" HorizontalAlignment="Center"/>
-            <TextBlock Text="Tüm veriler bu kart altında toplanacak ve bu kart sistemde kalacaktır." FontSize="12" Foreground="#9CA3AF" TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock Text="Tüm veriler bu kart altında toplanacak ve bu kart sistemde kalacaktır." FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextAlignment="Center" TextWrapping="Wrap"/>
             
             <AutoCompleteBox ItemsSource="{Binding Cariler}" SelectedItem="{Binding HedefCari, Mode=TwoWay}" ValueMemberBinding="{Binding Unvan}" Watermark="Kalacak Cariyi Ara..." FilterMode="Contains" MinimumPrefixLength="1">
                 <AutoCompleteBox.ItemTemplate>
@@ -59,10 +59,10 @@
                 </AutoCompleteBox.ItemTemplate>
             </AutoCompleteBox>
 
-            <Border Background="#10FFFFFF" CornerRadius="12" Padding="20" Height="150">
+            <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="12" Padding="20" Height="150">
                <StackPanel Spacing="10" IsVisible="{Binding HedefCari, Converter={x:Static ObjectConverters.IsNotNull}}">
-                  <TextBlock Text="{Binding HedefCari.CariKod}" Foreground="#9CA3AF" FontSize="12"/>
-                  <TextBlock Text="{Binding HedefCari.Unvan}" FontWeight="Bold" Foreground="White" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding HedefCari.CariKod}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
+                  <TextBlock Text="{Binding HedefCari.Unvan}" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding HedefCari.Bakiye, StringFormat='Güncel Bakiye: {0:N2} ₺'}" Foreground="#10B981"/>
                </StackPanel>
             </Border>
@@ -70,14 +70,14 @@
       </Border>
 
       <!-- Bottom Panel -->
-      <Border Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Bottom" Margin="0,450,0,0" Background="#1A1F2937" CornerRadius="20" Padding="30">
+      <Border Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Top" Background="{DynamicResource PanelBrush}" CornerRadius="16" Padding="24">
           <Grid ColumnDefinitions="*, Auto">
              <StackPanel Spacing="5">
-                <TextBlock Text="BİRLEŞTİRME DURUMU" FontSize="12" Foreground="#9CA3AF"/>
-                <TextBlock Text="{Binding StatusMessage}" FontSize="18" FontWeight="SemiBold" Foreground="White"/>
+                <TextBlock Text="BİRLEŞTİRME DURUMU" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                <TextBlock Text="{Binding StatusMessage}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
              </StackPanel>
-             <Button Grid.Column="1" Command="{Binding BirlestirCommand}" Classes="SideButton Info" Width="250" Height="50" Background="#3B82F6">
-                <TextBlock Text="BİRLEŞTİRMEYİ BAŞLAT" FontWeight="Bold"/>
+             <Button Grid.Column="1" Command="{Binding BirlestirCommand}" Classes="SideButton Info" MinWidth="240" Height="44" CornerRadius="8" Padding="20,0">
+                <TextBlock Text="BİRLEŞTİRMEYİ BAŞLAT" FontWeight="Bold" VerticalAlignment="Center"/>
              </Button>
           </Grid>
       </Border>
@@ -85,7 +85,7 @@
     
     <!-- Loading/Status Overlays -->
     <Panel Grid.RowSpan="2" IsVisible="{Binding IsLoading}" Background="#44000000">
-        <ProgressBar IsIndeterminate="True"/>
+        <ProgressBar IsIndeterminate="True" Width="200" Height="4"/>
     </Panel>
   </Grid>
 </UserControl>

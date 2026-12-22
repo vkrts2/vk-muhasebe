@@ -14,9 +14,13 @@ namespace ErmayMuhasebe.Avalonia.ViewModels;
 
 public partial class CariListViewModel : ErmayMuhasebe.Shared.ViewModels.CariListViewModel, IHandleBack
 {
-    public CariListViewModel(IUnitOfWork uow, IPdfService pdfService, IExcelService excelService, ExternalApiService externalApi, IFinansService finansService) 
+    private bool _pendingFinancialRefresh;
+    private readonly IYearContext? _yearContext;
+
+    public CariListViewModel(IUnitOfWork uow, IPdfService pdfService, IExcelService excelService, ExternalApiService externalApi, IFinansService finansService, IYearContext? yearContext = null) 
         : base(uow, pdfService, excelService, new CekSenetListViewModel(uow, pdfService), externalApi, finansService)
     {
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
         WeakReferenceMessenger.Default.Register<CekSavedMessage>(this, async (r, m) => 
         {
             await LoadCarilerAsync();
@@ -26,11 +30,37 @@ public partial class CariListViewModel : ErmayMuhasebe.Shared.ViewModels.CariLis
         WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, async (r, m) => 
         {
             if (m.Sender == this) return;
-            if (IsTransactionDialogVisible || IsCariEkleVisible || IsEkstreOptionVisible) return;
+            if (IsTransactionDialogVisible || IsCariEkleVisible || IsEkstreOptionVisible)
+            {
+                _pendingFinancialRefresh = true;
+                return;
+            }
             System.Diagnostics.Debug.WriteLine("[CariListViewModel] FinancialDataChangedMessage received. Reloading cariler silently...");
             await LoadCarilerAsync(isSilent: true);
             if (SelectedCari != null) await LoadHareketlerAsync(SelectedCari.Id);
         });
+
+        PropertyChanged += async (s, e) =>
+        {
+            if (e.PropertyName is nameof(IsTransactionDialogVisible) or nameof(IsCariEkleVisible) or nameof(IsEkstreOptionVisible))
+            {
+                if (!IsTransactionDialogVisible && !IsCariEkleVisible && !IsEkstreOptionVisible)
+                {
+                    await CheckPendingRefreshAsync();
+                }
+            }
+        };
+    }
+
+    public async Task CheckPendingRefreshAsync()
+    {
+        if (_pendingFinancialRefresh)
+        {
+            _pendingFinancialRefresh = false;
+            System.Diagnostics.Debug.WriteLine("[CariListViewModel] Performing deferred financial refresh...");
+            await LoadCarilerAsync(isSilent: true);
+            if (SelectedCari != null) await LoadHareketlerAsync(SelectedCari.Id);
+        }
     }
 
     protected override void NotifyFinancialDataChanged()
@@ -126,9 +156,79 @@ public partial class CariListViewModel : ErmayMuhasebe.Shared.ViewModels.CariLis
             return;
         }
 
-        // 2. Finansal İşlemler (Tahsilat, Ödeme, Borç Dekontu / Borçlandır, Alacak Dekontu / Alacaklandır)
-        _editingHareket = SelectedHareket;
         string rawTur = SelectedHareket.IslemTuru ?? "";
+        string rawEvrak = (SelectedHareket.EvrakNo ?? "").Trim();
+        string baseEvrak = rawEvrak.EndsWith("-SUP", StringComparison.OrdinalIgnoreCase) && rawEvrak.Length > 4 ? rawEvrak[..^4] : rawEvrak;
+        string rawRef = (SelectedHareket.RefId ?? "").Trim();
+        string baseRef = rawRef.EndsWith("-SUP", StringComparison.OrdinalIgnoreCase) && rawRef.Length > 4 ? rawRef[..^4] : rawRef;
+        string rawOdeme = SelectedHareket.OdemeSekli ?? "";
+
+        // 2. Çek İşlemleri -> doğrudan Çek Düzenleme Formuna yönlendir
+        bool looksLikeCek = baseRef.StartsWith("cek-", StringComparison.OrdinalIgnoreCase) ||
+                            rawTur.Contains("Çek", StringComparison.OrdinalIgnoreCase) ||
+                            rawTur.Contains("Cek", StringComparison.OrdinalIgnoreCase) ||
+                            rawOdeme.Contains("Çek", StringComparison.OrdinalIgnoreCase) ||
+                            rawOdeme.Contains("Cek", StringComparison.OrdinalIgnoreCase) ||
+                            baseEvrak.StartsWith("CK-", StringComparison.OrdinalIgnoreCase) ||
+                            baseEvrak.Contains("CEK-", StringComparison.OrdinalIgnoreCase);
+        if (looksLikeCek && CheckHelper != null)
+        {
+            try
+            {
+                var allCeks = await _uow.Cekler.GetAllAsync();
+                string? cekUuidFromRef = baseRef.StartsWith("cek-", StringComparison.OrdinalIgnoreCase) && baseRef.Length > 4
+                    ? baseRef[4..]
+                    : null;
+                var matchedCek = allCeks.FirstOrDefault(c => !c.IsDeleted && (
+                    (!string.IsNullOrWhiteSpace(cekUuidFromRef) && string.Equals(c.Uuid, cekUuidFromRef, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(baseEvrak) && (
+                        string.Equals(c.PortfoyNo, baseEvrak, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(c.CekNo, baseEvrak, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(c.SeriNo, baseEvrak, StringComparison.OrdinalIgnoreCase)))));
+                if (matchedCek != null)
+                {
+                    CheckHelper.OpenEditCekForm(matchedCek);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[EditTransactionAsync] Çek eşleştirme: {ex.Message}");
+            }
+        }
+
+        // 3. Yönlendirmeli tedarikçi satırı düzenleniyorsa asıl müşteri kaydını ve tedarikçiyi koru
+        var targetHareket = SelectedHareket;
+        _editingPrimaryCari = null;
+        _editingLinkedFinancialUuid = null;
+
+        bool isRedirectedSupplierRow = (rawTur.Contains("Yönlendirme", StringComparison.OrdinalIgnoreCase) ||
+                                        rawTur.Contains("Ciro", StringComparison.OrdinalIgnoreCase)) &&
+                                       SelectedHareket.YonlendirilenCariId.HasValue &&
+                                       SelectedHareket.YonlendirilenCariId.Value > 0 &&
+                                       SelectedHareket.YonlendirilenCariId.Value != SelectedCari.Id;
+
+        if (isRedirectedSupplierRow)
+        {
+            var primaryCari = await _uow.Cariler.GetByIdAsync(SelectedHareket.YonlendirilenCariId!.Value);
+            if (primaryCari != null)
+            {
+                var primaryMoves = await _uow.Cariler.GetHareketlerAsync(primaryCari.Id);
+                var matchedPrimaryMove = primaryMoves.FirstOrDefault(m => !m.IsDeleted && m.Id != SelectedHareket.Id && (
+                    (!string.IsNullOrWhiteSpace(baseRef) && string.Equals((m.RefId ?? "").Trim(), baseRef, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(baseEvrak) && string.Equals((m.EvrakNo ?? "").Trim(), baseEvrak, StringComparison.OrdinalIgnoreCase))));
+                if (matchedPrimaryMove != null)
+                {
+                    targetHareket = matchedPrimaryMove;
+                    rawTur = targetHareket.IslemTuru ?? rawTur;
+                    rawOdeme = targetHareket.OdemeSekli ?? rawOdeme;
+                }
+                _editingPrimaryCari = primaryCari;
+            }
+        }
+
+        // 4. Finansal İşlemler (Tahsilat, Ödeme, Borç Dekontu / Borçlandır, Alacak Dekontu / Alacaklandır)
+        _editingHareket = targetHareket;
         if (rawTur.Contains("Tahsilat", StringComparison.OrdinalIgnoreCase))
             TransactionType = "Tahsilat";
         else if (rawTur.Contains("Ödeme", StringComparison.OrdinalIgnoreCase) || rawTur.Contains("Odeme", StringComparison.OrdinalIgnoreCase))
@@ -138,31 +238,49 @@ public partial class CariListViewModel : ErmayMuhasebe.Shared.ViewModels.CariLis
         else if (rawTur.Contains("Alacak", StringComparison.OrdinalIgnoreCase))
             TransactionType = "Alacak Dekontu";
         else
-            TransactionType = SelectedHareket.Borc > 0 ? "Borç Dekontu" : "Tahsilat";
+            TransactionType = targetHareket.Borc > 0 ? "Borç Dekontu" : "Tahsilat";
 
-        TransactionTitle = $"{TransactionType} Düzenle - {SelectedCari.Unvan}";
-        TransactionAmount = SelectedHareket.Borc > 0 ? SelectedHareket.Borc : SelectedHareket.Alacak;
+        bool isAcilis = (targetHareket.IslemTuru?.Contains("Açılış", StringComparison.OrdinalIgnoreCase) == true) || 
+                        (targetHareket.IslemTuru?.Contains("Devir", StringComparison.OrdinalIgnoreCase) == true) ||
+                        (targetHareket.Aciklama?.Contains("Açılış", StringComparison.OrdinalIgnoreCase) == true);
+        IsAcilisFisi = isAcilis;
+
+        string acilisSuffix = isAcilis ? " (Açılış Fişi)" : "";
+        string displayCariUnvan = (_editingPrimaryCari ?? SelectedCari).Unvan ?? "";
+        TransactionTitle = $"{TransactionType}{acilisSuffix} Düzenle - {displayCariUnvan}";
+        TransactionAmount = targetHareket.Borc > 0 ? targetHareket.Borc : targetHareket.Alacak;
         
-        string desc = SelectedHareket.Aciklama ?? "";
+        KkBanka = "";
+        KkKartNo = "";
+        KkOnayKodu = "";
+        KkSlipPath = "";
+        KkDurum = "Portföyde";
+
+        string desc = targetHareket.Aciklama ?? "";
+        string? detectedMethod = null;
         if (desc.StartsWith("[") && desc.Contains("]"))
         {
             int endIdx = desc.IndexOf("]");
-            TransactionMethod = desc.Substring(1, endIdx - 1);
+            var parsedMethod = desc.Substring(1, endIdx - 1).Trim();
+            detectedMethod = parsedMethod.Equals("Dekont", StringComparison.OrdinalIgnoreCase) && (TransactionType == "Tahsilat" || TransactionType == "Ödeme")
+                ? "Nakit"
+                : parsedMethod;
             TransactionDescription = desc.Substring(endIdx + 1).Trim();
         }
         else
         {
-            TransactionMethod = (TransactionType == "Borç Dekontu" || TransactionType == "Alacak Dekontu") ? "Dekont" : "Nakit";
             TransactionDescription = desc;
         }
-        bool isAcilis = (SelectedHareket.IslemTuru?.Contains("Açılış", StringComparison.OrdinalIgnoreCase) == true) || 
-                        (SelectedHareket.Aciklama?.Contains("Açılış", StringComparison.OrdinalIgnoreCase) == true);
-        IsAcilisFisi = isAcilis;
 
-        if (SelectedHareket.YonlendirilenCariId.HasValue)
+        if (isRedirectedSupplierRow)
         {
-            KkYonlendirilenTedarikciId = SelectedHareket.YonlendirilenCariId;
-            KkYonlendirilenTedarikci = SelectedHareket.YonlendirilenCariUnvan ?? "";
+            KkYonlendirilenTedarikciId = SelectedCari.Id;
+            KkYonlendirilenTedarikci = SelectedCari.Unvan ?? "";
+        }
+        else if (targetHareket.YonlendirilenCariId.HasValue)
+        {
+            KkYonlendirilenTedarikciId = targetHareket.YonlendirilenCariId;
+            KkYonlendirilenTedarikci = targetHareket.YonlendirilenCariUnvan ?? "";
         }
         else
         {
@@ -170,19 +288,123 @@ public partial class CariListViewModel : ErmayMuhasebe.Shared.ViewModels.CariLis
             KkYonlendirilenTedarikci = "";
         }
 
-        TransactionDate = SelectedHareket.Tarih;
-        TransactionDateStr = SelectedHareket.Tarih.ToString("dd.MM.yyyy");
-        await LoadAvailableKasalarAsync(TransactionMethod);
+        bool isDekontType = TransactionType == "Borç Dekontu" || TransactionType == "Alacak Dekontu" || isAcilis;
+        if (!isDekontType)
+        {
+            int ownerCariId = (_editingPrimaryCari ?? SelectedCari).Id;
+            // Bağlı Havale/EFT kaydını tara
+            try
+            {
+                var allEft = await _uow.EftIslemleri.GetAllAsync();
+                bool hintEft = string.Equals(rawOdeme, "Havale/EFT", StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(rawOdeme, "Havale / EFT", StringComparison.OrdinalIgnoreCase) ||
+                               rawTur.Contains("EFT", StringComparison.OrdinalIgnoreCase) ||
+                               rawTur.Contains("Havale", StringComparison.OrdinalIgnoreCase) ||
+                               baseEvrak.StartsWith("EFT-", StringComparison.OrdinalIgnoreCase) ||
+                               baseEvrak.StartsWith("HVL-", StringComparison.OrdinalIgnoreCase) ||
+                               baseEvrak.Contains("-HVL-", StringComparison.OrdinalIgnoreCase);
 
-        // Bağlı Kasa veya Banka hesabını tespit et ve seç
-        if (!string.IsNullOrEmpty(SelectedHareket.RefId) || !string.IsNullOrEmpty(SelectedHareket.EvrakNo))
+                var matchedEft = allEft.FirstOrDefault(x => !x.IsDeleted && (
+                    (!string.IsNullOrWhiteSpace(baseEvrak) && (string.Equals(x.EvrakNo, baseEvrak, StringComparison.OrdinalIgnoreCase) || string.Equals(x.DekontNo, baseEvrak, StringComparison.OrdinalIgnoreCase))) ||
+                    (!string.IsNullOrWhiteSpace(baseRef) && (string.Equals(x.EvrakNo, baseRef, StringComparison.OrdinalIgnoreCase) || string.Equals(x.DekontNo, baseRef, StringComparison.OrdinalIgnoreCase)))))
+                    ?? (hintEft ? allEft.FirstOrDefault(x => !x.IsDeleted && x.MusteriId == ownerCariId && x.Tutar == TransactionAmount && x.Tarih.Date == targetHareket.Tarih.Date) : null);
+
+                if (matchedEft != null)
+                {
+                    detectedMethod = "Havale/EFT";
+                    _editingLinkedFinancialUuid = matchedEft.Uuid;
+                    KkBanka = matchedEft.Banka ?? "";
+                    KkKartNo = matchedEft.HesapNo ?? "";
+                    KkOnayKodu = matchedEft.DekontNo ?? "";
+                    KkSlipPath = matchedEft.DekontPath ?? "";
+                    KkDurum = string.IsNullOrWhiteSpace(matchedEft.Durum) ? "Tamamlandı" : matchedEft.Durum;
+                    if (!string.IsNullOrWhiteSpace(matchedEft.Aciklama)) TransactionDescription = matchedEft.Aciklama;
+                    if (matchedEft.YonlendirilenCariId.HasValue)
+                    {
+                        KkYonlendirilenTedarikciId = matchedEft.YonlendirilenCariId;
+                        KkYonlendirilenTedarikci = matchedEft.YonlendirilenCariUnvan ?? KkYonlendirilenTedarikci;
+                    }
+                }
+            }
+            catch { }
+
+            // Bağlı Kredi Kartı kaydını tara
+            if (string.IsNullOrEmpty(_editingLinkedFinancialUuid))
+            {
+                try
+                {
+                    var allKk = await _uow.KrediKartlari.GetAllAsync();
+                    bool hintKk = string.Equals(rawOdeme, "Kredi Kartı", StringComparison.OrdinalIgnoreCase) ||
+                                  rawTur.Contains("Kredi", StringComparison.OrdinalIgnoreCase) ||
+                                  rawTur.Contains("KK", StringComparison.OrdinalIgnoreCase) ||
+                                  baseEvrak.StartsWith("KK-", StringComparison.OrdinalIgnoreCase) ||
+                                  baseEvrak.Contains("-KK-", StringComparison.OrdinalIgnoreCase);
+
+                    var matchedKk = allKk.FirstOrDefault(x => !x.IsDeleted && (
+                        (!string.IsNullOrWhiteSpace(baseEvrak) && string.Equals(x.OnayKodu, baseEvrak, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrWhiteSpace(baseRef) && string.Equals(x.OnayKodu, baseRef, StringComparison.OrdinalIgnoreCase))))
+                        ?? (hintKk ? allKk.FirstOrDefault(x => !x.IsDeleted && x.MusteriId == ownerCariId && x.Tutar == TransactionAmount && x.Tarih.Date == targetHareket.Tarih.Date) : null);
+
+                    if (matchedKk != null)
+                    {
+                        detectedMethod = "Kredi Kartı";
+                        _editingLinkedFinancialUuid = matchedKk.Uuid;
+                        KkBanka = matchedKk.Banka ?? "";
+                        KkKartNo = matchedKk.KartNo ?? "";
+                        KkOnayKodu = matchedKk.OnayKodu ?? "";
+                        KkSlipPath = matchedKk.SlipDosyaYolu ?? "";
+                        KkDurum = string.IsNullOrWhiteSpace(matchedKk.Durum) ? "Portföyde" : matchedKk.Durum;
+                        if (!string.IsNullOrWhiteSpace(matchedKk.Aciklama)) TransactionDescription = matchedKk.Aciklama;
+                        if (matchedKk.YonlendirilenCariId.HasValue)
+                        {
+                            KkYonlendirilenTedarikciId = matchedKk.YonlendirilenCariId;
+                            KkYonlendirilenTedarikci = matchedKk.YonlendirilenCariUnvan ?? KkYonlendirilenTedarikci;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (string.IsNullOrWhiteSpace(detectedMethod))
+            {
+                if (rawOdeme.Contains("Kredi", StringComparison.OrdinalIgnoreCase) || rawTur.Contains("Kredi", StringComparison.OrdinalIgnoreCase) || rawTur.Contains("KK", StringComparison.OrdinalIgnoreCase))
+                    detectedMethod = "Kredi Kartı";
+                else if (rawOdeme.Contains("EFT", StringComparison.OrdinalIgnoreCase) || rawOdeme.Contains("Havale", StringComparison.OrdinalIgnoreCase) || rawTur.Contains("EFT", StringComparison.OrdinalIgnoreCase) || rawTur.Contains("Havale", StringComparison.OrdinalIgnoreCase))
+                    detectedMethod = "Havale/EFT";
+                else
+                    detectedMethod = "Nakit";
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(detectedMethod))
+        {
+            detectedMethod = "Nakit";
+        }
+
+        if (detectedMethod.Equals("Havale / EFT", StringComparison.OrdinalIgnoreCase))
+            detectedMethod = "Havale/EFT";
+
+        _suppressMethodSideEffects = true;
+        TransactionMethod = detectedMethod;
+        _suppressMethodSideEffects = false;
+
+        UpdateTransactionMethodFlags();
+
+        TransactionDate = targetHareket.Tarih;
+        TransactionDateStr = targetHareket.Tarih.ToString("dd.MM.yyyy");
+        if (!IsDekontTransaction)
+        {
+            await LoadAvailableKasalarAsync(TransactionMethod);
+        }
+
+        // Bağlı Kasa hesabını tespit et ve seç
+        if (TransactionMethod == "Nakit" && (!string.IsNullOrEmpty(baseRef) || !string.IsNullOrEmpty(baseEvrak)))
         {
             try
             {
-                var refId = SelectedHareket.RefId ?? "";
-                var evrakNo = SelectedHareket.EvrakNo ?? "";
                 var allKh = await _uow.Kasalar.GetAllAsync();
-                var kh = allKh.FirstOrDefault(k => (!string.IsNullOrEmpty(refId) && k.RefId == refId) || (!string.IsNullOrEmpty(evrakNo) && k.EvrakNo == evrakNo));
+                var kh = allKh.FirstOrDefault(k =>
+                    (!string.IsNullOrEmpty(baseRef) && string.Equals(k.RefId, baseRef, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(baseEvrak) && string.Equals(k.EvrakNo, baseEvrak, StringComparison.OrdinalIgnoreCase)));
                 if (kh != null)
                 {
                     var matchedKasa = AvailableKasalar.FirstOrDefault(k => k.Id == kh.KasaId);
@@ -215,7 +437,8 @@ public partial class CariListViewModel : ErmayMuhasebe.Shared.ViewModels.CariLis
     public async Task OpenMusteriTakipKlasorAsync()
     {
         if (SelectedCari == null) return;
-        var musteriTakipVm = new MusteriTakipViewModel(_uow, _pdfService);
+        var resolvedYearContext = _yearContext ?? (global::Avalonia.Application.Current as App)?.Services?.GetService(typeof(IYearContext)) as IYearContext;
+        var musteriTakipVm = new MusteriTakipViewModel(_uow, _pdfService, resolvedYearContext);
         await musteriTakipVm.SelectCariAndCreateKlasorAsync(SelectedCari);
         WeakReferenceMessenger.Default.Send(new NavigateViewModelMessage(musteriTakipVm));
     }
@@ -247,9 +470,9 @@ public partial class CariListViewModel : ErmayMuhasebe.Shared.ViewModels.CariLis
 
     public bool HandleBack()
     {
-        if (IsEkstreOptionVisible) { IsEkstreOptionVisible = false; return true; }
-        if (IsCariEkleVisible) { CloseDialog(); return true; }
-        if (IsTransactionDialogVisible) { CloseTransactionDialog(); return true; }
+        if (IsEkstreOptionVisible) { IsEkstreOptionVisible = false; _ = CheckPendingRefreshAsync(); return true; }
+        if (IsCariEkleVisible) { CloseDialog(); _ = CheckPendingRefreshAsync(); return true; }
+        if (IsTransactionDialogVisible) { CloseTransactionDialog(); _ = CheckPendingRefreshAsync(); return true; }
         if (IsCariSelected) { SelectedCari = null; return true; }
         return false;
     }

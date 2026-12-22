@@ -18,6 +18,20 @@ public partial class BelgeArsivViewModel : ViewModelBase
     [ObservableProperty] private string _searchQuery = "";
     [ObservableProperty] private string _storageInfo = "";
     [ObservableProperty] private string _category = "Genel";
+    private List<DocumentItem> _allDocumentsCache = new();
+
+    partial void OnSearchQueryChanged(string value) => ApplySearchFilter();
+
+    private void ApplySearchFilter()
+    {
+        var q = (SearchQuery ?? string.Empty).Trim();
+        var filtered = string.IsNullOrEmpty(q)
+            ? _allDocumentsCache
+            : _allDocumentsCache.Where(d =>
+                (d.Name?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (d.Type?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)).ToList();
+        Documents = new ObservableCollection<DocumentItem>(filtered);
+    }
 
     private string _storagePath = "";
 
@@ -27,6 +41,11 @@ public partial class BelgeArsivViewModel : ViewModelBase
     public BelgeArsivViewModel()
     {
         UpdatePath();
+        _ = LoadDocumentsAsync();
+    }
+
+    public override void OnNavigatedTo()
+    {
         _ = LoadDocumentsAsync();
     }
 
@@ -46,7 +65,7 @@ public partial class BelgeArsivViewModel : ViewModelBase
         if (!Directory.Exists(_storagePath)) Directory.CreateDirectory(_storagePath);
     }
 
-    private async Task LoadDocumentsAsync()
+    public async Task LoadDocumentsAsync()
     {
         try 
         {
@@ -134,7 +153,8 @@ public partial class BelgeArsivViewModel : ViewModelBase
                 }).OrderByDescending(x => x.CreatedAt).ToList();
             });
 
-            Documents = new ObservableCollection<DocumentItem>(list);
+            _allDocumentsCache = list;
+            ApplySearchFilter();
             
             long totalSize = list.Sum(x => x.Size);
             StorageInfo = $"Toplam: {list.Count} Belge | Alan: {(totalSize / 1024.0 / 1024.0):N2} MB";

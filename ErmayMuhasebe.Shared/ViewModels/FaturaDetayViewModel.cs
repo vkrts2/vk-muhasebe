@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using ErmayMuhasebe.Shared.Helpers;
 
 namespace ErmayMuhasebe.Shared.ViewModels;
 
@@ -60,7 +61,7 @@ public partial class FaturaItemViewModel : ObservableObject
         set { if (SetProperty(ref _iskontoOrani, value)) OnAmountChanged(); }
     }
 
-    public decimal IskontoTutari => ((Miktar ?? 0) * (BirimFiyat ?? 0)) * ((IskontoOrani ?? 0) / 100m);
+    public decimal IskontoTutari => Math.Round(((Miktar ?? 0m) * (BirimFiyat ?? 0m)) * ((IskontoOrani ?? 0m) / 100m), 2, MidpointRounding.AwayFromZero);
 
     public decimal? KdvOrani
     {
@@ -68,9 +69,9 @@ public partial class FaturaItemViewModel : ObservableObject
         set { if (SetProperty(ref _kdvOrani, value)) OnAmountChanged(); }
     }
 
-    public decimal Tutar => ((Miktar ?? 0) * (BirimFiyat ?? 0)) - IskontoTutari;
-    public decimal KdvTutari => Math.Max(0, Tutar) * ((KdvOrani ?? 0) / 100m);
-    public decimal GenelToplam => Tutar + KdvTutari;
+    public decimal Tutar => Math.Round(((Miktar ?? 0m) * (BirimFiyat ?? 0m)) - IskontoTutari, 2, MidpointRounding.AwayFromZero);
+    public decimal KdvTutari => Math.Round(Math.Max(0m, Tutar) * ((KdvOrani ?? 0m) / 100m), 2, MidpointRounding.AwayFromZero);
+    public decimal GenelToplam => Math.Round(Tutar + KdvTutari, 2, MidpointRounding.AwayFromZero);
     
     public string? Aciklama { get; set; }
 
@@ -89,17 +90,35 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
 {
     protected readonly IUnitOfWork _uow;
     protected readonly IPdfService _pdfService;
+    protected readonly IYearContext? _yearContext;
+
+    protected int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
+
+    protected DateTime AlignDateToActiveYear(DateTime source)
+    {
+        int targetYear = ActiveYear;
+        if (source.Year == targetYear) return source;
+        int day = Math.Min(source.Day, DateTime.DaysInMonth(targetYear, source.Month));
+        return new DateTime(targetYear, source.Month, day, source.Hour, source.Minute, source.Second, source.Millisecond, source.Kind);
+    }
 
     [ObservableProperty] private CariKart? _cari;
     [ObservableProperty] private string _faturaTuru = "Satış";
     [ObservableProperty] private string _faturaNo = "";
+    [ObservableProperty] private string? _faturaUuid;
     [ObservableProperty] private DateTime? _tarih = DateTime.Now;
     [ObservableProperty] private string _tarihStr = DateTime.Now.ToString("dd.MM.yyyy");
     [ObservableProperty] private DateTime? _vadeTarihi = DateTime.Now;
     [ObservableProperty] private string _vadeTarihiStr = DateTime.Now.ToString("dd.MM.yyyy");
     [ObservableProperty] private string _aciklama = "";
-    
-    partial void OnCariChanged(CariKart? value) => CalculateVadeFromOdemePlani();
+    private bool _isLoadingExisting;
+    [ObservableProperty] private decimal _odenen;
+
+    partial void OnCariChanged(CariKart? value)
+    {
+        if (_isLoadingExisting) return;
+        CalculateVadeFromOdemePlani();
+    }
 
     partial void OnTarihChanged(DateTime? value)
     {
@@ -110,6 +129,10 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
             {
                 TarihStr = str;
             }
+        }
+        if (!_isLoadingExisting)
+        {
+            CalculateVadeFromOdemePlani();
         }
     }
 
@@ -122,7 +145,10 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
                 Tarih = dt;
             }
         }
-        CalculateVadeFromOdemePlani();
+        if (!_isLoadingExisting)
+        {
+            CalculateVadeFromOdemePlani();
+        }
     }
 
     partial void OnVadeTarihiChanged(DateTime? value)
@@ -152,6 +178,11 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
     [ObservableProperty] private decimal _kdvToplam;
     [ObservableProperty] private decimal _genelToplam;
     [ObservableProperty] private int _faturaId;
+    private long _existingVersion = 1;
+    private int _editingMaliYil;
+    private int _originalCariId;
+    private decimal _originalUnpaidAmount;
+    private bool _originalIsSatis = true;
 
     [ObservableProperty] private string _odemeSekli = "Açık Hesap";
     [ObservableProperty] private int? _selectedKasaId;
@@ -180,6 +211,34 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
     // Dialog flags
     [ObservableProperty] private bool _isStokSecimVisible;
     [ObservableProperty] private bool _isCariSecimVisible;
+    [ObservableProperty] private bool _isQuantityDialogVisible;
+    [ObservableProperty] private string _quantityDialogProductName = "";
+    [ObservableProperty] private decimal? _quantityDialogValue = 1m;
+    [ObservableProperty] private bool _isEditingStokItem;
+    private FaturaItemViewModel? _editingItemForReplace;
+    private FaturaItemViewModel? _editingItemForQuantity;
+    private bool _isSaved;
+
+    public bool HasUnsavedChanges => !_isSaved && (Items.Count > 0 || (Cari != null && Cari.Id > 0) || !string.IsNullOrWhiteSpace(Aciklama));
+
+    public string StokSecimDialogTitle => IsEditingStokItem ? "Ürün Değiştir / Düzelt" : "Stok Seçim Listesi";
+    public string StokSecimActionText => IsEditingStokItem ? "SEÇ VE DEĞİŞTİR" : "SEÇ VE EKLE";
+
+    partial void OnIsEditingStokItemChanged(bool value)
+    {
+        OnPropertyChanged(nameof(StokSecimDialogTitle));
+        OnPropertyChanged(nameof(StokSecimActionText));
+    }
+
+    partial void OnIsStokSecimVisibleChanged(bool value)
+    {
+        if (!value)
+        {
+            _editingItemForReplace = null;
+            IsEditingStokItem = false;
+        }
+    }
+
     [ObservableProperty] private ObservableCollection<StokKart> _stokListesi = new();
     [ObservableProperty] private ObservableCollection<CariKart> _cariListesi = new();
     [ObservableProperty] private string _stokSearchText = "";
@@ -188,11 +247,17 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
     [ObservableProperty] private CariKart? _selectedCariForAdd;
     [ObservableProperty] private FaturaItemViewModel? _selectedItem;
 
-    public FaturaDetayViewModel(IUnitOfWork uow, IPdfService pdfService)
+    public FaturaDetayViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null)
     {
         _uow = uow;
         _pdfService = pdfService;
-        FaturaNo = $"FTR-{DateTime.Now:yyyyMMddHHmmss}";
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
+        var initialDate = AlignDateToActiveYear(DateTime.Now);
+        _tarih = initialDate;
+        _tarihStr = initialDate.ToString("dd.MM.yyyy");
+        _vadeTarihi = initialDate;
+        _vadeTarihiStr = initialDate.ToString("dd.MM.yyyy");
+        FaturaNo = DeviceIdentityHelper.GenerateFaturaNo();
     }
 
     public async Task InitializeAsync(int? faturaId, int? cariId, string tur)
@@ -232,41 +297,131 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
         if (SelectedBankaId == null && Bankalar.Any()) SelectedBankaId = Bankalar.First().Id;
     }
 
-    public void LoadFromExisting(Fatura fatura, List<FaturaDetay> detaylar)
+    public void LoadFromExisting(Fatura fatura, List<FaturaDetay> detaylar, CariKart? existingCari = null)
     {
-        FaturaId = fatura.Id;
-        FaturaNo = fatura.FaturaNo ?? "";
-        Tarih = fatura.Tarih;
-        TarihStr = fatura.Tarih.ToString("dd.MM.yyyy");
-        VadeTarihi = fatura.VadeTarihi;
-        VadeTarihiStr = fatura.VadeTarihi.ToString("dd.MM.yyyy");
-        Aciklama = fatura.Aciklama ?? "";
-        Cari = new CariKart { Id = fatura.CariId, Unvan = fatura.CariUnvan };
-        OdemeSekli = fatura.OdemeSekli ?? "Açık Hesap";
-        SelectedKasaId = fatura.KasaId;
-        SelectedBankaId = fatura.BankaId;
-        
-        Items.Clear();
-        foreach(var d in detaylar)
+        _isLoadingExisting = true;
+        try
         {
-            var item = new FaturaItemViewModel(new StokKart { Id = d.StokId, StokKodu = d.StokKodu, StokAdi = d.StokAdi });
-            item.Miktar = (decimal)d.Miktar;
-            item.BirimFiyat = d.BirimFiyat;
-            item.KdvOrani = d.KDVOrani;
-            item.Aciklama = d.Aciklama;
-            item.IskontoOrani = d.IskontoOrani;
-            item.AmountChanged += CalculateTotals;
-            Items.Add(item);
+            FaturaId = fatura.Id;
+            FaturaUuid = fatura.Uuid;
+            _existingVersion = Math.Max(1, fatura.Version);
+            _editingMaliYil = fatura.MaliYil;
+            _originalCariId = fatura.CariId;
+            _originalIsSatis = (fatura.Tur ?? "Satış").Contains("Sat", StringComparison.OrdinalIgnoreCase);
+            bool wasInstantPaid = string.Equals(fatura.OdemeSekli, "Nakit", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(fatura.OdemeSekli, "Kredi Kartı", StringComparison.OrdinalIgnoreCase);
+            _originalUnpaidAmount = wasInstantPaid ? 0m : Math.Max(0m, fatura.GenelToplam - fatura.Odenen);
+            FaturaNo = fatura.FaturaNo ?? "";
+            Tarih = fatura.Tarih;
+            TarihStr = fatura.Tarih.ToString("dd.MM.yyyy");
+            VadeTarihi = fatura.VadeTarihi;
+            VadeTarihiStr = fatura.VadeTarihi.ToString("dd.MM.yyyy");
+            Aciklama = fatura.Aciklama ?? "";
+            
+            if (existingCari != null && (existingCari.Id == fatura.CariId || (!string.IsNullOrEmpty(fatura.CariUuid) && existingCari.Uuid == fatura.CariUuid)))
+            {
+                Cari = existingCari;
+            }
+            else
+            {
+                Cari = new CariKart 
+                { 
+                    Id = fatura.CariId, 
+                    Uuid = fatura.CariUuid ?? Guid.NewGuid().ToString("D"),
+                    Unvan = fatura.CariUnvan ?? "",
+                    VergiDairesi = fatura.VergiDairesi ?? "",
+                    VergiNo = fatura.VergiNo ?? "",
+                    Adres = fatura.Adres ?? ""
+                };
+                _ = LoadFullCariAsync(fatura.CariId, fatura.CariUuid);
+            }
+
+            OdemeSekli = fatura.OdemeSekli ?? "Açık Hesap";
+            SelectedKasaId = fatura.KasaId;
+            SelectedBankaId = fatura.BankaId;
+            Odenen = fatura.Odenen;
+            
+            Items.Clear();
+            foreach(var d in detaylar)
+            {
+                var item = new FaturaItemViewModel(new StokKart { Id = d.StokId, Uuid = d.StokUuid ?? "", StokKodu = d.StokKodu, StokAdi = d.StokAdi, Birim = d.Birim });
+                item.Miktar = (decimal)d.Miktar;
+                item.Birim = d.Birim ?? "";
+                item.BirimFiyat = d.BirimFiyat;
+                item.KdvOrani = d.KDVOrani;
+                item.Aciklama = d.Aciklama;
+                item.IskontoOrani = d.IskontoOrani;
+                item.AmountChanged += CalculateTotals;
+                Items.Add(item);
+            }
+            if (Items.Any())
+            {
+                CalculateTotals();
+            }
+            else
+            {
+                AraToplam = fatura.AraToplam;
+                KdvToplam = fatura.ToplamKDV;
+                GenelToplam = fatura.GenelToplam;
+            }
         }
-        CalculateTotals();
+        finally
+        {
+            _isLoadingExisting = false;
+        }
+    }
+
+    public async Task LoadFullCariAsync(int cariId, string? cariUuid = null)
+    {
+        try
+        {
+            CariKart? loaded = null;
+            if (cariId > 0)
+                loaded = await _uow.Cariler.GetByIdAsync(cariId);
+            if (loaded == null && !string.IsNullOrEmpty(cariUuid))
+                loaded = await _uow.Cariler.GetByUuidAsync(cariUuid);
+
+            if (loaded != null)
+            {
+                await InvokeOnUIThreadAsync(() =>
+                {
+                    Cari = loaded;
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[LoadFullCariAsync] Error: {ex.Message}");
+        }
+    }
+
+    private System.Threading.CancellationTokenSource? _stokSearchCts;
+
+    partial void OnStokSearchTextChanged(string value)
+    {
+        _stokSearchCts?.Cancel();
+        _stokSearchCts = new System.Threading.CancellationTokenSource();
+        var token = _stokSearchCts.Token;
+
+        Task.Delay(50, token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+            {
+                _ = SearchStokAsync();
+            }
+        }, token);
     }
 
     [RelayCommand]
     public async Task SearchStokAsync()
     {
         var list = await _uow.Stoklar.GetAllAsync();
-        if(!string.IsNullOrEmpty(StokSearchText))
-            list = list.Where(s => (s.StokAdi ?? "").Contains(StokSearchText, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!string.IsNullOrWhiteSpace(StokSearchText))
+        {
+            list = list.Where(s => 
+                ErmayMuhasebe.Shared.Helpers.TurkishSearchHelper.MatchSearch($"{s.StokAdi} {s.StokKodu} {s.Barkod} {s.Kategori}", StokSearchText)
+            ).ToList();
+        }
         
         StokListesi = new ObservableCollection<StokKart>(list);
     }
@@ -275,12 +430,105 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
     public void AddStokToGrid()
     {
         if(SelectedStokForAdd == null) return;
+
+        if (_editingItemForReplace != null)
+        {
+            int idx = Items.IndexOf(_editingItemForReplace);
+            if (idx >= 0)
+            {
+                var oldItem = _editingItemForReplace;
+                var replacement = new FaturaItemViewModel(SelectedStokForAdd)
+                {
+                    Miktar = oldItem.Miktar ?? 1m,
+                    BirimFiyat = SelectedStokForAdd.SatisFiyati > 0 ? SelectedStokForAdd.SatisFiyati : (oldItem.BirimFiyat ?? 0m),
+                    KdvOrani = SelectedStokForAdd.KDV > 0 ? SelectedStokForAdd.KDV : oldItem.KdvOrani,
+                    IskontoOrani = oldItem.IskontoOrani,
+                    Aciklama = oldItem.Aciklama
+                };
+                oldItem.AmountChanged -= CalculateTotals;
+                replacement.AmountChanged += CalculateTotals;
+                Items[idx] = replacement;
+                SelectedItem = replacement;
+                CalculateTotals();
+                WarningMessage = null;
+                ErrorMessage = null;
+            }
+            _editingItemForReplace = null;
+            IsEditingStokItem = false;
+            IsStokSecimVisible = false;
+            SelectedStokForAdd = null;
+            return;
+        }
+
         var item = new FaturaItemViewModel(SelectedStokForAdd);
         item.AmountChanged += CalculateTotals;
         Items.Add(item);
+        SelectedItem = item;
         CalculateTotals();
         IsStokSecimVisible = false;
         SelectedStokForAdd = null;
+    }
+
+    [RelayCommand]
+    public async Task OpenEditItemAsync()
+    {
+        var target = SelectedItem ?? Items.LastOrDefault();
+        if (target == null)
+        {
+            WarningMessage = "Düzeltmek için önce faturaya bir ürün ekleyiniz.";
+            return;
+        }
+
+        WarningMessage = null;
+        ErrorMessage = null;
+        _editingItemForReplace = target;
+        IsEditingStokItem = true;
+        IsStokSecimVisible = true;
+        await SearchStokAsync();
+    }
+
+    [RelayCommand]
+    public void OpenQuantityEdit()
+    {
+        var target = SelectedItem ?? Items.LastOrDefault();
+        if (target == null)
+        {
+            WarningMessage = "Miktar değiştirmek için önce faturaya bir ürün ekleyiniz.";
+            return;
+        }
+
+        WarningMessage = null;
+        ErrorMessage = null;
+        _editingItemForQuantity = target;
+        QuantityDialogProductName = string.IsNullOrWhiteSpace(target.Ad) ? target.Kod : target.Ad;
+        QuantityDialogValue = target.Miktar ?? 1m;
+        IsQuantityDialogVisible = true;
+    }
+
+    [RelayCommand]
+    public void ApplyQuantityChange()
+    {
+        if (_editingItemForQuantity != null)
+        {
+            var newQty = QuantityDialogValue ?? 1m;
+            if (newQty <= 0m)
+            {
+                ErrorMessage = "Miktar 0'dan büyük olmalıdır.";
+                return;
+            }
+            _editingItemForQuantity.Miktar = newQty;
+            CalculateTotals();
+            ErrorMessage = null;
+        }
+        _editingItemForQuantity = null;
+        IsQuantityDialogVisible = false;
+    }
+
+    [RelayCommand]
+    public void CloseQuantityDialog()
+    {
+        _editingItemForQuantity = null;
+        IsQuantityDialogVisible = false;
     }
 
     [RelayCommand]
@@ -321,16 +569,35 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
     [RelayCommand]
     public async Task SearchCariAsync()
     {
-        var list = await _uow.Cariler.GetAllAsync();
+        var all = await _uow.Cariler.GetAllAsync();
+        var list = all.Where(c => !c.IsDeleted).ToList();
         
         // Filter by Type
         if (FaturaTuru == "Alış")
-            list = list.Where(c => c.Grup == "Tedarikçi").ToList();
+        {
+            var suppliers = list.Where(c => 
+                (c.Grup?.IndexOf("tedar", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Grup?.IndexOf("sat", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("tedar", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("sat", StringComparison.OrdinalIgnoreCase) >= 0)
+            ).ToList();
+            if (suppliers.Any()) list = suppliers;
+        }
         else if (FaturaTuru == "Satış")
-            list = list.Where(c => c.Grup == "Müşteri").ToList();
+        {
+            var customers = list.Where(c => 
+                (c.Grup?.IndexOf("müş", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Grup?.IndexOf("mus", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Grup?.IndexOf("al", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("müş", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("mus", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("al", StringComparison.OrdinalIgnoreCase) >= 0)
+            ).ToList();
+            if (customers.Any()) list = customers;
+        }
 
         if (!string.IsNullOrEmpty(CariSearchText))
-            list = list.Where(c => (c.Unvan ?? "").Contains(CariSearchText, StringComparison.OrdinalIgnoreCase)).ToList();
+            list = list.Where(c => TurkishSearchHelper.MatchSearch(c.Unvan, CariSearchText) || TurkishSearchHelper.MatchSearch(c.CariKod, CariSearchText)).ToList();
 
         CariListesi = new ObservableCollection<CariKart>(list);
     }
@@ -343,62 +610,90 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
         IsCariSecimVisible = false;
     }
 
+    [ObservableProperty] private bool _isSaving;
+
     [RelayCommand]
     public async Task SaveFaturaAsync()
     {
+        if (IsSaving) return;
         if (Cari == null) { ErrorMessage = "Lütfen bir cari hesap seçiniz."; return; }
         if (!Items.Any()) { ErrorMessage = "Faturada en az bir ürün olmalı!"; return; }
 
-        // RISK LIMIT CHECK
-        if (Cari.RiskTakibiYapilsin || Cari.FaturadaRiskKontrolu)
+        try
         {
-            var freshCari = await _uow.Cariler.GetByIdAsync(Cari.Id);
-            if (freshCari != null && freshCari.RiskLimiti > 0)
+            IsSaving = true;
+            IsLoading = true;
+
+            // RISK LIMIT CHECK
+            if (Cari.RiskTakibiYapilsin || Cari.FaturadaRiskKontrolu)
             {
-                decimal currentBalance = freshCari.Borc - freshCari.Alacak;
-                bool isSatis = (FaturaTuru ?? "").Equals("Satış", StringComparison.OrdinalIgnoreCase);
-                decimal impact = isSatis ? GenelToplam : -GenelToplam;
-                decimal projected = currentBalance + impact;
-
-                bool isSupplier = (freshCari.Tur ?? "").Contains("Sat", StringComparison.OrdinalIgnoreCase) || 
-                                 (freshCari.Tur ?? "").Contains("Tedar", StringComparison.OrdinalIgnoreCase);
-
-                bool isLimitExceeded = (!isSupplier && projected > freshCari.RiskLimiti) || 
-                                      (isSupplier && (-projected) > freshCari.RiskLimiti);
-
-                if (isLimitExceeded)
+                var freshCari = await _uow.Cariler.GetByIdAsync(Cari.Id);
+                if (freshCari != null && freshCari.RiskLimiti > 0)
                 {
-                    if (freshCari.FaturadaRiskKontrolu)
+                    decimal currentBalance = freshCari.Borc - freshCari.Alacak;
+                    bool isSatis = (FaturaTuru ?? "").Contains("Sat", StringComparison.OrdinalIgnoreCase);
+                    bool isInstantPaid = string.Equals(OdemeSekli, "Nakit", StringComparison.OrdinalIgnoreCase) ||
+                                         string.Equals(OdemeSekli, "Kredi Kartı", StringComparison.OrdinalIgnoreCase);
+                    decimal newUnpaid = isInstantPaid ? 0m : Math.Max(0m, GenelToplam - (OdemeSekli == "Açık Hesap" ? 0m : Odenen));
+                    decimal newImpact = isSatis ? newUnpaid : -newUnpaid;
+                    decimal oldImpact = (FaturaId > 0 && _originalCariId == Cari.Id)
+                        ? (_originalIsSatis ? _originalUnpaidAmount : -_originalUnpaidAmount)
+                        : 0m;
+                    decimal projected = currentBalance - oldImpact + newImpact;
+
+                    string turOrGrup = freshCari.Tur ?? freshCari.Grup ?? "";
+                    bool isSupplier = turOrGrup.Contains("Sat", StringComparison.OrdinalIgnoreCase) || 
+                                     turOrGrup.Contains("Tedar", StringComparison.OrdinalIgnoreCase);
+
+                    bool isLimitExceeded = (!isSupplier && projected > freshCari.RiskLimiti) || 
+                                          (isSupplier && (-projected) > freshCari.RiskLimiti);
+
+                    if (isLimitExceeded)
                     {
-                        ErrorMessage = $"RİSK LİMİTİ AŞILDI! İşlem engellendi.\nLimit: {freshCari.RiskLimiti:N2}, Tahmin: {(isSupplier ? -projected : projected):N2}";
-                        return;
-                    }
-                    else if (freshCari.RiskTakibiYapilsin)
-                    {
-                        WarningMessage = $"UYARI: Risk Limiti aşıldı! (Limit: {freshCari.RiskLimiti:N2})";
-                        // Don't return, allow save
+                        if (freshCari.FaturadaRiskKontrolu)
+                        {
+                            ErrorMessage = $"RİSK LİMİTİ AŞILDI! İşlem engellendi.\nLimit: {freshCari.RiskLimiti:N2}, Tahmin: {(isSupplier ? -projected : projected):N2}";
+                            return;
+                        }
+                        else if (freshCari.RiskTakibiYapilsin)
+                        {
+                            WarningMessage = $"UYARI: Risk Limiti aşıldı! (Limit: {freshCari.RiskLimiti:N2})";
+                            // Don't return, allow save
+                        }
                     }
                 }
             }
-        }
 
-        try
-        {
-            IsLoading = true;
+            decimal finalOdenen = (OdemeSekli == "Nakit" || OdemeSekli == "Kredi Kartı")
+                ? GenelToplam
+                : (OdemeSekli == "Açık Hesap" ? 0m : Odenen);
+            int resolvedMaliYil = FaturaId > 0
+                ? (_editingMaliYil is >= 2000 and <= 2100 ? _editingMaliYil : ActiveYear)
+                : ActiveYear;
+
             var fatura = new Fatura
             {
                 Id = FaturaId,
+                Uuid = !string.IsNullOrEmpty(FaturaUuid) ? FaturaUuid : Guid.NewGuid().ToString("D"),
+                Version = FaturaId > 0 ? _existingVersion + 1 : 1,
+                UpdatedAt = DateTime.UtcNow,
                 CariId = Cari.Id,
+                CariUuid = Cari.Uuid,
                 CariUnvan = Cari.Unvan,
+                VergiDairesi = Cari.VergiDairesi,
+                VergiNo = Cari.VergiNo,
+                Adres = Cari.Adres,
                 FaturaNo = FaturaNo,
-                Tarih = GetParsedDate(TarihStr),
-                VadeTarihi = GetParsedDate(VadeTarihiStr),
+                Tarih = Tarih ?? GetParsedDate(TarihStr),
+                MaliYil = resolvedMaliYil,
+                VadeTarihi = VadeTarihi ?? GetParsedDate(VadeTarihiStr),
                 Tur = FaturaTuru,
                 Aciklama = Aciklama,
                 AraToplam = AraToplam,
                 ToplamKDV = KdvToplam,
                 IskontoToplam = Items.Sum(i => i.IskontoTutari),
                 GenelToplam = GenelToplam,
+                Odenen = finalOdenen,
                 OdemeSekli = OdemeSekli,
                 KasaId = OdemeSekli == "Nakit" ? SelectedKasaId : null,
                 BankaId = OdemeSekli == "Kredi Kartı" ? SelectedBankaId : null
@@ -406,7 +701,8 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
             
             var detaylar = Items.Select(i => new FaturaDetay
             {
-                StokId = i.Stok.Id,
+                StokId = i.Stok?.Id ?? 0,
+                StokUuid = i.Stok?.Uuid,
                 StokKodu = i.Kod,
                 StokAdi = i.Ad,
                 Miktar = i.Miktar ?? 0m,
@@ -429,6 +725,7 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
                 await HandleFileOpenAsync(pdfBytes, $"Fatura_{fatura.FaturaNo}.pdf");
             }
 
+            _isSaved = true;
             SuccessMessage = "Fatura başarıyla kaydedildi.";
             await Task.Delay(500);
             OnRequestClose();
@@ -439,6 +736,7 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
         }
         finally
         {
+            IsSaving = false;
             IsLoading = false;
         }
     }
@@ -452,7 +750,7 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
     {
         if (DateTime.TryParseExact(str, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var dt))
             return dt;
-        return DateTime.Now;
+        return AlignDateToActiveYear(DateTime.Now);
     }
 
     protected abstract Task HandleFileOpenAsync(byte[] content, string fileName);
@@ -461,10 +759,10 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
     {
         if (Cari == null) return;
         
-        DateTime baseDate = GetParsedDate(TarihStr);
-        int daysToAdd = 0;
+        DateTime baseDate = Tarih ?? GetParsedDate(TarihStr);
+        int daysToAdd = (Cari.VadeGunu > 0) ? Cari.VadeGunu : 0;
 
-        if (!string.IsNullOrEmpty(Cari.OdemePlani))
+        if (daysToAdd == 0 && !string.IsNullOrEmpty(Cari.OdemePlani))
         {
             string plan = Cari.OdemePlani.ToLowerInvariant();
             if (plan.Contains("7 gün") || plan.Contains("haftalık")) daysToAdd = 7;
@@ -475,10 +773,9 @@ public abstract partial class FaturaDetayViewModel : ViewModelBase
             else if (plan.Contains("90 gün")) daysToAdd = 90;
         }
         
-        // Card specific VadeGunu takes precedence if set and non-zero (optional logic)
-        if (daysToAdd == 0 && Cari.VadeGunu > 0)
+        if (daysToAdd == 0)
         {
-            daysToAdd = Cari.VadeGunu;
+            daysToAdd = 30;
         }
 
         var targetDate = baseDate.AddDays(daysToAdd);

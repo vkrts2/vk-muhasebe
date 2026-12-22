@@ -38,7 +38,7 @@ public struct TeklifFormView: View {
     public var initialKalemler: [TeklifKalem]?
     public var onSave: ((Teklif) -> Void)?
     
-    @State private var teklifNo: String = "MB-TKL-\(Int.random(in: 100000...999999))"
+    @State private var teklifNo: String = "MBL-TKL-\(Int.random(in: 100000...999999))"
     @State private var durum: String = "Bekliyor"
     @State private var oncelik: String = "Orta"
     @State private var odemeBilgisi: String = ""
@@ -719,7 +719,7 @@ public struct TeklifFormView: View {
         if isEditing {
             finalTeklifNo = trimmedNo
         } else {
-            finalTeklifNo = trimmedNo.hasPrefix("MB-") ? trimmedNo : "MB-\(trimmedNo)"
+            finalTeklifNo = (trimmedNo.hasPrefix("MBL-") || trimmedNo.hasPrefix("MB-")) ? trimmedNo : "MBL-\(trimmedNo)"
         }
         let iskontoToplamVal = editingTeklif?.iskontoToplami ?? 0.0
 

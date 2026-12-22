@@ -12,7 +12,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels;
 
 public partial class KrediKartiListViewModel : ErmayMuhasebe.Shared.ViewModels.KrediKartiListViewModel
 {
-    public KrediKartiListViewModel(IUnitOfWork uow, IPdfService pdfService) : base(uow, pdfService)
+    public KrediKartiListViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null) : base(uow, pdfService, yearContext)
     {
         WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
         {

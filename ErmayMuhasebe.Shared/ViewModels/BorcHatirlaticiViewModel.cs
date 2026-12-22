@@ -34,30 +34,54 @@ public abstract partial class BorcHatirlaticiViewModel : ViewModelBase
         {
             IsLoading = true;
             var cariler = await _uow.Cariler.GetAllAsync();
+            var faturalar = await _uow.Faturalar.GetAllAsync();
+
+            var acikFaturalar = faturalar
+                .Where(f => !f.IsDeleted && !f.IptalMi && (f.GenelToplam - f.Odenen) > 0.01m)
+                .ToList();
+
             var list = new List<BorcHatirlatitmaItem>();
-            
-            // Simulating debt retrieval (Logic from Desktop)
-            // In a real system, this would look at invoice due dates.
-            // For parity, we use the desktop logic: Balance > 0 and simulated overdue.
-            foreach (var c in cariler.Where(x => (x.Borc - x.Alacak) > 0))
+            DateTime today = DateTime.Today;
+
+            foreach (var c in cariler.Where(x => !x.IsDeleted && (x.Borc - x.Alacak) > 0.01m))
             {
                 var bakiye = c.Borc - c.Alacak;
-                // Simulated overdue: Today - 10 days
-                var simulatedVade = DateTime.Now.AddDays(-14); 
-                int gecikme = (DateTime.Now - simulatedVade).Days;
-                
+                var cariFaturalari = acikFaturalar
+                    .Where(f => (c.Id > 0 && f.CariId == c.Id) ||
+                                (!string.IsNullOrWhiteSpace(c.Uuid) && string.Equals(f.CariUuid, c.Uuid, StringComparison.OrdinalIgnoreCase)))
+                    .OrderBy(f => f.VadeTarihi)
+                    .ToList();
+
+                DateTime enEskiVade;
+                if (cariFaturalari.Count > 0)
+                {
+                    enEskiVade = cariFaturalari[0].VadeTarihi.Year >= 2000
+                        ? cariFaturalari[0].VadeTarihi.Date
+                        : cariFaturalari[0].Tarih.AddDays(c.VadeGunu > 0 ? c.VadeGunu : 30).Date;
+                }
+                else
+                {
+                    int vadeGun = c.VadeGunu > 0 ? c.VadeGunu : 15;
+                    enEskiVade = (c.UpdatedAt.Year >= 2000 ? c.UpdatedAt.Date : today).AddDays(-vadeGun);
+                }
+
+                int gecikme = Math.Max(0, (today - enEskiVade).Days);
+                string durum = gecikme > 0 ? "VADESİ GEÇTİ" : "VADESİ YAKLAŞIYOR";
+
                 list.Add(new BorcHatirlatitmaItem(
-                    c.Unvan ?? "İsimsiz Cari", 
-                    bakiye, 
-                    simulatedVade, 
-                    gecikme, 
-                    "VAADESİ GEÇTİ", 
+                    c.Unvan ?? "İsimsiz Cari",
+                    bakiye,
+                    enEskiVade,
+                    gecikme,
+                    durum,
                     c.Telefon ?? "Girilmemiş"));
             }
 
-            await InvokeOnUIThreadAsync(() => {
-                Hatirlatmalar = new ObservableCollection<BorcHatirlatitmaItem>(list.OrderByDescending(x => x.GecikmeGunu));
-                ToplamGecikenCount = list.Count;
+            await InvokeOnUIThreadAsync(() =>
+            {
+                Hatirlatmalar = new ObservableCollection<BorcHatirlatitmaItem>(
+                    list.OrderByDescending(x => x.GecikmeGunu).ThenByDescending(x => x.Tutar));
+                ToplamGecikenCount = list.Count(x => x.GecikmeGunu > 0);
                 ToplamGecikenTutar = list.Sum(x => x.Tutar);
             });
         }

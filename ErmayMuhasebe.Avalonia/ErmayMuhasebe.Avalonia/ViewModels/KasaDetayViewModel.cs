@@ -12,8 +12,8 @@ namespace ErmayMuhasebe.Avalonia.ViewModels;
 
 public partial class KasaDetayViewModel : ErmayMuhasebe.Shared.ViewModels.KasaDetayViewModel
 {
-    public KasaDetayViewModel(IUnitOfWork uow, IPdfService pdfService) 
-        : base(uow, pdfService)
+    public KasaDetayViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null) 
+        : base(uow, pdfService, yearContext)
     {
         WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
         {

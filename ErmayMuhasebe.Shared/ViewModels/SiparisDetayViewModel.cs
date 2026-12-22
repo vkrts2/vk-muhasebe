@@ -19,6 +19,8 @@ public partial class SiparisItemViewModel : ObservableObject
 
     private string _birim = "Adet";
 
+    public string Uuid { get; set; } = Guid.NewGuid().ToString("D");
+
     public StokKart Stok { get; }
 
     public SiparisItemViewModel(StokKart stok)
@@ -93,6 +95,7 @@ public partial class SiparisDetayViewModel : ViewModelBase
     [ObservableProperty] private decimal _genelToplam;
 
     public int SiparisId { get; set; } = 0;
+    public string SiparisUuid { get; set; } = "";
 
     public ObservableCollection<SiparisItemViewModel> Items { get; } = new();
 
@@ -115,20 +118,24 @@ public partial class SiparisDetayViewModel : ViewModelBase
     {
         _uow = uow;
         Cari = new CariKart();
-        SiparisNo = $"SIP-{DateTime.Now:yyyyMMddHHmmss}";
+        SiparisNo = ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.GenerateSiparisNo();
     }
 
     public async Task LoadFromExistingAsync(int id)
     {
+        var siparis = await _uow.Siparisler.GetByIdAsync(id);
+        if (siparis == null) return;
+        var detaylar = await _uow.Siparisler.GetDetaylarAsync(id);
+        await LoadFromExistingAsync(siparis, detaylar);
+    }
+
+    public async Task LoadFromExistingAsync(Siparis siparis, List<SiparisDetay> detaylar, CariKart? existingCari = null)
+    {
         IsLoading = true;
         try
         {
-            var siparis = await _uow.Siparisler.GetByIdAsync(id);
-            if (siparis == null) return;
-
-            var detaylar = await _uow.Siparisler.GetDetaylarAsync(id);
-
             SiparisId = siparis.Id;
+            SiparisUuid = siparis.Uuid ?? "";
             SiparisNo = siparis.SiparisNo ?? "";
             Tarih = siparis.Tarih;
             
@@ -138,16 +145,36 @@ public partial class SiparisDetayViewModel : ViewModelBase
             Aciklama = siparis.Aciklama ?? "";
             PdfNotlar = siparis.PdfNotlar ?? "";
             OdemeBilgisi = siparis.OdemeBilgisi ?? "";
-            Cari = new CariKart { Id = siparis.CariId, Unvan = siparis.CariUnvan };
+            
+            if (existingCari != null && (existingCari.Id == siparis.CariId || (!string.IsNullOrEmpty(siparis.CariUuid) && existingCari.Uuid == siparis.CariUuid)))
+            {
+                Cari = existingCari;
+            }
+            else
+            {
+                CariKart? loaded = null;
+                if (siparis.CariId > 0)
+                    loaded = await _uow.Cariler.GetByIdAsync(siparis.CariId);
+                if (loaded == null && !string.IsNullOrEmpty(siparis.CariUuid))
+                    loaded = await _uow.Cariler.GetByUuidAsync(siparis.CariUuid);
+
+                Cari = loaded ?? new CariKart 
+                { 
+                    Id = siparis.CariId, 
+                    Uuid = siparis.CariUuid ?? Guid.NewGuid().ToString("D"),
+                    Unvan = siparis.CariUnvan ?? "" 
+                };
+            }
             
             Items.Clear();
             foreach(var d in detaylar)
             {
                 var stok = await _uow.Stoklar.GetByIdAsync(d.StokId);
                 if(stok == null)
-                   stok = new StokKart { Id = d.StokId, StokKodu = "", StokAdi = d.StokAdi, Birim = d.Birim };
+                   stok = new StokKart { Id = d.StokId, Uuid = d.StokUuid ?? "", StokKodu = "", StokAdi = d.StokAdi, Birim = d.Birim };
 
                 var item = new SiparisItemViewModel(stok);
+                if (!string.IsNullOrEmpty(d.Uuid)) item.Uuid = d.Uuid;
                 item.Miktar = (decimal)d.Miktar;
                 if (!string.IsNullOrWhiteSpace(d.Birim)) item.Birim = d.Birim;
                 item.BirimFiyat = d.BirimFiyat;
@@ -178,11 +205,32 @@ public partial class SiparisDetayViewModel : ViewModelBase
     [RelayCommand]
     public void CloseStokSecim() => IsStokSecimVisible = false;
 
+    private System.Threading.CancellationTokenSource? _stokSearchCts;
+
+    partial void OnStokSearchTextChanged(string value)
+    {
+        _stokSearchCts?.Cancel();
+        _stokSearchCts = new System.Threading.CancellationTokenSource();
+        var token = _stokSearchCts.Token;
+
+        Task.Delay(50, token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+            {
+                _ = LoadStoklarAsync();
+            }
+        }, token);
+    }
+
     private async Task LoadStoklarAsync()
     {
         var list = await _uow.Stoklar.GetAllAsync();
-        if(!string.IsNullOrEmpty(StokSearchText))
-            list = list.Where(s => (s.StokAdi ?? "").Contains(StokSearchText, StringComparison.OrdinalIgnoreCase) || (s.StokKodu ?? "").Contains(StokSearchText, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!string.IsNullOrWhiteSpace(StokSearchText))
+        {
+            list = list.Where(s => 
+                ErmayMuhasebe.Shared.Helpers.TurkishSearchHelper.MatchSearch($"{s.StokAdi} {s.StokKodu} {s.Barkod} {s.Kategori}", StokSearchText)
+            ).ToList();
+        }
         
         StokListesi = new ObservableCollection<StokKart>(list);
     }
@@ -282,7 +330,9 @@ public partial class SiparisDetayViewModel : ViewModelBase
             var siparis = new Siparis
             {
                 Id = SiparisId,
+                Uuid = !string.IsNullOrEmpty(SiparisUuid) ? SiparisUuid : Guid.NewGuid().ToString("D"),
                 CariId = Cari.Id,
+                CariUuid = Cari.Uuid,
                 CariUnvan = Cari.Unvan,
                 SiparisNo = SiparisNo,
                 Tarih = Tarih,
@@ -297,7 +347,9 @@ public partial class SiparisDetayViewModel : ViewModelBase
             
             var detaylar = Items.Select(i => new SiparisDetay
             {
+                Uuid = !string.IsNullOrEmpty(i.Uuid) ? i.Uuid : Guid.NewGuid().ToString("D"),
                 StokId = i.Stok.Id,
+                StokUuid = i.Stok.Uuid,
                 StokAdi = i.Ad,
                 Miktar = i.Miktar ?? 0m,
                 Birim = i.Birim,

@@ -1997,7 +1997,7 @@ public struct CariDetailView: View {
             return true
         }
         let doc = (h.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if doc.hasPrefix("KPL-") || doc.hasPrefix("FTR") || doc.hasPrefix("FAT") || doc.hasPrefix("MB-FTR") {
+        if doc.hasPrefix("KPL-") || doc.hasPrefix("FTR") || doc.hasPrefix("FAT") || doc.hasPrefix("MB-FTR") || doc.hasPrefix("MBL-FTR") {
             return true
         }
         let ack = h.aciklama ?? ""
@@ -2010,10 +2010,10 @@ public struct CariDetailView: View {
     private func resolvedPaymentMethod(for h: CariHareket) -> String {
         let combined = "\(h.islemTuru ?? "") \(h.aciklama ?? "") \(h.belgeNo ?? "")".lowercased(with: Locale(identifier: "tr_TR"))
         if combined.contains("kredi") || combined.contains("kk-") { return "Kredi Kartı" }
-        if combined.contains("eft") || combined.contains("havale") { return "Havale / EFT" }
-        if combined.contains("çek") || combined.contains("cek") || combined.contains("senet") || combined.contains("ck-") { return "Çek / Senet" }
+        if combined.contains("eft") || combined.contains("havale") || combined.contains("hvl-") { return "Havale / EFT" }
+        if combined.contains("çek") || combined.contains("cek") || combined.contains("senet") || combined.contains("ck-") || combined.contains("cek-") { return "Çek / Senet" }
         if combined.contains("dekont") || combined.contains("dkt-") { return "Dekont" }
-        if combined.contains("nakit") || combined.contains("kasa") { return "Nakit" }
+        if combined.contains("nakit") || combined.contains("kasa") || combined.contains("nkt-") { return "Nakit" }
         if isInvoiceMovement(h) { return "Fatura" }
         return "Nakit"
     }

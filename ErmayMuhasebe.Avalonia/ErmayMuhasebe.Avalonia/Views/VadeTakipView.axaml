@@ -1,178 +1,322 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:ErmayMuhasebe.Avalonia.ViewModels;assembly=ErmayMuhasebe.Avalonia"
+             xmlns:services="clr-namespace:ErmayMuhasebe.Services;assembly=ErmayMuhasebe.Shared"
              xmlns:converters="using:ErmayMuhasebe.Avalonia.Converters"
              xmlns:ic="using:FluentIcons.Avalonia.Fluent"
              x:Class="ErmayMuhasebe.Avalonia.Views.VadeTakipView"
              x:DataType="vm:VadeTakipViewModel"
              x:Name="Root">
- 
+
     <UserControl.Resources>
-       <converters:BakiyeToColorConverter x:Key="BakiyeToColorConverter"/>
-       <converters:BoolToRedGreenConverter x:Key="BoolToRedGreenConverter"/>
+        <converters:VadeBadgeBrushConverter x:Key="VadeBadgeBrushConverter"/>
     </UserControl.Resources>
 
-  <Grid RowDefinitions="Auto, Auto, *" Margin="25">
-    
-    <StackPanel Grid.Row="0" Spacing="25">
-      <!-- Header -->
-      <Grid ColumnDefinitions="Auto, *, Auto">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="15">
-              <Border Background="#2660A5FA" Width="48" Height="48" CornerRadius="12">
-                  <ic:SymbolIcon Symbol="CalendarClock" Foreground="#60A5FA" FontSize="24" HorizontalAlignment="Center"/> 
-              </Border>
-              <StackPanel VerticalAlignment="Center">
-                  <TextBlock Text="Vade Takip ve Finansal Planlama" FontSize="20" FontWeight="Bold" Foreground="White"/>
-                  <TextBlock Text="Gelecek ödemeler ve beklenen tahsilatların merkezi takibi" FontSize="12" Foreground="#88FFFFFF"/>
-              </StackPanel>
-          </StackPanel>
-          
-          <Button Grid.Column="2" Command="{Binding LoadVadelerCommand}" Classes="SideButton Info" Width="140">
-                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <ic:SymbolIcon Symbol="ArrowSync" FontSize="18" VerticalAlignment="Center"/> 
-                    <TextBlock Text="Yenile" VerticalAlignment="Center"/>
+  <Grid>
+    <!-- Main Page Content -->
+    <Grid RowDefinitions="Auto, Auto, *" Margin="25">
+
+      <StackPanel Grid.Row="0" Spacing="20">
+        <!-- Header -->
+        <Grid ColumnDefinitions="Auto, *, Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="15">
+                <Border Background="#2660A5FA" Width="48" Height="48" CornerRadius="12">
+                    <ic:SymbolIcon Symbol="CalendarClock" Foreground="#60A5FA" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="Cari Vade Takip" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Text="Müşteri alacakları, tedarikçi borçları ve FIFO tarihlere göre açık bakiye dağılımı" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
                 </StackPanel>
+            </StackPanel>
+
+            <Button Grid.Column="2" Command="{Binding LoadVadelerCommand}" Classes="SideButton Info"
+                    Width="130" Height="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                      <ic:SymbolIcon Symbol="ArrowSync" FontSize="16" VerticalAlignment="Center"/>
+                      <TextBlock Text="Yenile" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                  </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- KPI Cards -->
+        <Grid ColumnDefinitions="*, 20, *, 20, *">
+            <Border Grid.Column="0" Background="#1A10B981" BorderBrush="#3310B981" BorderThickness="1" CornerRadius="16" Padding="20">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="MÜŞTERİ ALACAKLARI" FontSize="10" FontWeight="Bold" Foreground="#10B981" Opacity="0.9"/>
+                    <TextBlock Text="{Binding ToplamAlacak, StringFormat='{}{0:N2} ₺'}" FontSize="24" FontWeight="Black" Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Text="{Binding AlacakOzetText}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Background="#1AFB7185" BorderBrush="#33FB7185" BorderThickness="1" CornerRadius="16" Padding="20">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="TEDARİKÇİ BORÇLARI" FontSize="10" FontWeight="Bold" Foreground="#FB7185" Opacity="0.9"/>
+                    <TextBlock Text="{Binding ToplamBorc, StringFormat='{}{0:N2} ₺'}" FontSize="24" FontWeight="Black" Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Text="{Binding BorcOzetText}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="4" Background="#1AF59E0B" BorderBrush="#33F59E0B" BorderThickness="1" CornerRadius="16" Padding="20">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="VADESİ GEÇMİŞ CARİ" FontSize="10" FontWeight="Bold" Foreground="#F59E0B" Opacity="0.9"/>
+                    <TextBlock Text="{Binding GecikmisAdet, StringFormat='{}{0} Cari'}" FontSize="24" FontWeight="Black" Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Text="{Binding GecikmeOzetText}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+      </StackPanel>
+
+      <!-- Action Bar -->
+      <Grid Grid.Row="1" ColumnDefinitions="*, Auto, Auto, Auto" Margin="0,20,0,0">
+          <TextBox Grid.Column="0" Text="{Binding SearchText}" Watermark="Cari ünvanı, kodu veya tür ara..."
+                   Height="42" Margin="0,0,10,0" VerticalContentAlignment="Center" Padding="45,0,15,0">
+              <TextBox.InnerLeftContent>
+                  <ic:SymbolIcon Symbol="Search" Margin="15,0" Opacity="0.5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+              </TextBox.InnerLeftContent>
+          </TextBox>
+
+          <ComboBox Grid.Column="1" ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}"
+                    Width="220" Height="42" Margin="0,0,10,0"/>
+
+          <Button Grid.Column="2" Command="{Binding ExportToExcelCommand}" Classes="SideButton Warning"
+                  Width="120" Height="42" Margin="0,0,10,0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <ic:SymbolIcon Symbol="ArrowDownload" FontSize="18" VerticalAlignment="Center"/>
+                  <TextBlock Text="Excel" VerticalAlignment="Center" FontWeight="SemiBold"/>
+              </StackPanel>
+          </Button>
+
+          <Button Grid.Column="3" Command="{Binding PrintCommand}" Classes="SideButton Info"
+                  Width="110" Height="42" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <ic:SymbolIcon Symbol="Print" FontSize="18" VerticalAlignment="Center"/>
+                  <TextBlock Text="Yazdır" VerticalAlignment="Center" FontWeight="SemiBold"/>
+              </StackPanel>
           </Button>
       </Grid>
- 
-      <!-- KPI Cards -->
-      <Grid ColumnDefinitions="*, 20, *, 20, *">
-          <Border Grid.Column="0" Background="#1A10B981" BorderBrush="#3310B981" BorderThickness="1" CornerRadius="16" Padding="20">
-              <StackPanel Spacing="5">
-                  <TextBlock Text="BEKLENEN TAHSİLAT" FontSize="10" FontWeight="Bold" Foreground="#10B981" Opacity="0.8"/>
-                  <TextBlock Text="{Binding ToplamAlacak, StringFormat='{}{0:N2} ₺'}" FontSize="24" FontWeight="Black" Foreground="White"/>
-              </StackPanel>
-          </Border>
- 
-          <Border Grid.Column="2" Background="#1AFB7185" BorderBrush="#33FB7185" BorderThickness="1" CornerRadius="16" Padding="20">
-              <StackPanel Spacing="5">
-                  <TextBlock Text="GELECEK ÖDEMELER" FontSize="10" FontWeight="Bold" Foreground="#FB7185" Opacity="0.8"/>
-                  <TextBlock Text="{Binding ToplamBorc, StringFormat='{}{0:N2} ₺'}" FontSize="24" FontWeight="Black" Foreground="White"/>
-              </StackPanel>
-          </Border>
- 
-          <Border Grid.Column="4" Background="#1AF59E0B" BorderBrush="#33F59E0B" BorderThickness="1" CornerRadius="16" Padding="20">
-              <StackPanel Spacing="5">
-                  <TextBlock Text="GECİKMİŞ VADELER" FontSize="10" FontWeight="Bold" Foreground="#F59E0B" Opacity="0.8"/>
-                  <TextBlock Text="{Binding GecikmisAdet, StringFormat='{}{0} Adet'}" FontSize="24" FontWeight="Black" Foreground="White"/>
-              </StackPanel>
-          </Border>
-      </Grid>
-    </StackPanel>
 
-    <!-- Action Bar -->
-    <Grid Grid.Row="1" ColumnDefinitions="*, Auto, Auto, Auto" Margin="0,20,0,0">
-        <TextBox Grid.Column="0" Text="{Binding SearchText}" Watermark="Cari veya Tür Ara..." 
-                 Height="42" Margin="0,0,10,0" VerticalContentAlignment="Center" Padding="45,0,15,0">
-            <TextBox.InnerLeftContent>
-                <ic:SymbolIcon Symbol="Search" Margin="15,0" Opacity="0.5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-            </TextBox.InnerLeftContent>
-        </TextBox>
-        
-        <ComboBox Grid.Column="1" ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" 
-                  Width="150" Height="42" Margin="0,0,10,0"/>
+      <!-- Data List -->
+      <Border Grid.Row="2" Background="{DynamicResource PanelBrush}" CornerRadius="16" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" Margin="0,15,0,0">
+        <DataGrid ItemsSource="{Binding Vadeler}" AutoGenerateColumns="False" IsReadOnly="False"
+                  GridLinesVisibility="Horizontal" Background="Transparent" BorderThickness="0" RowHeight="60">
+          <DataGrid.Columns>
+            <DataGridCheckBoxColumn Header="" Binding="{Binding IsChecked}" Width="44"/>
 
-        <Button Grid.Column="2" Command="{Binding ExportToExcelCommand}" Classes="SideButton Warning" Width="120" Margin="0,0,10,0" Height="42">
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <ic:SymbolIcon Symbol="ArrowDownload" FontSize="18" VerticalAlignment="Center"/>
-                <TextBlock Text="Excel" VerticalAlignment="Center"/>
-            </StackPanel>
-        </Button>
+            <DataGridTemplateColumn Header="Tür" Width="150" IsReadOnly="True">
+                <DataTemplate x:DataType="vm:VadeItem">
+                    <Border Padding="10,5" CornerRadius="6" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0"
+                            Background="{Binding BadgeKind, Converter={StaticResource VadeBadgeBrushConverter}, ConverterParameter='bg'}">
+                        <TextBlock Text="{Binding Tur}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   Foreground="{Binding BadgeKind, Converter={StaticResource VadeBadgeBrushConverter}}"/>
+                    </Border>
+                </DataTemplate>
+            </DataGridTemplateColumn>
 
-        <Button Grid.Column="3" Command="{Binding PrintCommand}" Classes="SideButton Info" Width="100" Height="42">
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <ic:SymbolIcon Symbol="Print" FontSize="18" VerticalAlignment="Center"/>
-                <TextBlock Text="Yazdır" VerticalAlignment="Center"/>
-            </StackPanel>
-        </Button>
+            <DataGridTemplateColumn Header="Cari / Muhatap" Width="*" IsReadOnly="True">
+                <DataTemplate x:DataType="vm:VadeItem">
+                    <StackPanel VerticalAlignment="Center" Spacing="2" Margin="4,0">
+                        <Button Classes="LinkButton"
+                                HorizontalAlignment="Left" VerticalAlignment="Center"
+                                HorizontalContentAlignment="Left" VerticalContentAlignment="Center"
+                                Padding="0" MinHeight="0"
+                                Command="{Binding ((vm:VadeTakipViewModel)DataContext).GoToCariCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Cari Kartına ve Ekstresine Git">
+                            <TextBlock Text="{Binding CariAdi}" Foreground="#60A5FA" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                        </Button>
+                        <TextBlock Text="{Binding KirilimOzetText}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   IsVisible="{Binding KirilimOzetText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   ToolTip.Tip="{Binding KirilimOzetText}"/>
+                    </StackPanel>
+                </DataTemplate>
+            </DataGridTemplateColumn>
+
+            <DataGridTextColumn Header="En Eski Vade" Binding="{Binding VadeTarihi, StringFormat='dd.MM.yyyy'}" Width="125" IsReadOnly="True"/>
+
+            <DataGridTextColumn Header="Son Tahsilat / Ödeme" Binding="{Binding SonOdemeText}" Width="165" IsReadOnly="True"/>
+
+            <DataGridTemplateColumn Header="Toplam Kalan" Width="165" IsReadOnly="True">
+                <DataTemplate x:DataType="vm:VadeItem">
+                    <TextBlock Text="{Binding Tutar, StringFormat='{}{0:N2} ₺'}"
+                               VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0"
+                               FontWeight="Bold" FontSize="13" Foreground="{DynamicResource TextBrush}"
+                               ToolTip.Tip="{Binding KirilimOzetText}"/>
+                </DataTemplate>
+            </DataGridTemplateColumn>
+
+            <DataGridTemplateColumn Header="Vade Durumu" Width="185" IsReadOnly="True">
+                <DataTemplate x:DataType="vm:VadeItem">
+                    <StackPanel VerticalAlignment="Center" Spacing="2" Margin="8,0" ToolTip.Tip="{Binding KirilimOzetText}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                                     Fill="{Binding StatusKind, Converter={StaticResource VadeBadgeBrushConverter}}"/>
+                            <TextBlock Text="{Binding DurumText}"
+                                       VerticalAlignment="Center" FontSize="12" FontWeight="Bold"
+                                       Foreground="{Binding StatusKind, Converter={StaticResource VadeBadgeBrushConverter}}"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding AltBilgiText}" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                    </StackPanel>
+                </DataTemplate>
+            </DataGridTemplateColumn>
+
+            <DataGridTemplateColumn Header="İşlem" Width="195" IsReadOnly="True">
+                <DataTemplate x:DataType="vm:VadeItem">
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button Classes="SideButton Warning" Height="32" MinWidth="82" Padding="10,0"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                Command="{Binding ((vm:VadeTakipViewModel)DataContext).OpenBreakdownCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Açık bakiyenin hangi tarihten ne kadar kaldığını gör">
+                            <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ic:SymbolIcon Symbol="Calendar" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="Dağılım" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="SideButton Info" Height="32" MinWidth="82" Padding="10,0"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                Command="{Binding ((vm:VadeTakipViewModel)DataContext).GoToCariCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Carinin Detaylı Ekstresini Aç">
+                            <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="Ekstre" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <ic:SymbolIcon Symbol="ArrowRight" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </DataTemplate>
+            </DataGridTemplateColumn>
+
+          </DataGrid.Columns>
+        </DataGrid>
+      </Border>
     </Grid>
- 
-    <!-- Data List -->
-    <Border Grid.Row="2" Background="{DynamicResource PanelBrush}" CornerRadius="16" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" Margin="0,15,0,0">
-      <DataGrid ItemsSource="{Binding Vadeler}" AutoGenerateColumns="False" IsReadOnly="False" 
-                GridLinesVisibility="Horizontal" Background="Transparent" BorderThickness="0">
-        <DataGrid.Columns>
-          <DataGridCheckBoxColumn Header="" Binding="{Binding IsChecked}" Width="50"/>
 
-          <DataGridTemplateColumn Header="Tür" Width="140" IsReadOnly="True">
-              <DataTemplate>
-                  <Border Padding="8,4" CornerRadius="6" HorizontalAlignment="Left" Margin="10,0,0,0"
-                          Background="{Binding IsIncoming, Converter={StaticResource BakiyeToColorConverter}, ConverterParameter='bg'}">
-                      <TextBlock Text="{Binding Tur}" FontSize="11" FontWeight="SemiBold" 
-                                 Foreground="{Binding IsIncoming, Converter={StaticResource BakiyeToColorConverter}}"/>
-                  </Border>
-              </DataTemplate>
-          </DataGridTemplateColumn>
-          
-          <DataGridTemplateColumn Header="Cari / Muhatap" Width="*" IsReadOnly="True">
-              <DataTemplate>
-                  <Button Content="{Binding CariAdi}" HorizontalAlignment="Left" 
-                          Background="Transparent" BorderThickness="0" Padding="0"
-                          Command="{Binding ((vm:VadeTakipViewModel)DataContext).GoToCariCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                          CommandParameter="{Binding}"
-                          Foreground="#60A5FA" FontWeight="SemiBold"
-                          ToolTip.Tip="Cari Kartına Git"/>
-              </DataTemplate>
-          </DataGridTemplateColumn>
-          
-          <DataGridTextColumn Header="Vade Tarihi" Binding="{Binding VadeTarihi, StringFormat='dd.MM.yyyy'}" Width="120" IsReadOnly="True"/>
-          
-          <DataGridTemplateColumn Header="Tutar" Width="150" IsReadOnly="True">
-              <DataTemplate>
-                  <TextBlock Text="{Binding Tutar, StringFormat='{}{0:N2} ₺'}" 
-                             VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,20,0"
-                             FontWeight="Bold" Foreground="White"
-                             ToolTip.Tip="Kalan Ödeme / Tahsilat Tutarı"/>
-              </DataTemplate>
-          </DataGridTemplateColumn>
-          
-          <DataGridTemplateColumn Header="Durum" Width="150" IsReadOnly="True">
-              <DataTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                      <Ellipse Width="8" Height="8" Fill="{Binding RenkliUyari, Converter={StaticResource BoolToRedGreenConverter}}"/>
-                      <TextBlock Text="{Binding KalanGunText}" 
-                                 VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
-                                 Foreground="{Binding RenkliUyari, Converter={StaticResource BoolToRedGreenConverter}}"/>
-                  </StackPanel>
-              </DataTemplate>
-          </DataGridTemplateColumn>
+    <!-- Full-Bleed FIFO Tarih Dağılımı Modal Overlay -->
+    <Grid IsVisible="{Binding IsBreakdownVisible}" ZIndex="50">
+        <Border Background="{DynamicResource ModalOverlayBrush}"/>
+        <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1"
+                CornerRadius="18" Width="860" MaxHeight="640"
+                VerticalAlignment="Center" HorizontalAlignment="Center"
+                BoxShadow="0 20 50 0 #AA000000">
+            <Grid RowDefinitions="Auto, Auto, *, Auto" Margin="26" RowSpacing="16">
+                <!-- Modal Header -->
+                <Grid Grid.Row="0" ColumnDefinitions="*, Auto">
+                    <StackPanel Spacing="6" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Border Padding="10,4" CornerRadius="6" VerticalAlignment="Center"
+                                    Background="{Binding SelectedBreakdownItem.BadgeKind, Converter={StaticResource VadeBadgeBrushConverter}, ConverterParameter='bg'}">
+                                <TextBlock Text="{Binding SelectedBreakdownItem.Tur, FallbackValue=''}" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"
+                                           Foreground="{Binding SelectedBreakdownItem.BadgeKind, Converter={StaticResource VadeBadgeBrushConverter}}"/>
+                            </Border>
+                            <TextBlock Text="FIFO Açık Bakiye Tarih Dağılımı" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding SelectedBreakdownItem.CariAdi, FallbackValue=''}" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                    </StackPanel>
 
-          <DataGridTemplateColumn Header="İşlem" Width="80">
-              <DataTemplate>
-                  <Button Classes="SideButton Warning" Height="28" Width="36" Padding="0"
-                          ToolTip.Tip="Vade Tarihini Değiştir">
-                      <Button.Flyout>
-                          <Flyout Placement="BottomEdgeAlignedRight">
-                                <Border Background="{DynamicResource PanelBrush}" CornerRadius="12" Padding="15" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
-                                   <StackPanel Spacing="15" Width="300">
-                                       <StackPanel Orientation="Horizontal" Spacing="10" Margin="5,0">
-                                           <ic:SymbolIcon Symbol="Calendar" Foreground="#F59E0B" FontSize="20"/>
-                                           <TextBlock Text="Vade Tarihini Güncelle" FontWeight="Bold" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
-                                       </StackPanel>
-                                       
-                                       <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="10" Padding="5">
-                                           <Calendar x:Name="PostponeCalendar" SelectedDate="{Binding VadeTarihi, Mode=TwoWay}"
-                                                     Background="Transparent" BorderThickness="0"
-                                                     HeaderBackground="Transparent"
-                                                     HorizontalAlignment="Center"
-                                                     Width="280"/>
-                                       </Border>
+                    <Button Grid.Column="1" Classes="IconButton" Command="{Binding CloseBreakdownCommand}"
+                            Width="36" Height="36" CornerRadius="18" Background="{DynamicResource SectionHeaderBrush}" Padding="0"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            VerticalAlignment="Top" ToolTip.Tip="Kapat">
+                        <ic:SymbolIcon Symbol="Dismiss" FontSize="16" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Button>
+                </Grid>
 
-                                       <Button Content="Tarihi Kaydet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                               Classes="SideButton Warning" Height="40"
-                                               Command="{Binding $parent[UserControl].((vm:VadeTakipViewModel)DataContext).SavePostponeCommand}"
-                                               CommandParameter="{Binding}"/>
-                                   </StackPanel>
-                                </Border>
-                          </Flyout>
-                      </Button.Flyout>
-                      <ic:SymbolIcon Symbol="ArrowRight" FontSize="16"/>
-                  </Button>
-              </DataTemplate>
-          </DataGridTemplateColumn>
+                <!-- Summary Strip -->
+                <Grid Grid.Row="1" ColumnDefinitions="*, 12, *, 12, *">
+                    <Border Grid.Column="0" Background="{DynamicResource SectionHeaderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14,10">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="TOPLAM FATURA / BORÇ" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                            <TextBlock Text="{Binding SelectedBreakdownItem.ToplamOlusanTutar, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                       FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Background="#1410B981" BorderBrush="#3310B981" BorderThickness="1" CornerRadius="12" Padding="14,10">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="ÖDENEN / TAHSİL EDİLEN" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PositiveTextBrush}"/>
+                            <TextBlock Text="{Binding SelectedBreakdownItem.ToplamKapananTutar, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                       FontSize="17" FontWeight="Bold" Foreground="{DynamicResource PositiveTextBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="4" Background="#14F59E0B" BorderBrush="#33F59E0B" BorderThickness="1" CornerRadius="12" Padding="14,10">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="AÇIK KALAN BAKİYE" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource WarningTextBrush}"/>
+                            <TextBlock Text="{Binding SelectedBreakdownItem.Tutar, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                       FontSize="17" FontWeight="Black" Foreground="{DynamicResource TextBrush}"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
 
-        </DataGrid.Columns>
-      </DataGrid>
-    </Border>
+                <!-- Slice Breakdown List -->
+                <Border Grid.Row="2" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10">
+                    <Grid RowDefinitions="Auto, *">
+                        <Border Grid.Row="0" Background="{DynamicResource SectionHeaderBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,4">
+                            <Grid ColumnDefinitions="100, *, 120, 115, 120, 130">
+                                <TextBlock Grid.Column="0" Text="Vade Tarihi" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="Evrak / İşlem" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="Fatura Tutarı" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="3" Text="Kapanan" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="4" Text="Kalan Açık" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="5" Text="Durum" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ScrollViewer Grid.Row="1" MaxHeight="310">
+                            <ItemsControl ItemsSource="{Binding SelectedBreakdownItem.AcikKalemler}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="services:CariVadeOpenSlice">
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,10">
+                                            <Grid ColumnDefinitions="100, *, 120, 115, 120, 130">
+                                                <TextBlock Grid.Column="0" Text="{Binding VadeTarihi, StringFormat='dd.MM.yyyy'}"
+                                                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0" Spacing="1">
+                                                    <TextBlock Text="{Binding EvrakNo}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding IslemTarihi, StringFormat='İşlem: dd.MM.yyyy'}" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Text="{Binding OrijinalTutar, StringFormat='{}{0:N2} ₺'}"
+                                                           FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="3" Text="{Binding KapananTutar, StringFormat='{}{0:N2} ₺'}"
+                                                           FontSize="12" Foreground="{DynamicResource PositiveTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="4" Text="{Binding KalanTutar, StringFormat='{}{0:N2} ₺'}"
+                                                           FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                                             Fill="{Binding StatusKind, Converter={StaticResource VadeBadgeBrushConverter}}"/>
+                                                    <TextBlock Text="{Binding DurumText}" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"
+                                                               Foreground="{Binding StatusKind, Converter={StaticResource VadeBadgeBrushConverter}}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- Footer -->
+                <Grid Grid.Row="3" ColumnDefinitions="*, Auto, Auto">
+                    <TextBlock Grid.Column="0" Text="Tahsilat ve ödemeler FIFO kuralıyla en eski vadeden başlayarak düşülür."
+                               FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Classes="SideButton Info" Height="38" Padding="18,0" Margin="0,0,10,0"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            Command="{Binding GoToCariCommand}" CommandParameter="{Binding SelectedBreakdownItem}">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="Carinin Ekstresine Git" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <ic:SymbolIcon Symbol="ArrowRight" FontSize="15" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Grid.Column="2" Classes="SideButton Secondary" Height="38" MinWidth="90" Padding="18,0"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            Command="{Binding CloseBreakdownCommand}">
+                        <TextBlock Text="Kapat" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    </Button>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
   </Grid>
 </UserControl>

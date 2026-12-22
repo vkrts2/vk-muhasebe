@@ -10,24 +10,24 @@
         <Border Width="50" Height="50" CornerRadius="15" Background="#266366F1">
           <ic:SymbolIcon Symbol="Book" Foreground="#6366F1" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
         </Border>
-        <TextBlock Text="Dijital Ürün Kataloğu Tasarımcısı" FontSize="28" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <TextBlock Text="Dijital Ürün Kataloğu Tasarımcısı" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Text="Ürünlerinizi profesyonel bir katalog veya fiyat listesi haline getirin." FontSize="15" Foreground="#9CA3AF" Margin="65,0,0,0"/>
+      <TextBlock Text="Ürünlerinizi profesyonel bir katalog veya fiyat listesi haline getirin." FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}" Margin="65,0,0,0"/>
     </StackPanel>
 
     <Grid Grid.Row="1" ColumnDefinitions="350, *" ColumnSpacing="25">
        <!-- Settings -->
-       <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="25" BorderBrush="#22FFFFFF" BorderThickness="1" VerticalAlignment="Top">
+       <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="25" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" VerticalAlignment="Top">
           <StackPanel Spacing="25">
-             <TextBlock Text="Tasarım Ayarları" FontSize="18" FontWeight="SemiBold" Foreground="White"/>
+             <TextBlock Text="Tasarım Ayarları" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
              
              <StackPanel Spacing="8">
-                <TextBlock Text="Katalog Başlığı" Foreground="#9CA3AF" FontSize="12"/>
+                <TextBlock Text="Katalog Başlığı" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
                 <TextBox Text="{Binding KatalogBasligi}"/>
              </StackPanel>
 
              <StackPanel Spacing="8">
-                <TextBlock Text="Görsel Tema" Foreground="#9CA3AF" FontSize="12"/>
+                <TextBlock Text="Görsel Tema" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
                 <ComboBox ItemsSource="{Binding Temalar}" SelectedItem="{Binding SeciliTema}" HorizontalAlignment="Stretch">
                    <ComboBox.ItemTemplate>
                       <DataTemplate>
@@ -40,12 +40,12 @@
                 </ComboBox>
              </StackPanel>
 
-             <CheckBox IsChecked="{Binding ShowPrices}" Content="Fiyatları Katalogda Göster" Foreground="White"/>
+             <CheckBox IsChecked="{Binding ShowPrices}" Content="Fiyatları Katalogda Göster" Foreground="{DynamicResource TextBrush}"/>
 
-             <Button Command="{Binding KatalogOlusturCommand}" Classes="SideButton Info" Height="50" HorizontalAlignment="Stretch" Background="#6366F1">
+             <Button Command="{Binding KatalogOlusturCommand}" Classes="SideButton Info" Height="50" HorizontalAlignment="Stretch" Background="#6366F1" Foreground="White">
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                   <ic:SymbolIcon Symbol="DocumentPdf" FontSize="20"/> 
-                   <TextBlock Text="PDF KATALOG OLUŞTUR" FontWeight="Bold"/>
+                   <ic:SymbolIcon Symbol="DocumentPdf" FontSize="20" Foreground="White"/> 
+                   <TextBlock Text="PDF KATALOG OLUŞTUR" FontWeight="Bold" Foreground="White"/>
                 </StackPanel>
              </Button>
           </StackPanel>
@@ -56,7 +56,7 @@
           <Grid>
              <Rectangle Fill="{Binding SeciliTema.PrimaryColor}" Height="150" VerticalAlignment="Top"/>
              <StackPanel VerticalAlignment="Top" Margin="40,60" Spacing="5">
-                <TextBlock Text="ERMAY ÜRÜN REHBERİ" Foreground="White" Opacity="0.8" FontSize="14"/>
+                <TextBlock Text="ERMAY ÜRÜN REHBERİ" Foreground="White" Opacity="0.85" FontSize="14"/>
                 <TextBlock Text="{Binding KatalogBasligi}" Foreground="White" FontSize="32" FontWeight="Black"/>
              </StackPanel>
              

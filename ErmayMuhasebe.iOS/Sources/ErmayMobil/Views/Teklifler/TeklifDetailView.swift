@@ -257,7 +257,7 @@ public struct TeklifDetailView: View {
     }
     
     private func convertToSiparis() {
-        let siparisNo = "MB-SIP-\(Int.random(in: 100000...999999))"
+        let siparisNo = "MBL-SIP-\(Int.random(in: 100000...999999))"
         let sipUuid = UUID().uuidString.lowercased()
         let tenantId = SupabaseService.shared.tenantId
         let activeYearInt = Int(SupabaseService.shared.activeFiscalYear) ?? Calendar.current.component(.year, from: Date())

@@ -229,7 +229,7 @@ public struct SiparisDetailView: View {
     }
     
     private func convertToFatura() {
-        let faturaNo = "MB-FTR-\(SupabaseService.shared.activeFiscalYear)-\(Int.random(in: 1000...9999))"
+        let faturaNo = "MBL-FTR-\(SupabaseService.shared.activeFiscalYear)-\(Int.random(in: 1000...9999))"
         let cachedStoklar = DataStore.shared.stoklar
         let faturaKalemler: [FaturaKalem] = displayedKalemler.map { k in
             let matchedStok = cachedStoklar.first(where: { $0.id == k.stokId || ($0.stokKodu != nil && $0.stokKodu == k.stokKodu) })

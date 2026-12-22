@@ -15,7 +15,6 @@ namespace ErmayMuhasebe.Avalonia.Services
     public class ShareService
     {
         private readonly IUnitOfWork _uow;
-        private readonly DatabaseService _dbService;
 
         [DllImport("user32.dll")]
         private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
@@ -49,10 +48,9 @@ namespace ErmayMuhasebe.Avalonia.Services
             catch { }
         }
 
-        public ShareService(IUnitOfWork uow, DatabaseService dbService)
+        public ShareService(IUnitOfWork uow)
         {
             _uow = uow;
-            _dbService = dbService;
         }
 
         public async Task ShareViaWhatsAppAsync(string telefon, string mesaj, byte[] pdfBytes, string dosyaAdi)
@@ -168,7 +166,7 @@ namespace ErmayMuhasebe.Avalonia.Services
 
         public async Task SendPdfViaEmailAsync(string aliciEposta, string konu, string mesajBody, byte[] pdfBytes, string dosyaAdi)
         {
-            var profil = await _dbService.GetFirmaProfiliAsync();
+            var profil = await _uow.GetFirmaProfiliAsync();
             if (profil == null || string.IsNullOrWhiteSpace(profil.SmtpHost) || string.IsNullOrWhiteSpace(profil.SmtpUser))
             {
                 throw new Exception("Lütfen önce Ayarlar -> Gelişmiş sekmesinden SMTP (E-posta) sunucu ayarlarınızı yapılandırın.");

@@ -55,6 +55,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
     {
         private readonly IUnitOfWork _uow;
         private readonly IPdfService _pdfService;
+        private readonly IYearContext? _yearContext;
         private readonly Action _onBack;
 
         public MusteriTakipKlasor Klasor { get; }
@@ -105,21 +106,47 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         public Func<Task<string?>>? ImagePickerAction { get; set; }
         public Action<string>? OpenImageExternalAction { get; set; }
 
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsSwissRedTheme))]
+        [NotifyPropertyChangedFor(nameof(IsAuditNavyTheme))]
+        private ReportPdfTheme _selectedReportTheme = ReportPdfTheme.SwissRed;
+
+        public bool IsSwissRedTheme => SelectedReportTheme == ReportPdfTheme.SwissRed;
+        public bool IsAuditNavyTheme => SelectedReportTheme == ReportPdfTheme.AuditNavy;
+
         public ObservableCollection<string> ParaBirimleri { get; } = new() { "₺", "$", "€" };
         public ObservableCollection<string> EtiketSecenekleri { get; } = new() { "Sıcak Müşteri", "Teklif Aşamasında", "Önemli", "Yeni İletişim", "Takipte" };
 
-        public MusteriTakipDetayViewModel(IUnitOfWork uow, IPdfService pdfService, MusteriTakipKlasor klasor, Action onBack)
+        public MusteriTakipDetayViewModel(IUnitOfWork uow, IPdfService pdfService, MusteriTakipKlasor klasor, Action onBack, IYearContext? yearContext = null)
         {
             _uow = uow;
             _pdfService = pdfService;
+            _yearContext = yearContext;
             Klasor = klasor;
             _onBack = onBack;
+
+            _selectedReportTheme = PdfService.LoadSavedReportThemePreference();
+            _pdfService.ActiveReportTheme = _selectedReportTheme;
 
             _klasorEtiket = klasor.Etiket ?? "Yeni İletişim";
             _klasorRenk = string.IsNullOrWhiteSpace(klasor.Renk) ? "#3B82F6" : klasor.Renk;
             _klasorAciklama = klasor.Aciklama ?? string.Empty;
 
             _ = LoadDetaylarAsync();
+        }
+
+        [RelayCommand]
+        public void SetReportTheme(string? themeKey)
+        {
+            var next = string.Equals(themeKey, "AuditNavy", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(themeKey, "Navy", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(themeKey, "Lacivert", StringComparison.OrdinalIgnoreCase)
+                ? ReportPdfTheme.AuditNavy
+                : ReportPdfTheme.SwissRed;
+
+            SelectedReportTheme = next;
+            _pdfService.ActiveReportTheme = next;
+            PdfService.SaveReportThemePreference(next);
         }
 
         public async Task LoadDetaylarAsync()
@@ -165,6 +192,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         public void GoBack()
         {
             _onBack?.Invoke();
+            OnRequestClose();
         }
 
         [RelayCommand]
@@ -347,6 +375,11 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         {
             try
             {
+                _pdfService.ActiveReportTheme = SelectedReportTheme;
+                _pdfService.ActiveReportYear = (_yearContext?.CurrentYear is >= 2000 and <= 2100)
+                    ? _yearContext.CurrentYear
+                    : DateTime.Now.Year;
+
                 var tumDetaylar = await _uow.MusteriTakip.GetDetaylarByKlasorIdAsync(Klasor.Id);
                 var res = await _pdfService.GenerateMusteriTakipRaporuPdfAsync(Klasor, tumDetaylar.ToList());
                 if (!res.Success && !string.IsNullOrEmpty(res.Error))

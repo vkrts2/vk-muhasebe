@@ -1,14 +1,16 @@
-using SQLite;
 using System;
 using System.Linq;
 using System.Collections.Generic;
 
 namespace ErmayMuhasebe.Models
 {
-    public class PortfoyKart
+    public class PortfoyKart : ITenantEntity, IBaseEntity
     {
-        [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
+        public string TenantId { get; set; } = "default";
+        public string Uuid { get; set; } = Guid.NewGuid().ToString();
+        public long Version { get; set; } = 1;
+        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
         public string? PortfoyNo { get; set; }
         public string? FirmaIsmi { get; set; } 
         public string? CariTipi { get; set; } // Müşteri, Tedarikçi
@@ -43,6 +45,7 @@ namespace ErmayMuhasebe.Models
         public DateTime KayitTarihi { get; set; } = DateTime.Now;
         public DateTime SonGuncelleme { get; set; } = DateTime.Now;
         public bool IsDeleted { get; set; }
+        public DateTime? DeletedAt { get; set; }
 
         public static PortfoyKart FromDictionary(IDictionary<string, object> dict)
         {

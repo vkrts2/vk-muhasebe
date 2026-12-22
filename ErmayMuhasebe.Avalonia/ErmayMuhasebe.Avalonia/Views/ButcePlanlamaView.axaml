@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:vm="clr-namespace:ErmayMuhasebe.Shared.ViewModels;assembly=ErmayMuhasebe.Shared"
+             xmlns:vm="clr-namespace:ErmayMuhasebe.Avalonia.ViewModels;assembly=ErmayMuhasebe.Avalonia"
              xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
              xmlns:ic="using:FluentIcons.Avalonia.Fluent"
              mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="700"
@@ -20,9 +20,9 @@
                     <ic:SymbolIcon Symbol="DataArea" Foreground="#60A5FA" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                  </Border>
                  <StackPanel>
-                     <TextBlock Text="Bütçe Planlama Merkezi" FontSize="20" FontWeight="Bold" Foreground="White"/>
+                     <TextBlock Text="Bütçe Planlama Merkezi" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                      <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,0,0">
-                         <TextBlock Text="Mali Yıl:" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+                         <TextBlock Text="Mali Yıl:" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
                          <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding SelectedYear}" 
                                    Width="100"/>
                      </StackPanel>
@@ -31,22 +31,22 @@
 
               <!-- Central Big Metric -->
               <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" 
-                      Background="#11FFFFFF" CornerRadius="15" Padding="20,10" Margin="20,0">
+                      Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="15" Padding="20,10" Margin="20,0">
                   <StackPanel Orientation="Horizontal" Spacing="40">
                       <StackPanel>
-                          <TextBlock Text="YILLIK HEDEF" FontSize="11" Foreground="#9CA3AF" FontWeight="Bold"/>
+                          <TextBlock Text="YILLIK HEDEF" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Bold"/>
                           <Grid ColumnDefinitions="Auto, Auto">
                               <NumericUpDown Value="{Binding YillikHedef, Mode=TwoWay}" IsVisible="{Binding IsEditMode}" Width="150" Margin="0,5,0,0" ShowButtonSpinner="False" FormatString="N0"/>
-                              <TextBlock Text="{Binding YillikHedef, StringFormat='{}{0:N0} ₺'}" IsVisible="{Binding !IsEditMode}" FontSize="24" FontWeight="Bold" Foreground="White" Margin="0,5,0,0"/>
+                              <TextBlock Text="{Binding YillikHedef, StringFormat='{}{0:N0} ₺'}" IsVisible="{Binding !IsEditMode}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,5,0,0"/>
                           </Grid>
                       </StackPanel>
                       <StackPanel>
-                          <TextBlock Text="GERÇEKLEŞEN" FontSize="11" Foreground="#9CA3AF" FontWeight="Bold"/>
+                          <TextBlock Text="GERÇEKLEŞEN" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Bold"/>
                           <TextBlock Text="{Binding YillikGerceklesen, StringFormat='{}{0:N0} ₺'}" FontSize="24" FontWeight="Bold" Foreground="#10B981" Margin="0,5,0,0"/>
                       </StackPanel>
                       <StackPanel VerticalAlignment="Center">
-                          <Border Background="#20FFFFFF" CornerRadius="8" Padding="10,5">
-                              <TextBlock Text="{Binding YillikYuzde, StringFormat='{}%{0:N1}'}" FontSize="18" FontWeight="Bold" Foreground="#F59E0B"/>
+                          <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,5">
+                              <TextBlock Text="{Binding YillikYuzde, StringFormat='{}%{0:N1}'}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource WarningTextBrush}"/>
                           </Border>
                       </StackPanel>
                   </StackPanel>
@@ -57,28 +57,28 @@
                 <Border Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="10,0,0,0">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                          <!-- Normal State -->
-                         <Button Classes="SideButton Info" Command="{Binding ToggleEditModeCommand}" IsVisible="{Binding !IsEditMode}" Width="155">
-                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                 <ic:SymbolIcon Symbol="Edit" FontSize="16"/>
+                         <Button Classes="SideButton Info" Command="{Binding ToggleEditModeCommand}" IsVisible="{Binding !IsEditMode}" MinWidth="155" Height="34" CornerRadius="8" Padding="12,0">
+                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                 <ic:SymbolIcon Symbol="Edit" FontSize="15" VerticalAlignment="Center"/>
                                  <TextBlock Text="Hedefleri Düzenle" VerticalAlignment="Center" FontSize="12"/>
                              </StackPanel>
                          </Button>
      
                          <!-- Edit State -->
-                         <Button Command="{Binding UpdateYillikHedefCommand}" IsVisible="{Binding IsEditMode}" Classes="SideButton Info" Width="135" ToolTip.Tip="Yıllık hedefi aylara ve haftalara eşit dağıtır.">
-                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                 <ic:SymbolIcon Symbol="Wand" FontSize="14"/>
+                         <Button Command="{Binding UpdateYillikHedefCommand}" IsVisible="{Binding IsEditMode}" Classes="SideButton Info" MinWidth="135" Height="34" CornerRadius="8" Padding="12,0" ToolTip.Tip="Yıllık hedefi aylara ve haftalara eşit dağıtır.">
+                             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                 <ic:SymbolIcon Symbol="Wand" FontSize="14" VerticalAlignment="Center"/>
                                  <TextBlock Text="Otomatik Doldur" VerticalAlignment="Center" FontSize="11"/>
                              </StackPanel>
                          </Button>
-                         <Button Command="{Binding SaveAylikPlanlarCommand}" IsVisible="{Binding IsEditMode}" Width="95" Background="#22C55E" CornerRadius="100" Padding="12,6">
-                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                 <ic:SymbolIcon Symbol="Save" FontSize="14" Foreground="White" />
+                         <Button Command="{Binding SaveAylikPlanlarCommand}" IsVisible="{Binding IsEditMode}" Classes="SaveButton" MinWidth="95" Height="34" CornerRadius="8" Padding="12,0">
+                             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                 <ic:SymbolIcon Symbol="Save" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
                                  <TextBlock Text="Kaydet" VerticalAlignment="Center" FontSize="11" Foreground="White" FontWeight="Bold"/>
                              </StackPanel>
                          </Button>
-                         <Button Classes="SideButton Secondary" Command="{Binding ToggleEditModeCommand}" IsVisible="{Binding IsEditMode}" Width="75">
-                             <TextBlock Text="İptal" FontSize="11"/>
+                         <Button Classes="SideButton Secondary" Command="{Binding ToggleEditModeCommand}" IsVisible="{Binding IsEditMode}" MinWidth="75" Height="34" CornerRadius="8" Padding="12,0">
+                             <TextBlock Text="İptal" FontSize="11" VerticalAlignment="Center"/>
                          </Button>
                          
                          <!-- Status Message -->
@@ -98,7 +98,7 @@
           </Grid.ColumnDefinitions>
 
           <!-- Left: Matrix Table -->
-          <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" BorderBrush="#20FFFFFF" BorderThickness="1" Padding="0,20">
+          <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="0,20">
               <DataGrid ItemsSource="{Binding AylikPlanlar}" SelectedItem="{Binding SelectedAylikPlan}" AutoGenerateColumns="False" Background="Transparent"
                         CanUserResizeColumns="True" GridLinesVisibility="Horizontal"
                         HorizontalScrollBarVisibility="Auto" RowBackground="Transparent">
@@ -129,9 +129,10 @@
                        <DataGridTemplateColumn Header="DURUM" Width="*">
                            <DataGridTemplateColumn.CellTemplate>
                                <DataTemplate>
-                                   <Border Background="{Binding Renk}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.2">
-                                       <TextBlock Text="{Binding Yuzde, StringFormat='{}%{0:N0}'}" Foreground="{Binding Renk}" FontWeight="Bold"/>
-                                   </Border>
+                                   <Panel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                       <Border Background="{Binding Renk}" CornerRadius="4" Opacity="0.2"/>
+                                       <TextBlock Text="{Binding Yuzde, StringFormat='{}%{0:N0}'}" Foreground="{Binding Renk}" FontWeight="Bold" Margin="6,2"/>
+                                   </Panel>
                                </DataTemplate>
                            </DataGridTemplateColumn.CellTemplate>
                        </DataGridTemplateColumn>
@@ -143,24 +144,24 @@
           <!-- Right: Visuals -->
           <Grid Grid.Column="2" RowDefinitions="*, 20, *">
               <!-- Chart -->
-              <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" BorderBrush="#20FFFFFF" BorderThickness="1" Padding="20">
+              <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="20">
                   <Grid RowDefinitions="Auto, *">
-                      <TextBlock Text="Hedef &amp; Gerçekleşme Trendi" FontSize="16" FontWeight="Bold" Foreground="White" Margin="0,0,0,10"/>
-                      <lvc:CartesianChart Grid.Row="1" Series="{Binding TrendSeries}" XAxes="{Binding TrendXAxis}" ZoomMode="X"/>
+                      <TextBlock Text="Hedef &amp; Gerçekleşme Trendi" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,10"/>
+                      <lvc:CartesianChart Grid.Row="1" Series="{Binding TrendSeries}" XAxes="{Binding TrendXAxis}" YAxes="{Binding TrendYAxis}" ZoomMode="X"/>
                   </Grid>
               </Border>
 
               <!-- Monthly Details / Forecast / Weekly Breakdown -->
-              <Border Grid.Row="2" Background="{DynamicResource PanelBrush}" CornerRadius="20" BorderBrush="#20FFFFFF" BorderThickness="1" Padding="20">
+              <Border Grid.Row="2" Background="{DynamicResource PanelBrush}" CornerRadius="20" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="20">
                    <Grid>
                        <!-- Default Placeholder -->
                        <Grid RowDefinitions="Auto, *" IsVisible="{Binding !IsWeeklyVisible}">
-                           <TextBlock Text="Finansal Özet &amp; Tahminler" FontSize="16" FontWeight="Bold" Foreground="White" Margin="0,0,0,10"/>
-                           <StackPanel Spacing="10">
+                           <TextBlock Grid.Row="0" Text="Finansal Özet &amp; Tahminler" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,10"/>
+                           <StackPanel Grid.Row="1" Spacing="10">
                                <Border Background="#103B82F6" CornerRadius="10" Padding="15">
                                    <StackPanel>
                                        <TextBlock Text="Yıl Sonu Tahmini (Mevcut Hızla)" FontSize="12" Foreground="#60A5FA"/>
-                                       <TextBlock Text="Veri bekleniyor..." FontSize="18" FontWeight="Bold" Foreground="White"/>
+                                       <TextBlock Text="Veri bekleniyor..." FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                    </StackPanel>
                                </Border>
                                <TextBlock Text="* Detaylı haftalık analiz için sol tablodan bir ay seçiniz." Opacity="0.7" FontSize="13" Foreground="#F59E0B" TextWrapping="Wrap" Margin="0,10,0,0"/>
@@ -171,13 +172,13 @@
                        <Grid RowDefinitions="Auto, Auto, *" IsVisible="{Binding IsWeeklyVisible}">
                            <Grid ColumnDefinitions="*, Auto" Margin="0,0,0,10">
                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                   <TextBlock Text="{Binding SelectedAylikPlan.AyAdi, StringFormat='{}{0} ayı Haftalık Detay'}" FontSize="16" FontWeight="Bold" Foreground="White"/>
+                                   <TextBlock Text="{Binding SelectedAylikPlan.AyAdi, StringFormat='{}{0} ayı Haftalık Detay'}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                    <Border IsVisible="{Binding IsEditMode}" Background="#EF4444" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
                                        <TextBlock Text="DÜZENLEME MODU" FontSize="10" FontWeight="Bold" Foreground="White"/>
                                    </Border>
                                </StackPanel>
-                               <Button Grid.Column="1" Command="{Binding SaveHaftalikPlanlarCommand}" IsVisible="{Binding IsEditMode}" Classes="SideButton Info" Height="30" Padding="10,0">
-                                   <TextBlock Text="Haftalık Değişiklikleri Kaydet" FontSize="11"/>
+                               <Button Grid.Column="1" Command="{Binding SaveHaftalikPlanlarCommand}" IsVisible="{Binding IsEditMode}" Classes="SideButton Info" Height="34" CornerRadius="8" Padding="12,0">
+                                   <TextBlock Text="Haftalık Değişiklikleri Kaydet" FontSize="11" VerticalAlignment="Center"/>
                                </Button>
                            </Grid>
 
@@ -205,9 +206,10 @@
                                    <DataGridTemplateColumn Header="DURUM" Width="*">
                                        <DataGridTemplateColumn.CellTemplate>
                                            <DataTemplate>
-                                               <Border Background="{Binding Renk}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.2">
-                                                   <TextBlock Text="{Binding Yuzde, StringFormat='{}%{0:N0}'}" Foreground="{Binding Renk}" FontWeight="Bold"/>
-                                               </Border>
+                                               <Panel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                   <Border Background="{Binding Renk}" CornerRadius="4" Opacity="0.2"/>
+                                                   <TextBlock Text="{Binding Yuzde, StringFormat='{}%{0:N0}'}" Foreground="{Binding Renk}" FontWeight="Bold" Margin="6,2" VerticalAlignment="Center"/>
+                                               </Panel>
                                            </DataTemplate>
                                        </DataGridTemplateColumn.CellTemplate>
                                    </DataGridTemplateColumn>

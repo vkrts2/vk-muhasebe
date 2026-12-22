@@ -145,7 +145,7 @@ namespace ErmayMuhasebe.Avalonia.Services
         public async Task<bool> ShowConfirmationAsync(string title, string message)
         {
             var desktop = global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
-            if (desktop?.MainWindow == null) return true;
+            if (desktop?.MainWindow == null) return false;
 
             var tcs = new TaskCompletionSource<bool>();
 

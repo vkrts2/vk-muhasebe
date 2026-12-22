@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using ErmayMuhasebe.Helpers;
 using ErmayMuhasebe.Shared.Helpers;
@@ -19,6 +20,13 @@ public abstract partial class FaturaListViewModel : ViewModelBase
     protected readonly IUnitOfWork _uow;
     protected readonly IExcelService _excelService;
     protected readonly IPdfService _pdfService;
+    protected readonly IYearContext? _yearContext;
+    private CancellationTokenSource? _searchDebounceCts;
+    private int _loadVersion;
+    private int _lastAppliedYear;
+    private bool _hasUserModifiedDateFilter;
+
+    protected int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
 
     [ObservableProperty]
     private ObservableCollection<Fatura> _faturalar = new();
@@ -29,34 +37,39 @@ public abstract partial class FaturaListViewModel : ViewModelBase
     [ObservableProperty]
     private string _searchString = "";
 
-    [ObservableProperty] private string _startDateStr = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).ToString("dd.MM.yyyy");
-    [ObservableProperty] private string _endDateStr = DateTime.Now.ToString("dd.MM.yyyy");
+    [ObservableProperty] private string _startDateStr = new DateTime(DateTime.Now.Year, 1, 1).ToString("dd.MM.yyyy");
+    [ObservableProperty] private string _endDateStr = new DateTime(DateTime.Now.Year, 12, 31).ToString("dd.MM.yyyy");
 
     // DateTime properties for CalendarDatePicker binding
-    [ObservableProperty] private DateTime? _startDate = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
-    [ObservableProperty] private DateTime? _endDate = DateTime.Now;
+    [ObservableProperty] private DateTime? _startDate = new DateTime(DateTime.Now.Year, 1, 1);
+    [ObservableProperty] private DateTime? _endDate = new DateTime(DateTime.Now.Year, 12, 31);
 
     private bool _isSyncingDates;
 
     partial void OnStartDateChanged(DateTime? value)
     {
         if (_isSyncingDates) return;
+        _hasUserModifiedDateFilter = true;
         _isSyncingDates = true;
         if (value.HasValue) StartDateStr = value.Value.ToString("dd.MM.yyyy");
         _isSyncingDates = false;
+        _ = LoadFaturalarAsync();
     }
 
     partial void OnEndDateChanged(DateTime? value)
     {
         if (_isSyncingDates) return;
+        _hasUserModifiedDateFilter = true;
         _isSyncingDates = true;
         if (value.HasValue) EndDateStr = value.Value.ToString("dd.MM.yyyy");
         _isSyncingDates = false;
+        _ = LoadFaturalarAsync();
     }
 
     partial void OnStartDateStrChanged(string value)
     {
         if (_isSyncingDates) return;
+        _hasUserModifiedDateFilter = true;
         _isSyncingDates = true;
         if (DateTime.TryParseExact(value, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var dt))
             StartDate = dt;
@@ -67,13 +80,34 @@ public abstract partial class FaturaListViewModel : ViewModelBase
     partial void OnEndDateStrChanged(string value)
     {
         if (_isSyncingDates) return;
+        _hasUserModifiedDateFilter = true;
         _isSyncingDates = true;
         if (DateTime.TryParseExact(value, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var dt))
             EndDate = dt;
         _isSyncingDates = false;
         _ = LoadFaturalarAsync();
     }
-    partial void OnSearchStringChanged(string value) => _ = LoadFaturalarAsync();
+    partial void OnSearchStringChanged(string value)
+    {
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchDebounceCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(200, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested)
+                {
+                    await LoadFaturalarAsync().ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) { }
+        }, token);
+    }
 
     // Create Invoice Props
     [ObservableProperty] private bool _isCreateVisible;
@@ -90,41 +124,119 @@ public abstract partial class FaturaListViewModel : ViewModelBase
     [ObservableProperty] private string _cariSearchTerm = "";
     [ObservableProperty] private ObservableCollection<CariKart> _cariSearchResults = new();
 
-    public FaturaListViewModel(IUnitOfWork uow, IExcelService excelService, IPdfService pdfService)
+    public FaturaListViewModel(IUnitOfWork uow, IExcelService excelService, IPdfService pdfService, IYearContext? yearContext = null)
     {
         _uow = uow;
         _excelService = excelService;
         _pdfService = pdfService;
-        
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
+
+        ApplyDefaultDateRangeForActiveYear();
+        if (_yearContext != null)
+        {
+            _yearContext.YearChanged += newYear =>
+            {
+                if (!_hasUserModifiedDateFilter)
+                {
+                    ApplyDefaultDateRangeForActiveYear();
+                    _ = LoadFaturalarAsync();
+                }
+            };
+        }
+
         _ = LoadFaturalarAsync();
+    }
+
+    private void ApplyDefaultDateRangeForActiveYear()
+    {
+        int activeYear = ActiveYear;
+        int nowYear = DateTime.Now.Year;
+        int minYear = Math.Min(nowYear, activeYear);
+        int maxYear = Math.Max(nowYear, activeYear);
+        var start = new DateTime(minYear, 1, 1);
+        var end = new DateTime(maxYear, 12, 31);
+
+        _lastAppliedYear = activeYear;
+        _isSyncingDates = true;
+        StartDate = start;
+        EndDate = end;
+        StartDateStr = start.ToString("dd.MM.yyyy");
+        EndDateStr = end.ToString("dd.MM.yyyy");
+        _isSyncingDates = false;
     }
 
     public override void OnNavigatedTo()
     {
         _ = LoadFaturalarAsync();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _uow.SyncFromCloudAsync();
+                await LoadFaturalarAsync();
+            }
+            catch { }
+        });
+    }
+
+    [RelayCommand]
+    public async Task RefreshAsync()
+    {
+        await LoadFaturalarAsync();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _uow.SyncFromCloudAsync();
+                await LoadFaturalarAsync();
+            }
+            catch { }
+        });
+    }
+
+    public override void OnNavigatedFrom()
+    {
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        _searchDebounceCts = null;
+        base.OnNavigatedFrom();
     }
 
     [RelayCommand]
     public async Task LoadFaturalarAsync()
     {
-        var list = await _uow.Faturalar.GetAllAsync();
-        
+        if (!_hasUserModifiedDateFilter && _lastAppliedYear != ActiveYear)
+        {
+            ApplyDefaultDateRangeForActiveYear();
+        }
+
+        int currentVersion = Interlocked.Increment(ref _loadVersion);
+        string searchSnapshot = SearchString;
         DateTime sDate = ParseDate(StartDateStr);
         DateTime eDate = ParseDate(EndDateStr, true);
 
+        var list = await _uow.Faturalar.GetAllAsync();
+        if (currentVersion != Volatile.Read(ref _loadVersion))
+            return;
+
         var filtered = list
-            .Where(f => f.Tur == "Satış" || f.Tur == "Alış" || f.Tur == "Satis" || f.Tur == "Alis")
+            .Where(f => !f.IsDeleted)
             .Where(f => f.Tarih.Date >= sDate.Date && f.Tarih.Date <= eDate.Date)
-            .Where(f => string.IsNullOrEmpty(SearchString) || 
-                        TurkishSearchHelper.MatchSearch(f.FaturaNo, SearchString) ||
-                        TurkishSearchHelper.MatchSearch(f.CariUnvan, SearchString) ||
-                        TurkishSearchHelper.MatchSearch(f.Tur, SearchString) ||
-                        (f.Tarih.ToString("dd.MM.yyyy").Contains(SearchString)))
+            .Where(f => string.IsNullOrEmpty(searchSnapshot) || 
+                        TurkishSearchHelper.MatchSearch(f.FaturaNo, searchSnapshot) ||
+                        TurkishSearchHelper.MatchSearch(f.CariUnvan, searchSnapshot) ||
+                        TurkishSearchHelper.MatchSearch(f.Tur, searchSnapshot) ||
+                        (f.Tarih.ToString("dd.MM.yyyy").Contains(searchSnapshot)))
             .OrderByDescending(f => f.Tarih)
             .ToList();
 
+        if (currentVersion != Volatile.Read(ref _loadVersion))
+            return;
+
         await InvokeOnUIThreadAsync(() => 
         {
+            if (currentVersion != Volatile.Read(ref _loadVersion))
+                return;
             var selectedId = SelectedFatura?.Id;
             Faturalar.SyncWith(filtered, f => f.Id, (target, src) =>
             {
@@ -133,12 +245,18 @@ public abstract partial class FaturaListViewModel : ViewModelBase
                 if (target.CariId != src.CariId) target.CariId = src.CariId;
                 if (target.Tur != src.Tur) target.Tur = src.Tur;
                 if (target.Tarih != src.Tarih) target.Tarih = src.Tarih;
+                if (target.MaliYil != src.MaliYil) target.MaliYil = src.MaliYil;
                 if (target.VadeTarihi != src.VadeTarihi) target.VadeTarihi = src.VadeTarihi;
                 if (target.GenelToplam != src.GenelToplam) target.GenelToplam = src.GenelToplam;
                 if (target.AraToplam != src.AraToplam) target.AraToplam = src.AraToplam;
                 if (target.KdvToplam != src.KdvToplam) target.KdvToplam = src.KdvToplam;
                 if (target.Odenen != src.Odenen) target.Odenen = src.Odenen;
                 if (target.Aciklama != src.Aciklama) target.Aciklama = src.Aciklama;
+                if (target.Adres != src.Adres) target.Adres = src.Adres;
+                if (target.VergiNo != src.VergiNo) target.VergiNo = src.VergiNo;
+                if (target.VergiDairesi != src.VergiDairesi) target.VergiDairesi = src.VergiDairesi;
+                if (target.CariUuid != src.CariUuid) target.CariUuid = src.CariUuid;
+                if (target.Uuid != src.Uuid) target.Uuid = src.Uuid;
             });
 
             if (selectedId.HasValue)
@@ -184,8 +302,9 @@ public abstract partial class FaturaListViewModel : ViewModelBase
         if (fatura == null) return;
         try 
         {
-            var detaylar = await _uow.Faturalar.GetDetaylarAsync(fatura.Id);
-            var pdfBytes = await _pdfService.GenerateFaturaPdfBytesAsync(fatura, detaylar);
+            var freshFatura = await _uow.Faturalar.GetByIdAsync(fatura.Id) ?? fatura;
+            var detaylar = await _uow.Faturalar.GetDetaylarAsync(freshFatura.Id);
+            var pdfBytes = await _pdfService.GenerateFaturaPdfBytesAsync(freshFatura, detaylar);
             await HandleFileOpenAsync(pdfBytes, $"Fatura_{fatura.FaturaNo}.pdf");
         }
         catch (Exception ex) 
@@ -204,8 +323,9 @@ public abstract partial class FaturaListViewModel : ViewModelBase
             var cari = await _uow.Cariler.GetByIdAsync(fatura.CariId);
             if (cari == null) return;
 
-            var detaylar = await _uow.Faturalar.GetDetaylarAsync(fatura.Id);
-            var pdfBytes = await _pdfService.GenerateFaturaPdfBytesAsync(fatura, detaylar);
+            var freshFatura = await _uow.Faturalar.GetByIdAsync(fatura.Id) ?? fatura;
+            var detaylar = await _uow.Faturalar.GetDetaylarAsync(freshFatura.Id);
+            var pdfBytes = await _pdfService.GenerateFaturaPdfBytesAsync(freshFatura, detaylar);
             
             string telefon = cari.Telefon ?? cari.CepTelefon ?? "";
             string mesaj = $"Sayın {cari.Unvan}, {fatura.FaturaNo} numaralı faturanız ekte sunulmuştur.";
@@ -239,8 +359,9 @@ public abstract partial class FaturaListViewModel : ViewModelBase
                 return;
             }
 
-            var detaylar = await _uow.Faturalar.GetDetaylarAsync(fatura.Id);
-            var pdfBytes = await _pdfService.GenerateFaturaPdfBytesAsync(fatura, detaylar);
+            var freshFatura = await _uow.Faturalar.GetByIdAsync(fatura.Id) ?? fatura;
+            var detaylar = await _uow.Faturalar.GetDetaylarAsync(freshFatura.Id);
+            var pdfBytes = await _pdfService.GenerateFaturaPdfBytesAsync(freshFatura, detaylar);
             
             string konu = $"Fatura - {fatura.FaturaNo}";
             string mesaj = $"Sayın {cari.Unvan},\n\n{fatura.FaturaNo} numaralı faturanız ekte yer almaktadır.\n\nİyi çalışmalar.";
@@ -375,7 +496,8 @@ public abstract partial class FaturaListViewModel : ViewModelBase
         {
             LineStokKodu = stok.StokKodu ?? "";
             LineStokAdi = stok.StokAdi ?? "";
-            LineFiyat = NewFatura.Tur == "Satis" ? stok.SatisFiyati : stok.AlisFiyati;
+            bool isSatis = (NewFatura.Tur ?? string.Empty).Contains("Sat", StringComparison.OrdinalIgnoreCase);
+            LineFiyat = isSatis ? stok.SatisFiyati : stok.AlisFiyati;
             SelectedStockForLine = stok;
         }
     }
@@ -427,15 +549,29 @@ public abstract partial class FaturaListViewModel : ViewModelBase
     [RelayCommand]
     public async Task SaveInvoiceAsync()
     {
+        if (IsLoading) return;
         if (SelectedCariForInvoice == null || !NewFaturaDetaylar.Any()) return;
 
-        NewFatura.FaturaNo = NewFatura.FaturaNo ?? ("FAT-" + DateTime.Now.Ticks.ToString().Substring(10));
-        NewFatura.KayitTarihi = DateTime.Now;
-        
-        await _uow.Faturalar.SaveWithDetailsAndTransactionAsync(NewFatura, NewFaturaDetaylar.ToList(), NewFatura.Tur == "Satis");
+        IsLoading = true;
+        try
+        {
+            NewFatura.FaturaNo = NewFatura.FaturaNo ?? ("FAT-" + DateTime.Now.Ticks.ToString().Substring(10));
+            NewFatura.KayitTarihi = DateTime.Now;
+            if (NewFatura.Id == 0 || NewFatura.MaliYil < 2000 || NewFatura.MaliYil > 2100)
+            {
+                NewFatura.MaliYil = ActiveYear;
+            }
+            bool isSatis = (NewFatura.Tur ?? string.Empty).Contains("Sat", StringComparison.OrdinalIgnoreCase);
 
-        IsCreateVisible = false;
-        await LoadFaturalarAsync();
+            await _uow.Faturalar.SaveWithDetailsAndTransactionAsync(NewFatura, NewFaturaDetaylar.ToList(), isSatis);
+
+            IsCreateVisible = false;
+            await LoadFaturalarAsync();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
     protected DateTime ParseDate(string str, bool isEnd = false)

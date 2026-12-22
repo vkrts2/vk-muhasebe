@@ -2006,7 +2006,7 @@ public struct AraclarView: View {
         Task {
             let newCari = CariKart(
                 id: UUID().uuidString,
-                cariKodu: "MB-CR-\(Int.random(in: 100...999))",
+                cariKodu: "MBL-CR-\(Int.random(in: 100...999))",
                 unvan: p.firmaIsmi,
                 cariTuru: p.cariTipi,
                 yetkili: p.yetkiliKisi,

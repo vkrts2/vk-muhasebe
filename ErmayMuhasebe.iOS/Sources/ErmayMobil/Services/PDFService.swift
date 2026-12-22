@@ -613,7 +613,7 @@ public final class PDFService {
                 "Bakiye": h.bakiye,
                 "EvrakNo": h.belgeNo ?? ""
             ]
-            if let fIdStr = h.belgeNo?.replacingOccurrences(of: "FT-", with: "").replacingOccurrences(of: "MB-", with: "").replacingOccurrences(of: "FTR-", with: ""),
+            if let fIdStr = h.belgeNo?.replacingOccurrences(of: "FT-", with: "").replacingOccurrences(of: "MBL-", with: "").replacingOccurrences(of: "MB-", with: "").replacingOccurrences(of: "FTR-", with: ""),
                let fId = Int(fIdStr) {
                 dict["FaturaId"] = fId
             } else {
@@ -637,7 +637,7 @@ public final class PDFService {
             let cachedFaturalar = await MainActor.run { DataStore.shared.faturalar }
             for (idx, h) in hareketler.enumerated() {
                 let fId: Int
-                if let fIdStr = h.belgeNo?.replacingOccurrences(of: "FT-", with: "").replacingOccurrences(of: "MB-", with: "").replacingOccurrences(of: "FTR-", with: ""),
+                if let fIdStr = h.belgeNo?.replacingOccurrences(of: "FT-", with: "").replacingOccurrences(of: "MBL-", with: "").replacingOccurrences(of: "MB-", with: "").replacingOccurrences(of: "FTR-", with: ""),
                    let parsed = Int(fIdStr) {
                     fId = parsed
                 } else {

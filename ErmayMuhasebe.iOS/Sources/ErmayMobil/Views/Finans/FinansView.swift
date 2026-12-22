@@ -1055,7 +1055,7 @@ public struct FinansView: View {
                         Button {
                             guard let t = Double(yeniCekTutar.replacingOccurrences(of: ",", with: ".")), t > 0 else { return }
                             let todayIso = AppFormatters.isoDate.string(from: Date())
-                            let cekBelgeNo = yeniCekNo.isEmpty ? "MB-CK-\(Int.random(in: 100...999))" : yeniCekNo
+                            let cekBelgeNo = yeniCekNo.isEmpty ? "MBL-CEK-\(Int.random(in: 100...999))" : yeniCekNo
                             let newCek = Cek(
                                 id: "",
                                 cekNo: cekBelgeNo,
@@ -1159,7 +1159,7 @@ public struct FinansView: View {
                         Button {
                             guard let t = Double(yeniKKTutar.replacingOccurrences(of: ",", with: ".")), t > 0 else { return }
                             let todayIso = AppFormatters.isoDate.string(from: Date())
-                            let kkEvrakNo = yeniKKOnayKodu.isEmpty ? "MB-KK-\(Int.random(in: 1000...9999))" : yeniKKOnayKodu
+                            let kkEvrakNo = yeniKKOnayKodu.isEmpty ? "MBL-KK-\(Int.random(in: 1000...9999))" : yeniKKOnayKodu
                             let item = KrediKartiIslem(
                                 id: "",
                                 musteriId: Int(yeniKKCari?.id ?? ""),
@@ -1270,7 +1270,7 @@ public struct FinansView: View {
                         Button {
                             guard let t = Double(yeniEftTutar.replacingOccurrences(of: ",", with: ".")), t > 0 else { return }
                             let todayIso = AppFormatters.isoDate.string(from: Date())
-                            let eftEvrakNo = yeniEftDekontNo.isEmpty ? "MB-EFT-\(Int.random(in: 1000...9999))" : yeniEftDekontNo
+                            let eftEvrakNo = yeniEftDekontNo.isEmpty ? "MBL-HVL-\(Int.random(in: 1000...9999))" : yeniEftDekontNo
                             let item = EftIslem(
                                 id: "",
                                 musteriId: Int(yeniEftCari?.id ?? ""),

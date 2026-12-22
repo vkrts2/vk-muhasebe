@@ -83,6 +83,15 @@ public abstract partial class CariListViewModel : ViewModelBase
     [ObservableProperty] private string _editOdemePlani = "Peşin";
     [ObservableProperty] private string _editTCNo = "";
     [ObservableProperty] private bool _isOnlyWithBalance;
+    [ObservableProperty] private bool _isUnvanInvalid;
+
+    partial void OnEditUnvanChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            IsUnvanInvalid = false;
+        }
+    }
 
     // Transaction Dialog Properties
     [ObservableProperty] private bool _isTransactionDialogVisible;
@@ -100,6 +109,7 @@ public abstract partial class CariListViewModel : ViewModelBase
     [ObservableProperty] private bool _isKrediKarti;
     [ObservableProperty] private bool _isHavaleEFT;
     [ObservableProperty] private bool _isStandardTransaction = true;
+    [ObservableProperty] private bool _isDekontTransaction;
     
     // Kredi Kartı & Havale / EFT Ortak / Benzer Alanları
     [ObservableProperty] private string _kkBanka = "";
@@ -114,6 +124,14 @@ public abstract partial class CariListViewModel : ViewModelBase
     private ObservableCollection<CariKart> _filteredCarilerForSelection = new();
 
     [ObservableProperty] private bool _isCariSelectionVisible;
+    [ObservableProperty] private string _cariSelectionTitle = "Hesap Seçimi";
+    [ObservableProperty] private string _cariSelectionSearchText = "";
+    [ObservableProperty] private bool _cariSelectionOnlySuppliers = true;
+    private List<CariKart> _allCarilerForSelectionCache = new();
+
+    partial void OnCariSelectionSearchTextChanged(string value) => FilterCarilerForSelectionInternal();
+    partial void OnCariSelectionOnlySuppliersChanged(bool value) => FilterCarilerForSelectionInternal();
+
     private bool _isSelectingCustomer;
     [ObservableProperty] private bool _isAcilisFisi;
     [ObservableProperty] private bool _isEkstreOptionVisible;
@@ -122,6 +140,9 @@ public abstract partial class CariListViewModel : ViewModelBase
     [ObservableProperty] private string _statusMessage = "";
     
     protected CariHareket? _editingHareket;
+    protected CariKart? _editingPrimaryCari;
+    protected string? _editingLinkedFinancialUuid;
+    protected bool _suppressMethodSideEffects;
     protected byte[]? _pendingPdfBytes;
     protected string _pendingPdfName = "";
 
@@ -280,6 +301,7 @@ public abstract partial class CariListViewModel : ViewModelBase
 
         if (s_hasStateBeenSaved)
         {
+            #pragma warning disable MVVMTK0034
             _isOnlyWithBalance = s_isOnlyWithBalance;
             _isBakiyeSortActive = s_isBakiyeSortActive;
             _isBakiyeDescending = s_isBakiyeDescending;
@@ -287,6 +309,7 @@ public abstract partial class CariListViewModel : ViewModelBase
             _grupSortState = s_grupSortState;
             _grupSortIcon = s_grupSortIcon;
             _selectedGrupFilter = s_selectedGrupFilter;
+            #pragma warning restore MVVMTK0034
 
             OnPropertyChanged(nameof(IsOnlyWithBalance));
             OnPropertyChanged(nameof(IsBakiyeSortActive));
@@ -316,6 +339,15 @@ public abstract partial class CariListViewModel : ViewModelBase
                g.Equals("Tedarikci", StringComparison.OrdinalIgnoreCase) ||
                g.Equals("Satıcı", StringComparison.OrdinalIgnoreCase) ||
                g.Equals("Satici", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string NormalizeGrupLabel(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "Müşteri";
+        var g = raw.Trim();
+        if (IsTedarikci(g)) return "Tedarikçi";
+        if (IsMusteri(g)) return "Müşteri";
+        return g;
     }
 
     [RelayCommand]
@@ -619,65 +651,36 @@ public abstract partial class CariListViewModel : ViewModelBase
                     filter = c => !c.IsDeleted;
             }
 
-            List<CariKart> pagedList;
-            if (!string.IsNullOrWhiteSpace(SearchString))
-            {
-                // Türkçe büyük/küçük harf ve karakter duyarsız arama
-                var candidateList = await _uow.Cariler.GetPagedAsync(0, 100000, filter);
-                var filteredList = candidateList.Where(c => 
-                    TurkishSearchHelper.MatchSearch($"{c.Unvan} {c.CariKod} {c.Yetkili} {c.Telefon} {c.VergiNo} {c.TCNo}", SearchString)
-                ).ToList();
+            TotalCount = await _uow.Cariler.GetSearchCountAsync(
+                search: SearchString,
+                aktifOnly: true,
+                selectedGrupFilter: SelectedGrupFilter,
+                isOnlyWithBalance: IsOnlyWithBalance
+            );
 
-                TotalCount = filteredList.Count;
-
-                if (IsBakiyeSortActive)
-                {
-                    var sorted = IsBakiyeDescending 
-                        ? filteredList.OrderByDescending(c => c.Bakiye).ThenBy(c => c.Unvan) 
-                        : filteredList.OrderBy(c => c.Bakiye).ThenBy(c => c.Unvan);
-                    pagedList = sorted.Skip(CurrentPageIndex * PageSize).Take(PageSize).ToList();
-                }
-                else if (GrupSortState != 0)
-                {
-                    var sorted = GrupSortState == 1
-                        ? filteredList.OrderBy(c => IsMusteri(c.Grup) ? 0 : 1).ThenBy(c => c.Unvan)
-                        : filteredList.OrderBy(c => IsTedarikci(c.Grup) ? 0 : 1).ThenBy(c => c.Unvan);
-                    pagedList = sorted.Skip(CurrentPageIndex * PageSize).Take(PageSize).ToList();
-                }
-                else
-                {
-                    pagedList = filteredList.OrderBy(c => c.Unvan ?? "").Skip(CurrentPageIndex * PageSize).Take(PageSize).ToList();
-                }
-            }
-            else if (IsBakiyeSortActive)
-            {
-                var allList = await _uow.Cariler.GetPagedAsync(0, 100000, filter);
-                TotalCount = allList.Count;
-                var sorted = IsBakiyeDescending 
-                    ? allList.OrderByDescending(c => c.Bakiye).ThenBy(c => c.Unvan) 
-                    : allList.OrderBy(c => c.Bakiye).ThenBy(c => c.Unvan);
-                pagedList = sorted.Skip(CurrentPageIndex * PageSize).Take(PageSize).ToList();
-            }
-            else if (GrupSortState != 0)
-            {
-                var allList = await _uow.Cariler.GetPagedAsync(0, 100000, filter);
-                TotalCount = allList.Count;
-                var sorted = GrupSortState == 1
-                    ? allList.OrderBy(c => IsMusteri(c.Grup) ? 0 : 1).ThenBy(c => c.Unvan)
-                    : allList.OrderBy(c => IsTedarikci(c.Grup) ? 0 : 1).ThenBy(c => c.Unvan);
-                pagedList = sorted.Skip(CurrentPageIndex * PageSize).Take(PageSize).ToList();
-            }
-            else
-            {
-                TotalCount = await _uow.Cariler.GetCountAsync(filter);
-                pagedList = await _uow.Cariler.GetPagedAsync(CurrentPageIndex * PageSize, PageSize, filter, c => c.Unvan!);
-            }
+            var pagedList = await _uow.Cariler.SearchPagedAsync(
+                search: SearchString,
+                skip: CurrentPageIndex * PageSize,
+                take: PageSize,
+                aktifOnly: true,
+                selectedGrupFilter: SelectedGrupFilter,
+                isOnlyWithBalance: IsOnlyWithBalance,
+                isBakiyeSortActive: IsBakiyeSortActive,
+                isBakiyeDescending: IsBakiyeDescending,
+                grupSortState: GrupSortState
+            );
             
             // Global Summary
             var summary = await _uow.Cariler.GetGlobalSummaryAsync(SearchString);
             
             await InvokeOnUIThreadAsync(() => 
             {
+                foreach (var item in pagedList)
+                {
+                    var normalized = NormalizeGrupLabel(!string.IsNullOrWhiteSpace(item.Grup) ? item.Grup : item.Tur);
+                    if (item.Grup != normalized) item.Grup = normalized;
+                }
+
                 // In-place update to avoid resetting DataGrid, closing flyouts, and losing focus/selection
                 Cariler.SyncWith(pagedList, c => c.Id, (target, src) =>
                 {
@@ -706,7 +709,7 @@ public abstract partial class CariListViewModel : ViewModelBase
                 // Update totals from global summary
                 ToplamBorc = summary.ToplamBorc;
                 ToplamAlacak = summary.ToplamAlacak;
-                Bakiye = summary.ToplamBorc - summary.ToplamAlacak;
+                Bakiye = summary.ToplamAlacak - summary.ToplamBorc;
                 MüşteriBakiye = summary.MusteriBakiye;
                 TedarikçiBakiye = summary.TedarikciBakiye;
 
@@ -915,9 +918,11 @@ public abstract partial class CariListViewModel : ViewModelBase
     {
         if (string.IsNullOrWhiteSpace(EditUnvan)) 
         {
+            IsUnvanInvalid = true;
             ErrorMessage = "Cari ünvanı boş olamaz!";
             return;
         }
+        IsUnvanInvalid = false;
 
         if ((EditVadeGunu ?? 0) < 0)
         {
@@ -1073,13 +1078,15 @@ public abstract partial class CariListViewModel : ViewModelBase
         EditFaturadaRiskKontrolu = true;
         EditOdemePlani = "Peşin";
         EditTCNo = "";
+        IsUnvanInvalid = false;
     }
 
     protected void FillEditForm(CariKart cari)
     {
+        IsUnvanInvalid = false;
         EditUnvan = cari.Unvan ?? "";
         EditCariKod = cari.CariKod ?? "";
-        EditGrup = cari.Grup ?? "";
+        EditGrup = NormalizeGrupLabel(!string.IsNullOrWhiteSpace(cari.Grup) ? cari.Grup : cari.Tur);
         EditVergiNo = cari.VergiNo ?? "";
         EditVergiDairesi = cari.VergiDairesi ?? "";
         EditTicaretSicilNo = cari.TicaretSicilNo ?? "";
@@ -1141,11 +1148,37 @@ public abstract partial class CariListViewModel : ViewModelBase
 
     // ============ TRANSACTION OPERATIONS ============
 
+    public void UpdateTransactionMethodFlags()
+    {
+        bool isDekont = (TransactionType != null && (TransactionType.Contains("Borç", StringComparison.OrdinalIgnoreCase) || 
+                                                    TransactionType.Contains("Borc", StringComparison.OrdinalIgnoreCase) || 
+                                                    TransactionType.Contains("Alacak", StringComparison.OrdinalIgnoreCase))) ||
+                        IsAcilisFisi;
+        IsDekontTransaction = isDekont;
+
+        if (isDekont)
+        {
+            IsKrediKarti = false;
+            IsHavaleEFT = false;
+            IsStandardTransaction = true;
+            IsKasaSelectionVisible = false;
+        }
+        else
+        {
+            IsKrediKarti = TransactionMethod == "Kredi Kartı";
+            IsHavaleEFT = TransactionMethod == "Havale / EFT" || TransactionMethod == "Havale/EFT";
+            IsStandardTransaction = !IsKrediKarti && !IsHavaleEFT && TransactionMethod != "Çek";
+            IsKasaSelectionVisible = !IsAcilisFisi && (TransactionMethod == "Nakit");
+        }
+    }
+
     [RelayCommand]
     public void OpenTransactionDialog(string type)
     {
          if (SelectedCari == null) return;
          _editingHareket = null;
+         _editingPrimaryCari = null;
+         _editingLinkedFinancialUuid = null;
          TransactionType = type;
           ErrorMessage = "";
           SuccessMessage = "";
@@ -1156,6 +1189,10 @@ public abstract partial class CariListViewModel : ViewModelBase
          TransactionDescription = "";
          TransactionDate = DateTime.Now;
          TransactionDateStr = DateTime.Now.ToString("dd.MM.yyyy");
+         
+         bool isDekont = type.Contains("Borç", StringComparison.OrdinalIgnoreCase) || 
+                         type.Contains("Borc", StringComparison.OrdinalIgnoreCase) || 
+                         type.Contains("Alacak", StringComparison.OrdinalIgnoreCase);
          TransactionMethod = "Nakit";
          
          KkBanka = "";
@@ -1167,35 +1204,33 @@ public abstract partial class CariListViewModel : ViewModelBase
          KkYonlendirilenTedarikciId = null;
          IsAcilisFisi = false;
          
-         _ = LoadAvailableKasalarAsync("Nakit");
+         UpdateTransactionMethodFlags();
+         if (!isDekont)
+         {
+             _ = LoadAvailableKasalarAsync("Nakit");
+         }
          IsTransactionDialogVisible = true;
     }
 
     partial void OnIsAcilisFisiChanged(bool value)
     {
-        if (value)
+        UpdateTransactionMethodFlags();
+        if (!value && SelectedKasaForTransaction == null && !IsDekontTransaction)
         {
-            IsKasaSelectionVisible = false;
-        }
-        else
-        {
-            IsKasaSelectionVisible = TransactionMethod == "Nakit" || TransactionMethod == "Havale / EFT" || TransactionMethod == "Havale/EFT" || TransactionMethod == "Kredi Kartı";
-            if (SelectedKasaForTransaction == null)
-            {
-                _ = LoadAvailableKasalarAsync(TransactionMethod);
-            }
+            _ = LoadAvailableKasalarAsync(TransactionMethod);
         }
     }
 
     partial void OnTransactionMethodChanged(string value)
     {
-        IsKrediKarti = value == "Kredi Kartı";
-        IsHavaleEFT = value == "Havale / EFT" || value == "Havale/EFT";
-        IsStandardTransaction = value == "Nakit"; 
+        UpdateTransactionMethodFlags();
         
-        IsKasaSelectionVisible = !IsAcilisFisi && (value == "Nakit" || value == "Havale / EFT" || value == "Havale/EFT" || value == "Kredi Kartı");
-        
-        _ = LoadAvailableKasalarAsync(value);
+        if (!IsDekontTransaction)
+        {
+            _ = LoadAvailableKasalarAsync(value);
+        }
+
+        if (_suppressMethodSideEffects) return;
         
         if (value == "Çek")
         {
@@ -1224,14 +1259,24 @@ public abstract partial class CariListViewModel : ViewModelBase
         IsTransactionDialogVisible = false;
         
         CheckHelper.OpenNewCekForm();
-        CheckHelper.EditPortfoyNo = "CK-" + DateTime.Now.ToString("yyMMddHHmmss");
+        CheckHelper.EditPortfoyNo = $"{ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.DevicePrefix}CEK-" + DateTime.Now.ToString("yyMMddHHmmss");
         CheckHelper.EditCariId = SelectedCari.Id;
         CheckHelper.EditCariUnvan = SelectedCari.Unvan;
         CheckHelper.EditAsilBorclu = SelectedCari.Unvan;
         CheckHelper.EditTutar = TransactionAmount ?? 0;
         CheckHelper.EditCekTuru = TransactionType == "Tahsilat" ? "Alınan" : "Verilen";
         CheckHelper.EditIslemTuru = TransactionType;
-        CheckHelper.SelectedCariGrup = SelectedCari.Grup;
+        CheckHelper.SelectedCariGrup = (IsTedarikci(SelectedCari.Grup) || IsTedarikci(SelectedCari.Tur)) ? "Tedarikçi" : "Müşteri";
+        CheckHelper.EditYonlendirilenCariId = KkYonlendirilenTedarikciId;
+        CheckHelper.EditYonlendirilenCariUnvan = string.IsNullOrWhiteSpace(KkYonlendirilenTedarikci) ? null : KkYonlendirilenTedarikci;
+        if (!string.IsNullOrWhiteSpace(TransactionDescription))
+        {
+            CheckHelper.EditAciklama = TransactionDescription;
+        }
+        if (!string.IsNullOrWhiteSpace(TransactionDateStr))
+        {
+            CheckHelper.EditIslemTarihiStr = TransactionDateStr;
+        }
         CheckHelper.EditTitle = $"{TransactionType} - Yeni Çek Kaydı";
         CheckHelper.IsEditFormVisible = true;
     }
@@ -1278,6 +1323,8 @@ public abstract partial class CariListViewModel : ViewModelBase
     {
         IsTransactionDialogVisible = false;
         _editingHareket = null;
+        _editingPrimaryCari = null;
+        _editingLinkedFinancialUuid = null;
     }
 
 
@@ -1286,7 +1333,8 @@ public abstract partial class CariListViewModel : ViewModelBase
     public async Task SaveTransactionAsync()
     {
          if (IsSaving) return;
-         if (SelectedCari == null) return;
+         var effectiveCari = _editingPrimaryCari ?? SelectedCari;
+         if (effectiveCari == null) return;
          try { IsSaving = true;
 
          if (TransactionAmount == null || TransactionAmount <= 0)
@@ -1302,9 +1350,9 @@ public abstract partial class CariListViewModel : ViewModelBase
          }
 
          // RISK LIMIT CHECK
-         if (SelectedCari.RiskTakibiYapilsin || SelectedCari.FaturadaRiskKontrolu)
+         if (effectiveCari.RiskTakibiYapilsin || effectiveCari.FaturadaRiskKontrolu)
          {
-              var freshCari = await _uow.Cariler.GetByIdAsync(SelectedCari.Id);
+              var freshCari = await _uow.Cariler.GetByIdAsync(effectiveCari.Id);
               if (freshCari != null)
               {
                    decimal currentBalance = freshCari.Borc - freshCari.Alacak;
@@ -1348,20 +1396,34 @@ public abstract partial class CariListViewModel : ViewModelBase
          }
 
          CariKart? directedSupplier = null;
-         if (!IsAcilisFisi && KkYonlendirilenTedarikciId.HasValue)
+         int? targetSupplierId = KkYonlendirilenTedarikciId ?? (TransactionMethod == "Çek" ? CheckHelper?.EditYonlendirilenCariId : null);
+         if (!IsAcilisFisi && targetSupplierId.HasValue)
          {
-             directedSupplier = await _uow.Cariler.GetByIdAsync(KkYonlendirilenTedarikciId.Value);
+             directedSupplier = await _uow.Cariler.GetByIdAsync(targetSupplierId.Value);
+         }
+
+         var effectiveKasaOrBanka = (IsAcilisFisi || TransactionMethod == "Kredi Kartı" || TransactionMethod == "Çek")
+             ? null
+             : (SelectedKasaForTransaction ?? AvailableKasalar?.FirstOrDefault());
+
+         if (effectiveKasaOrBanka == null && !IsAcilisFisi && TransactionMethod != "Kredi Kartı" && TransactionMethod != "Çek")
+         {
+             var allBankas = await _uow.Bankalar.GetAllAsync();
+             if (TransactionMethod == "Nakit")
+                 effectiveKasaOrBanka = allBankas.FirstOrDefault(x => x.KartTuru == "Kasa") ?? allBankas.FirstOrDefault();
+             else
+                 effectiveKasaOrBanka = allBankas.FirstOrDefault(x => x.KartTuru != "Kasa") ?? allBankas.FirstOrDefault();
          }
 
          var request = new FinancialTransactionRequest
          {
-             Cari = SelectedCari,
+             Cari = effectiveCari,
              TransactionType = TransactionType,
              Amount = TransactionAmount ?? 0,
              Method = IsAcilisFisi ? "Açılış Fişi" : TransactionMethod,
              Description = TransactionDescription,
              Date = GetParsedTransactionDate(),
-             SelectedKasaOrBanka = IsAcilisFisi ? null : SelectedKasaForTransaction,
+             SelectedKasaOrBanka = effectiveKasaOrBanka,
              IsAcilisFisi = IsAcilisFisi,
              DirectedSupplier = IsAcilisFisi ? null : directedSupplier,
              YonlendirmeTarihi = GetParsedTransactionDate(),
@@ -1371,7 +1433,8 @@ public abstract partial class CariListViewModel : ViewModelBase
              SlipDekontPath = IsAcilisFisi ? null : KkSlipPath,
              ExistingHareketId = _editingHareket?.Id ?? 0,
              ExistingEvrakNo = _editingHareket?.EvrakNo,
-             ExistingRefId = _editingHareket?.RefId
+             ExistingRefId = _editingHareket?.RefId,
+             ExistingLinkedUuid = _editingLinkedFinancialUuid
          };
 
          int? editedId = _editingHareket?.Id;
@@ -1381,6 +1444,8 @@ public abstract partial class CariListViewModel : ViewModelBase
          {
              IsTransactionDialogVisible = false;
              _editingHareket = null;
+             _editingPrimaryCari = null;
+             _editingLinkedFinancialUuid = null;
              NotifyFinancialDataChanged();
              await LoadCarilerAsync(); 
              if (SelectedCari != null) 
@@ -1401,33 +1466,122 @@ public abstract partial class CariListViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    public void OpenTedarikciSecimDialog()
+    public async Task OpenTedarikciSecimDialog()
     {
         _isSelectingCustomer = false;
-        FilteredCarilerForSelection = new ObservableCollection<CariKart>(
-            Cariler.Where(c => 
-                (c.Tur?.ToLower() ?? "").Contains("sat") || 
-                (c.Tur?.ToLower() ?? "").Contains("tedar") ||
-                (c.Grup?.ToLower() ?? "").Contains("sat") ||
-                (c.Grup?.ToLower() ?? "").Contains("tedar")
-            ));
+        CariSelectionTitle = "Yönlendirilen Tedarikçi Seçimi";
+        CariSelectionSearchText = "";
+        CariSelectionOnlySuppliers = true;
+
+        try
+        {
+            var all = await _uow.Cariler.GetAllAsync();
+            var active = all.Where(c => !c.IsDeleted).ToList();
+            if (SelectedCari != null)
+            {
+                active = active.Where(c => c.Id != SelectedCari.Id).ToList();
+            }
+            _allCarilerForSelectionCache = active;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[OpenTedarikciSecimDialog] Cari çekme hatası: {ex.Message}");
+            _allCarilerForSelectionCache = Cariler.Where(c => SelectedCari == null || c.Id != SelectedCari.Id).ToList();
+        }
+
+        FilterCarilerForSelectionInternal();
         IsCariSelectionVisible = true;
     }
 
     [RelayCommand]
-    public void OpenMusteriSecimDialog()
+    public async Task OpenMusteriSecimDialog()
     {
         _isSelectingCustomer = true;
-        FilteredCarilerForSelection = new ObservableCollection<CariKart>(
-            Cariler.Where(c => 
-                (c.Tur?.ToLower() ?? "").Contains("al") || 
-                (c.Tur?.ToLower() ?? "").Contains("mus") ||
-                (c.Tur?.ToLower() ?? "").Contains("müş") ||
-                (c.Grup?.ToLower() ?? "").Contains("al") || 
-                (c.Grup?.ToLower() ?? "").Contains("mus") ||
-                (c.Grup?.ToLower() ?? "").Contains("müş")
-            ));
+        CariSelectionTitle = "Müşteri / Cari Hesap Seçimi";
+        CariSelectionSearchText = "";
+        CariSelectionOnlySuppliers = false;
+
+        try
+        {
+            var all = await _uow.Cariler.GetAllAsync();
+            var active = all.Where(c => !c.IsDeleted).ToList();
+            if (SelectedCari != null)
+            {
+                active = active.Where(c => c.Id != SelectedCari.Id).ToList();
+            }
+            _allCarilerForSelectionCache = active;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[OpenMusteriSecimDialog] Cari çekme hatası: {ex.Message}");
+            _allCarilerForSelectionCache = Cariler.Where(c => SelectedCari == null || c.Id != SelectedCari.Id).ToList();
+        }
+
+        FilterCarilerForSelectionInternal();
         IsCariSelectionVisible = true; 
+    }
+
+    public void FilterCarilerForSelectionInternal()
+    {
+        if (_allCarilerForSelectionCache == null) return;
+
+        IEnumerable<CariKart> query = _allCarilerForSelectionCache;
+
+        if (CariSelectionOnlySuppliers && !_isSelectingCustomer)
+        {
+            var supplierList = query.Where(c =>
+                (c.Grup?.IndexOf("tedar", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Grup?.IndexOf("sat", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("tedar", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("sat", StringComparison.OrdinalIgnoreCase) >= 0)
+            ).ToList();
+
+            if (supplierList.Any())
+            {
+                query = supplierList;
+            }
+        }
+        else if (_isSelectingCustomer)
+        {
+            var customerList = query.Where(c =>
+                (c.Grup?.IndexOf("müş", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Grup?.IndexOf("mus", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Grup?.IndexOf("al", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("müş", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("mus", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("al", StringComparison.OrdinalIgnoreCase) >= 0)
+            ).ToList();
+
+            if (customerList.Any())
+            {
+                query = customerList;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(CariSelectionSearchText))
+        {
+            query = query.Where(c =>
+                TurkishSearchHelper.MatchSearch(c.Unvan, CariSelectionSearchText) ||
+                TurkishSearchHelper.MatchSearch(c.CariKod, CariSelectionSearchText) ||
+                TurkishSearchHelper.MatchSearch(c.Yetkili, CariSelectionSearchText) ||
+                TurkishSearchHelper.MatchSearch(c.Telefon, CariSelectionSearchText)
+            );
+        }
+
+        FilteredCarilerForSelection = new ObservableCollection<CariKart>(query.OrderBy(c => c.Unvan));
+    }
+
+    [RelayCommand]
+    public void ClearSelectedTedarikci()
+    {
+        KkYonlendirilenTedarikciId = null;
+        KkYonlendirilenTedarikci = "";
+        if (CheckHelper != null)
+        {
+            CheckHelper.EditYonlendirilenCariId = null;
+            CheckHelper.EditYonlendirilenCariUnvan = "";
+        }
+        IsCariSelectionVisible = false;
     }
 
     [RelayCommand]
@@ -1516,24 +1670,34 @@ public abstract partial class CariListViewModel : ViewModelBase
 
             foreach (var h in hareketler)
             {
-                // Check if it's a Fatura transaction
-                if (!string.IsNullOrEmpty(h.IslemTuru) && h.IslemTuru.Contains("Fatura", StringComparison.OrdinalIgnoreCase))
+                bool isFaturaHareketi =
+                    (h.FaturaId.HasValue && h.FaturaId.Value > 0) ||
+                    (!string.IsNullOrEmpty(h.IslemTuru) && (
+                        h.IslemTuru.Contains("Fatura", StringComparison.OrdinalIgnoreCase) ||
+                        h.IslemTuru.Contains("Satış", StringComparison.OrdinalIgnoreCase) ||
+                        h.IslemTuru.Contains("Satis", StringComparison.OrdinalIgnoreCase) ||
+                        h.IslemTuru.Contains("Alış", StringComparison.OrdinalIgnoreCase) ||
+                        h.IslemTuru.Contains("Alis", StringComparison.OrdinalIgnoreCase) ||
+                        h.IslemTuru.Contains("İade", StringComparison.OrdinalIgnoreCase) ||
+                        h.IslemTuru.Contains("Iade", StringComparison.OrdinalIgnoreCase)));
+
+                if (isFaturaHareketi)
                 {
                     int? targetFaturaId = h.FaturaId;
 
-                    // Fallback: If FaturaId is null, try to find by EvrakNo
-                    if (!targetFaturaId.HasValue && !string.IsNullOrEmpty(h.EvrakNo))
+                    // Fallback: If FaturaId is null or <= 0, resolve using KPL- / regex / amount matching
+                    if (!targetFaturaId.HasValue || targetFaturaId.Value <= 0)
                     {
-                         var fatura = await _uow.Faturalar.GetByNoAsync(h.EvrakNo);
-                         if (fatura != null) 
-                         {
-                             targetFaturaId = fatura.Id;
-                             h.FaturaId = fatura.Id; // Temporarily link in memory for PDF generation
-                         }
+                        var fatura = await FindLinkedFaturaAsync(h);
+                        if (fatura != null)
+                        {
+                            targetFaturaId = fatura.Id;
+                            h.FaturaId = fatura.Id; // Temporarily link in memory for PDF generation
+                        }
                     }
 
                     // If we have an ID now, fetch and cache details
-                    if (targetFaturaId.HasValue)
+                    if (targetFaturaId.HasValue && targetFaturaId.Value > 0)
                     {
                          if (!detayDictionary.ContainsKey(targetFaturaId.Value))
                          {
@@ -1734,18 +1898,22 @@ public abstract partial class CariListViewModel : ViewModelBase
 
         bool isKk = islemTuru.Contains("Kredi", StringComparison.OrdinalIgnoreCase) || 
                     (hareket.Aciklama?.Contains("[Kredi Kartı]", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                    (hareket.EvrakNo?.StartsWith("KK-") ?? false);
+                    (hareket.EvrakNo?.StartsWith("KK-") ?? false) ||
+                    (hareket.EvrakNo?.Contains("-KK-") ?? false);
 
         bool isEft = islemTuru.Contains("Havale", StringComparison.OrdinalIgnoreCase) || 
                      islemTuru.Contains("EFT", StringComparison.OrdinalIgnoreCase) ||
                      (hareket.Aciklama?.Contains("[Havale / EFT]", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                     (hareket.EvrakNo?.StartsWith("EFT-") ?? false);
+                     (hareket.EvrakNo?.StartsWith("EFT-") ?? false) ||
+                     (hareket.EvrakNo?.StartsWith("HVL-") ?? false) ||
+                     (hareket.EvrakNo?.Contains("-HVL-") ?? false);
 
         bool isCek = islemTuru.Contains("Çek", StringComparison.OrdinalIgnoreCase) || 
                      islemTuru.Contains("Senet", StringComparison.OrdinalIgnoreCase) ||
                      (hareket.Aciklama?.Contains("[Çek]", StringComparison.OrdinalIgnoreCase) ?? false) ||
                      (hareket.Aciklama?.Contains("[Senet]", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                     (hareket.EvrakNo?.StartsWith("CK-") ?? false);
+                     (hareket.EvrakNo?.StartsWith("CK-") ?? false) ||
+                     (hareket.EvrakNo?.Contains("CEK-") ?? false);
 
         if (isKk)
         {
@@ -1778,7 +1946,7 @@ public abstract partial class CariListViewModel : ViewModelBase
         {
             var allEft = await _uow.EftIslemleri.GetAllAsync();
             var searchKey = hareket.EvrakNo ?? "";
-            var cleanKey = searchKey.StartsWith("EFT-") ? searchKey.Substring(4) : searchKey;
+            var cleanKey = searchKey.StartsWith("EFT-") ? searchKey.Substring(4) : (searchKey.StartsWith("HVL-") ? searchKey.Substring(4) : searchKey);
             var refId = hareket.RefId ?? "";
 
             EftIslem? eftIslem = null;
@@ -1819,11 +1987,11 @@ public abstract partial class CariListViewModel : ViewModelBase
                   islemTuru.Equals("Alış", StringComparison.OrdinalIgnoreCase)))
         {
             Fatura? fatura = null;
-            if (hareket.FaturaId.HasValue && hareket.FaturaId.Value > 0)
-                fatura = await _uow.Faturalar.GetByIdAsync(hareket.FaturaId.Value);
-            
-            if (fatura == null && !string.IsNullOrEmpty(hareket.EvrakNo))
+            if (!string.IsNullOrEmpty(hareket.EvrakNo))
                 fatura = await _uow.Faturalar.GetByNoAsync(hareket.EvrakNo);
+
+            if (fatura == null && hareket.FaturaId.HasValue && hareket.FaturaId.Value > 0)
+                fatura = await _uow.Faturalar.GetByIdAsync(hareket.FaturaId.Value);
 
             if (fatura != null)
             {
@@ -1991,18 +2159,22 @@ public abstract partial class CariListViewModel : ViewModelBase
 
             bool isKk = islemTuru.Contains("Kredi", StringComparison.OrdinalIgnoreCase) || 
                         (hareket.Aciklama?.Contains("[Kredi Kartı]", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                        (hareket.EvrakNo?.StartsWith("KK-") ?? false);
+                        (hareket.EvrakNo?.StartsWith("KK-") ?? false) ||
+                        (hareket.EvrakNo?.Contains("-KK-") ?? false);
 
             bool isEft = islemTuru.Contains("Havale", StringComparison.OrdinalIgnoreCase) || 
                          islemTuru.Contains("EFT", StringComparison.OrdinalIgnoreCase) ||
                          (hareket.Aciklama?.Contains("[Havale / EFT]", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                         (hareket.EvrakNo?.StartsWith("EFT-") ?? false);
+                         (hareket.EvrakNo?.StartsWith("EFT-") ?? false) ||
+                         (hareket.EvrakNo?.StartsWith("HVL-") ?? false) ||
+                         (hareket.EvrakNo?.Contains("-HVL-") ?? false);
 
             bool isCek = islemTuru.Contains("Çek", StringComparison.OrdinalIgnoreCase) || 
                          islemTuru.Contains("Senet", StringComparison.OrdinalIgnoreCase) ||
                          (hareket.Aciklama?.Contains("[Çek]", StringComparison.OrdinalIgnoreCase) ?? false) ||
                          (hareket.Aciklama?.Contains("[Senet]", StringComparison.OrdinalIgnoreCase) ?? false) ||
-                         (hareket.EvrakNo?.StartsWith("CK-") ?? false);
+                         (hareket.EvrakNo?.StartsWith("CK-") ?? false) ||
+                         (hareket.EvrakNo?.Contains("CEK-") ?? false);
 
             if (isKk)
             {
@@ -2037,7 +2209,7 @@ public abstract partial class CariListViewModel : ViewModelBase
             {
                 var allEft = await _uow.EftIslemleri.GetAllAsync();
                 var searchKey = hareket.EvrakNo ?? "";
-                var cleanKey = searchKey.StartsWith("EFT-") ? searchKey.Substring(4) : searchKey;
+                var cleanKey = searchKey.StartsWith("EFT-") ? searchKey.Substring(4) : (searchKey.StartsWith("HVL-") ? searchKey.Substring(4) : searchKey);
                 var refId = hareket.RefId ?? "";
 
                 EftIslem? eftIslem = null;
@@ -2080,11 +2252,11 @@ public abstract partial class CariListViewModel : ViewModelBase
                       islemTuru.Equals("Alış", StringComparison.OrdinalIgnoreCase)))
             {
                 Fatura? fatura = null;
-                if (hareket.FaturaId.HasValue && hareket.FaturaId.Value > 0)
-                    fatura = await _uow.Faturalar.GetByIdAsync(hareket.FaturaId.Value);
-                
-                if (fatura == null && !string.IsNullOrEmpty(hareket.EvrakNo))
+                if (!string.IsNullOrEmpty(hareket.EvrakNo))
                     fatura = await _uow.Faturalar.GetByNoAsync(hareket.EvrakNo);
+
+                if (fatura == null && hareket.FaturaId.HasValue && hareket.FaturaId.Value > 0)
+                    fatura = await _uow.Faturalar.GetByIdAsync(hareket.FaturaId.Value);
 
                 if (fatura != null)
                 {
@@ -2152,7 +2324,7 @@ public abstract partial class CariListViewModel : ViewModelBase
         string extractedNo = "";
         if (!string.IsNullOrWhiteSpace(hareket.Aciklama))
         {
-            var match = System.Text.RegularExpressions.Regex.Match(hareket.Aciklama, @"(FTR-[\w\d]+|FAT-[\w\d]+|SF-[\w\d\-]+|AF-[\w\d\-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var match = System.Text.RegularExpressions.Regex.Match(hareket.Aciklama, @"((?:EV-|IS-|MB-)?(?:FTR|FAT|SF|AF)-[\w\d\-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (match.Success)
             {
                 extractedNo = match.Groups[1].Value.Trim();
@@ -2262,7 +2434,7 @@ public abstract partial class CariListViewModel : ViewModelBase
             string extractedNo = "";
             if (!string.IsNullOrWhiteSpace(hareket.Aciklama))
             {
-                var match = System.Text.RegularExpressions.Regex.Match(hareket.Aciklama, @"(FTR-[\w\d]+|FAT-[\w\d]+|SF-[\w\d\-]+|AF-[\w\d\-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                var match = System.Text.RegularExpressions.Regex.Match(hareket.Aciklama, @"((?:EV-|IS-|MB-)?(?:FTR|FAT|SF|AF)-[\w\d\-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (match.Success) extractedNo = match.Groups[1].Value.Trim();
             }
 

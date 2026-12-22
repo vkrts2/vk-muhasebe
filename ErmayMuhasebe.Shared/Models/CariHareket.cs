@@ -1,4 +1,3 @@
-using SQLite;
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -13,47 +12,56 @@ namespace ErmayMuhasebe.Models
 
         public long Version { get; set; } = 1;
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
-        [Indexed]
         public string Uuid { get; set; } = Guid.NewGuid().ToString();
         public bool IsDeleted { get; set; }
+        public DateTime? DeletedAt { get; set; }
 
         private int _id;
-        [PrimaryKey, AutoIncrement]
         public int Id { get => _id; set { _id = value; OnPropertyChanged(); } }
 
         public string TenantId { get; set; } = "default";
         
-        [Indexed]
-        public int CariId { get; set; }
+        private int _cariId;
+        public int CariId { get => _cariId; set { _cariId = value; OnPropertyChanged(); } }
+        public string? CariUuid { get; set; }
         
-        public string? CariUnvan { get; set; }
+        private string? _cariUnvan;
+        public string? CariUnvan { get => _cariUnvan; set { _cariUnvan = value; OnPropertyChanged(); } }
         
-        public DateTime Tarih { get; set; } = DateTime.Now;
-        public DateTime? Vade { get; set; } 
+        private DateTime _tarih = DateTime.Now;
+        public DateTime Tarih { get => _tarih; set { _tarih = value; OnPropertyChanged(); } }
+        private DateTime? _vade;
+        public DateTime? Vade { get => _vade; set { _vade = value; OnPropertyChanged(); } } 
         
-        [Indexed]
-        public string? EvrakNo { get; set; }
-        public string? IslemTuru { get; set; } 
-        public string? Aciklama { get; set; }
+        private string? _evrakNo;
+        public string? EvrakNo { get => _evrakNo; set { _evrakNo = value; OnPropertyChanged(); } }
+        private string? _islemTuru;
+        public string? IslemTuru { get => _islemTuru; set { _islemTuru = value; OnPropertyChanged(); } }
+        private string? _odemeSekli;
+        public string? OdemeSekli { get => _odemeSekli; set { _odemeSekli = value; OnPropertyChanged(); } }
+        private string? _aciklama;
+        public string? Aciklama { get => _aciklama; set { _aciklama = value; OnPropertyChanged(); } }
         
-        public decimal Borc { get; set; }
-        public decimal Alacak { get; set; }
+        private decimal _borc;
+        public decimal Borc { get => _borc; set { _borc = value; OnPropertyChanged(); } }
+        private decimal _alacak;
+        public decimal Alacak { get => _alacak; set { _alacak = value; OnPropertyChanged(); } }
         
-        [Ignore]
-        public decimal KalanBakiye { get; set; }
+        private decimal _kalanBakiye;
+        public decimal KalanBakiye { get => _kalanBakiye; set { _kalanBakiye = value; OnPropertyChanged(); } }
         
         public string? SlipImage { get; set; } 
-        [Indexed]
-        public int? FaturaId { get; set; }
-        
-        [Indexed]
+        private int? _faturaId;
+        public int? FaturaId { get => _faturaId; set { _faturaId = value; OnPropertyChanged(); } }
+        public string? FaturaUuid { get; set; }
         public string? RefId { get; set; }
-        [Indexed]
-        public int? YonlendirilenCariId { get; set; }
-        public string? YonlendirilenCariUnvan { get; set; }
+        private int? _yonlendirilenCariId;
+        public int? YonlendirilenCariId { get => _yonlendirilenCariId; set { _yonlendirilenCariId = value; OnPropertyChanged(); } }
+        public string? YonlendirilenCariUuid { get; set; }
+        private string? _yonlendirilenCariUnvan;
+        public string? YonlendirilenCariUnvan { get => _yonlendirilenCariUnvan; set { _yonlendirilenCariUnvan = value; OnPropertyChanged(); } }
 
         private bool _isSelected;
-        [Ignore]
         public bool IsSelected { get => _isSelected; set { _isSelected = value; OnPropertyChanged(); } }
     }
 }

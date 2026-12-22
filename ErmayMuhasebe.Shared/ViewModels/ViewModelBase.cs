@@ -54,11 +54,20 @@ public abstract partial class ViewModelBase : ObservableObject
     private string? _warningMessage;
 
     /// <summary>
+    /// Optional platform UI thread dispatcher hook configured by the host application (e.g. Avalonia Dispatcher.UIThread).
+    /// </summary>
+    public static Func<Action, Task>? PlatformUIDispatcher { get; set; }
+
+    /// <summary>
     /// Platform-specific UI thread invocation.
-    /// Default implementation runs synchronously.
+    /// Delegates to PlatformUIDispatcher when registered; otherwise runs synchronously.
     /// </summary>
     protected virtual Task InvokeOnUIThreadAsync(Action action)
     {
+        if (PlatformUIDispatcher != null)
+        {
+            return PlatformUIDispatcher(action);
+        }
         action();
         return Task.CompletedTask;
     }

@@ -19,11 +19,13 @@ using System.Collections.Generic;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using SVM = ErmayMuhasebe.Shared.ViewModels;
 using AVM = ErmayMuhasebe.Avalonia.ViewModels;
 
 using LiveChartsCore.Defaults;
 using LiveChartsCore.SkiaSharpView.Extensions;
+using ErmayMuhasebe.Avalonia.Controls;
 
 namespace ErmayMuhasebe.Avalonia.ViewModels;
 
@@ -32,38 +34,44 @@ namespace ErmayMuhasebe.Avalonia.ViewModels;
 /// </summary>
 public partial class DashboardViewModel : ViewModelBase
 {
-    private static readonly IBrush PositiveBrush = new SolidColorBrush(Color.Parse("#10B981"));
-    private static readonly IBrush PositiveBgBrush = new SolidColorBrush(Color.Parse("#2A10B981"));
+    private static readonly IBrush PositiveLightBrush = new ImmutableSolidColorBrush(Color.Parse("#047857"));
+    private static readonly IBrush PositiveDarkBrush = new ImmutableSolidColorBrush(Color.Parse("#34D399"));
+    private static readonly IBrush PositiveBgBrush = new ImmutableSolidColorBrush(Color.Parse("#2A10B981"));
     private static readonly BoxShadows PositiveShadow = BoxShadows.Parse("0 4 15 0 #2010B981");
 
-    private static readonly IBrush NegativeBrush = new SolidColorBrush(Color.Parse("#EF4444"));
-    private static readonly IBrush NegativeBgBrush = new SolidColorBrush(Color.Parse("#2AEF4444"));
+    private static readonly IBrush NegativeLightBrush = new ImmutableSolidColorBrush(Color.Parse("#DC2626"));
+    private static readonly IBrush NegativeDarkBrush = new ImmutableSolidColorBrush(Color.Parse("#F87171"));
+    private static readonly IBrush NegativeBgBrush = new ImmutableSolidColorBrush(Color.Parse("#2AEF4444"));
     private static readonly BoxShadows NegativeShadow = BoxShadows.Parse("0 4 15 0 #20EF4444");
 
-    private static readonly IBrush GoalGreenGradient = new LinearGradientBrush
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-        GradientStops = new GradientStops
+    private static readonly IBrush GoalGreenGradient = new ImmutableLinearGradientBrush(
+        new[]
         {
-            new GradientStop(Color.Parse("#34D399"), 0),
-            new GradientStop(Color.Parse("#10B981"), 1)
-        }
-    };
+            new ImmutableGradientStop(0, Color.Parse("#34D399")),
+            new ImmutableGradientStop(1, Color.Parse("#10B981"))
+        },
+        startPoint: new RelativePoint(0, 0, RelativeUnit.Relative),
+        endPoint: new RelativePoint(1, 1, RelativeUnit.Relative));
 
-    private static readonly IBrush GoalRedGradient = new LinearGradientBrush
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-        GradientStops = new GradientStops
+    private static readonly IBrush GoalRedGradient = new ImmutableLinearGradientBrush(
+        new[]
         {
-            new GradientStop(Color.Parse("#F87171"), 0),
-            new GradientStop(Color.Parse("#EF4444"), 1)
-        }
-    };
+            new ImmutableGradientStop(0, Color.Parse("#F87171")),
+            new ImmutableGradientStop(1, Color.Parse("#EF4444"))
+        },
+        startPoint: new RelativePoint(0, 0, RelativeUnit.Relative),
+        endPoint: new RelativePoint(1, 1, RelativeUnit.Relative));
 
-    private static readonly IBrush GoalGreenSolid = new SolidColorBrush(Color.Parse("#10B981"));
-    private static readonly IBrush GoalRedSolid = new SolidColorBrush(Color.Parse("#EF4444"));
+    private static readonly IBrush GoalGreenLightSolid = new ImmutableSolidColorBrush(Color.Parse("#047857"));
+    private static readonly IBrush GoalGreenDarkSolid = new ImmutableSolidColorBrush(Color.Parse("#10B981"));
+    private static readonly IBrush GoalRedLightSolid = new ImmutableSolidColorBrush(Color.Parse("#DC2626"));
+    private static readonly IBrush GoalRedDarkSolid = new ImmutableSolidColorBrush(Color.Parse("#EF4444"));
+
+    private bool IsLightActive => _themeService?.IsLightTheme ?? ThemeService.IsCurrentThemeLight();
+    private IBrush PositiveBrush => IsLightActive ? PositiveLightBrush : PositiveDarkBrush;
+    private IBrush NegativeBrush => IsLightActive ? NegativeLightBrush : NegativeDarkBrush;
+    private IBrush GoalGreenSolid => IsLightActive ? GoalGreenLightSolid : GoalGreenDarkSolid;
+    private IBrush GoalRedSolid => IsLightActive ? GoalRedLightSolid : GoalRedDarkSolid;
 
     private static readonly BoxShadows GoalGreenShadow = BoxShadows.Parse("0 0 18 3 #4010B981");
     private static readonly BoxShadows GoalRedShadow = BoxShadows.Parse("0 0 18 3 #40EF4444");
@@ -92,7 +100,7 @@ public partial class DashboardViewModel : ViewModelBase
     // Net Bakiye Durumu (Toplam Alacak - Toplam Borç)
     [ObservableProperty] private decimal _netBakiye;
     [ObservableProperty] private string _netBakiyeText = "+0,00 ₺";
-    [ObservableProperty] private IBrush _netColorBrush = PositiveBrush;
+    [ObservableProperty] private IBrush _netColorBrush = PositiveDarkBrush;
     [ObservableProperty] private IBrush _netBgBrush = PositiveBgBrush;
     [ObservableProperty] private BoxShadows _netBoxShadow = PositiveShadow;
     [ObservableProperty] private bool _isNetPozitif = true;
@@ -114,13 +122,14 @@ public partial class DashboardViewModel : ViewModelBase
     [ObservableProperty] private ISeries[] _targetVsActualSeries;
     [ObservableProperty] private ICartesianAxis[] _targetVsActualXAxis;
     [ObservableProperty] private ICartesianAxis[] _targetVsActualYAxis;
+    [ObservableProperty] private IReadOnlyList<GoalCapsuleItem> _goalCapsuleItems = Array.Empty<GoalCapsuleItem>();
 
     // Harman Model 2 Apple Radial Ring & Metrikler
     private readonly ObservableValue _goalRadialObservableValue = new(0);
     [ObservableProperty] private ISeries[] _goalRadialSeries = Array.Empty<ISeries>();
     [ObservableProperty] private double _goalSweepAngle = 0;
     [ObservableProperty] private IBrush _goalProgressBrush = GoalRedGradient;
-    [ObservableProperty] private IBrush _goalProgressColor = GoalRedSolid;
+    [ObservableProperty] private IBrush _goalProgressColor = GoalRedDarkSolid;
     [ObservableProperty] private BoxShadows _goalPulseShadow = GoalRedShadow;
     [ObservableProperty] private decimal _totalGoalTarget;
     [ObservableProperty] private decimal _totalGoalActual;
@@ -128,6 +137,10 @@ public partial class DashboardViewModel : ViewModelBase
     [ObservableProperty] private string _goalCompletionRateText = "0%";
     [ObservableProperty] private string _totalGoalTargetText = "₺ 0";
     [ObservableProperty] private string _totalGoalActualText = "₺ 0";
+    [ObservableProperty] private decimal _totalGoalDiff;
+    [ObservableProperty] private string _totalGoalDiffText = "₺ 0";
+    [ObservableProperty] private IBrush _totalGoalDiffBrush = GoalRedDarkSolid;
+    [ObservableProperty] private string _totalGoalDiffColorHex = "#EF4444";
 
     // Legacy Chart (Keeping for compatibility)
     [ObservableProperty] private ISeries[] _gelirDaigilimSeries;
@@ -143,7 +156,15 @@ public partial class DashboardViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsWindowsFluent))]
     [NotifyPropertyChangedFor(nameof(IsPane))]
     [NotifyPropertyChangedFor(nameof(IsRivet))]
-    private string _currentTheme = "ModernSaaS";
+    [NotifyPropertyChangedFor(nameof(IsWindowsFluentMica))]
+    [NotifyPropertyChangedFor(nameof(IsTokyoMinimalIndigo))]
+    [NotifyPropertyChangedFor(nameof(IsNotionWorkspace))]
+    [NotifyPropertyChangedFor(nameof(IsClassicErpRibbon))]
+    [NotifyPropertyChangedFor(nameof(IsVisionOsGlass))]
+    [NotifyPropertyChangedFor(nameof(IsLinearGraphite))]
+    [NotifyPropertyChangedFor(nameof(IsMacOsClearGlassDock))]
+    [NotifyPropertyChangedFor(nameof(IsMacOsTahoeDark))]
+    private string _currentTheme = "IDEProfessional";
 
     public bool IsModernSaaS => CurrentTheme == "ModernSaaS" || CurrentTheme == "IDEProfessional";
     public bool IsObsidianGlow => CurrentTheme == "ObsidianGlow";
@@ -152,6 +173,14 @@ public partial class DashboardViewModel : ViewModelBase
     public bool IsWindowsFluent => CurrentTheme == "WindowsFluent";
     public bool IsPane => CurrentTheme == "Pane";
     public bool IsRivet => CurrentTheme == "Rivet";
+    public bool IsWindowsFluentMica => CurrentTheme == "WindowsFluentMica";
+    public bool IsTokyoMinimalIndigo => CurrentTheme == "TokyoMinimalIndigo";
+    public bool IsNotionWorkspace => CurrentTheme == "NotionWorkspace";
+    public bool IsClassicErpRibbon => CurrentTheme == "ClassicErpRibbon";
+    public bool IsVisionOsGlass => CurrentTheme == "VisionOsGlass";
+    public bool IsLinearGraphite => CurrentTheme == "LinearGraphite";
+    public bool IsMacOsClearGlassDock => CurrentTheme == "MacOsClearGlassDock";
+    public bool IsMacOsTahoeDark => CurrentTheme == "MacOsTahoeDark";
 
     // Trend Data Cache
     private decimal[] _chartMonthlyTargets = Array.Empty<decimal>();
@@ -162,8 +191,8 @@ public partial class DashboardViewModel : ViewModelBase
     private decimal[] _chartWeeklyActuals = Array.Empty<decimal>();
     private string[] _chartWeeklyLabels = Array.Empty<string>();
 
-    // State for Goal Toggling
-    [ObservableProperty] private bool _isWeeklyGoal = true;
+    // State for Goal Toggling (Varsayılan: Aylık görünüm — tüm PC'lerde tutarlı)
+    [ObservableProperty] private bool _isWeeklyGoal = false;
     public bool DisableAutoRefresh { get; set; } = false;
 
     partial void OnCurrentThemeChanged(string value)
@@ -175,6 +204,14 @@ public partial class DashboardViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsWindowsFluent));
         OnPropertyChanged(nameof(IsPane));
         OnPropertyChanged(nameof(IsRivet));
+        OnPropertyChanged(nameof(IsWindowsFluentMica));
+        OnPropertyChanged(nameof(IsTokyoMinimalIndigo));
+        OnPropertyChanged(nameof(IsNotionWorkspace));
+        OnPropertyChanged(nameof(IsClassicErpRibbon));
+        OnPropertyChanged(nameof(IsVisionOsGlass));
+        OnPropertyChanged(nameof(IsLinearGraphite));
+        OnPropertyChanged(nameof(IsMacOsClearGlassDock));
+        OnPropertyChanged(nameof(IsMacOsTahoeDark));
     }
 
     public DashboardViewModel(
@@ -196,7 +233,7 @@ public partial class DashboardViewModel : ViewModelBase
         {
             _yearContext.YearChanged += (newYear) =>
             {
-                if (!DisableAutoRefresh)
+                if (!DisableAutoRefresh && newYear >= 2000)
                 {
                     _ = LoadStatsAsync();
                 }
@@ -263,6 +300,14 @@ public partial class DashboardViewModel : ViewModelBase
     private void OnThemeChanged(ThemeService.AppTheme theme)
     {
         CurrentTheme = theme.ToString();
+        UpdateNetDurum();
+        TotalGoalDiffBrush = TotalGoalActual >= TotalGoalTarget ? GoalGreenSolid : GoalRedSolid;
+        GoalProgressColor = GoalCompletionRate >= 100 ? GoalGreenSolid : GoalRedSolid;
+        if (GoalRadialSeries != null && GoalRadialSeries.Length > 1 && GoalRadialSeries[1] is PieSeries<ObservableValue> bgSeries)
+        {
+            var ringBgColor = IsLightActive ? new SKColor(15, 23, 42, 24) : new SKColor(255, 255, 255, 18);
+            bgSeries.Fill = new SolidColorPaint(ringBgColor);
+        }
     }
 
     public override void OnNavigatedTo()
@@ -361,7 +406,7 @@ public partial class DashboardViewModel : ViewModelBase
     {
         var ringProgressColor = new SKColor(239, 68, 68); // #EF4444 Rose Red
         var ringProgressGlow = new SKColor(248, 113, 113); // #F87171
-        var ringBgColor = new SKColor(255, 255, 255, 18);
+        var ringBgColor = IsLightActive ? new SKColor(15, 23, 42, 24) : new SKColor(255, 255, 255, 18);
 
         GoalRadialSeries = GaugeGenerator.BuildSolidGauge(
             new GaugeItem(_goalRadialObservableValue, series =>
@@ -405,6 +450,21 @@ public partial class DashboardViewModel : ViewModelBase
         TotalGoalActual = totalActual;
         TotalGoalTargetText = $"₺ {totalTarget:N0}";
         TotalGoalActualText = $"₺ {totalActual:N0}";
+
+        var diff = totalActual - totalTarget;
+        TotalGoalDiff = diff;
+        if (totalActual >= totalTarget)
+        {
+            TotalGoalDiffText = diff == 0 ? "₺ 0" : $"+₺ {diff:N0}";
+            TotalGoalDiffBrush = GoalGreenSolid;
+            TotalGoalDiffColorHex = IsLightActive ? "#047857" : "#10B981";
+        }
+        else
+        {
+            TotalGoalDiffText = $"-₺ {Math.Abs(diff):N0}";
+            TotalGoalDiffBrush = GoalRedSolid;
+            TotalGoalDiffColorHex = IsLightActive ? "#DC2626" : "#EF4444";
+        }
 
         var completionRate = totalTarget > 0 ? (int)Math.Min(999, Math.Round((totalActual / totalTarget) * 100m)) : 0;
         GoalCompletionRate = completionRate;
@@ -453,8 +513,26 @@ public partial class DashboardViewModel : ViewModelBase
 
         _goalRadialObservableValue.Value = (double)Math.Min(100, Math.Max(0, completionRate));
 
+        // #4 Termometre / İç İçe Kapsül Barlar veri listesi
+        if (_lastRenderedIsWeekly != IsWeeklyGoal ||
+            GoalCapsuleItems.Count != labels.Length ||
+            !_lastRenderedTargets.SequenceEqual(targets) ||
+            !_lastRenderedActuals.SequenceEqual(actuals) ||
+            !_lastRenderedLabels.SequenceEqual(labels))
+        {
+            var capsuleList = new List<GoalCapsuleItem>(labels.Length);
+            for (int i = 0; i < labels.Length; i++)
+            {
+                decimal t = i < targets.Length ? targets[i] : 0m;
+                decimal a = i < actuals.Length ? actuals[i] : 0m;
+                capsuleList.Add(new GoalCapsuleItem(labels[i], t, a));
+            }
+            GoalCapsuleItems = capsuleList;
+        }
+
         // Veriler tamamen aynıysa ve seri zaten ekrandaysa yeniden çizim yapıp animasyonu sıfırlama
         if (_lastRenderedIsWeekly == IsWeeklyGoal &&
+            GoalCapsuleItems.Count == labels.Length &&
             TargetVsActualSeries != null && TargetVsActualSeries.Length == 2 &&
             _lastRenderedTargets.SequenceEqual(targets) &&
             _lastRenderedActuals.SequenceEqual(actuals) &&
@@ -649,11 +727,33 @@ public partial class DashboardViewModel : ViewModelBase
     private async Task LoadGoalTrackingDataAsync()
     {
         var today = DateTime.Now;
-        var currentYear = _yearContext?.CurrentYear ?? today.Year;
+        var currentYear = (_yearContext != null && _yearContext.CurrentYear > 0) ? _yearContext.CurrentYear : today.Year;
         var currentMonth = today.Month;
 
         var monthlyTargets = await _uow.GetSatisHedefleriAsync(currentYear);
         var weeklyTargets = await _uow.GetHaftalikSatisHedefleriAsync();
+
+        // Aktif mali yılın tüm satış faturalarını tek sorguda çek (takvim yılı farklı olsa bile mali_yil eşleşir)
+        List<Fatura> activeSales;
+        List<Fatura> activeReturns;
+        try
+        {
+            var salesInvoices = await _uow.Faturalar.GetByTurAsync("Satış");
+            activeSales = salesInvoices
+                .Where(f => !f.IsDeleted && !f.IptalMi &&
+                            (string.IsNullOrEmpty(f.Tur) || (!f.Tur.Contains("İade", StringComparison.OrdinalIgnoreCase) && !f.Tur.Contains("Iade", StringComparison.OrdinalIgnoreCase))))
+                .ToList();
+
+            var returnInvoices = await _uow.Faturalar.GetByTurAsync("Satış İade");
+            activeReturns = returnInvoices
+                .Where(f => !f.IsDeleted && !f.IptalMi)
+                .ToList();
+        }
+        catch
+        {
+            activeSales = new List<Fatura>();
+            activeReturns = new List<Fatura>();
+        }
 
         // Monthly
         var mTargets = new List<decimal>();
@@ -666,10 +766,9 @@ public partial class DashboardViewModel : ViewModelBase
             var mt = monthlyTargets.FirstOrDefault(x => x.Yil == currentYear && x.Ay == m);
             mTargets.Add(mt?.HedefTutari ?? 0);
 
-            var startOfMonthDate = new DateTime(currentYear, m, 1);
-            var endOfMonthDate = startOfMonthDate.AddMonths(1).AddDays(-1);
-            
-            var ma = await _uow.Faturalar.GetSumAsync(startOfMonthDate, endOfMonthDate, "Satış");
+            var ma = Math.Max(0,
+                activeSales.Where(f => f.Tarih.Month == m).Sum(f => f.GenelToplam) -
+                activeReturns.Where(f => f.Tarih.Month == m).Sum(f => f.GenelToplam));
             mActuals.Add(ma);
             mLabels.Add(monthNames[m - 1]);
         }
@@ -692,6 +791,30 @@ public partial class DashboardViewModel : ViewModelBase
             } catch { }
         }
 
+        // Aktif mali yılda satışı olan yakın haftaları da ekle
+        try
+        {
+            var currentIsoWeek = ISOWeek.GetWeekOfYear(today);
+            foreach (var f in activeSales)
+            {
+                int fw = ISOWeek.GetWeekOfYear(f.Tarih);
+                if (fw >= 1 && fw <= totalWeeksInYear)
+                {
+                    var th = ISOWeek.ToDateTime(currentYear, fw, DayOfWeek.Thursday);
+                    if (Math.Abs(th.Month - currentMonth) <= 1 || Math.Abs(fw - currentIsoWeek) <= 4)
+                    {
+                        if (!weeksOfMonth.Contains(fw))
+                        {
+                            weeksOfMonth.Add(fw);
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+
+        weeksOfMonth.Sort();
+
         decimal fallbackWeekly = 0;
         var currentMonthTargetObj = monthlyTargets.FirstOrDefault(x => x.Yil == currentYear && x.Ay == currentMonth);
         if (currentMonthTargetObj != null && weeksOfMonth.Count > 0)
@@ -703,14 +826,32 @@ public partial class DashboardViewModel : ViewModelBase
         {
             var wtObj = weeklyTargets.FirstOrDefault(x => x.Yil == currentYear && x.Hafta == w);
             decimal wt = wtObj?.HedefTutari ?? 0;
-            if (wt == 0) wt = fallbackWeekly;
+            if (wt == 0)
+            {
+                var th = ISOWeek.ToDateTime(currentYear, w, DayOfWeek.Thursday);
+                var mTarget = monthlyTargets.FirstOrDefault(x => x.Yil == currentYear && x.Ay == th.Month);
+                if (mTarget != null && mTarget.HedefTutari > 0)
+                {
+                    int wCount = 0;
+                    for (int ww = 1; ww <= totalWeeksInYear; ww++)
+                    {
+                        try {
+                            if (ISOWeek.ToDateTime(currentYear, ww, DayOfWeek.Thursday).Month == th.Month) wCount++;
+                        } catch { }
+                    }
+                    wt = wCount > 0 ? Math.Round(mTarget.HedefTutari / wCount, 2) : fallbackWeekly;
+                }
+                else
+                {
+                    wt = fallbackWeekly;
+                }
+            }
 
             wTargets.Add(wt);
 
-            var startOfWeek = ISOWeek.ToDateTime(currentYear, w, DayOfWeek.Monday);
-            var endOfWeek = startOfWeek.AddDays(7).AddSeconds(-1);
-
-            var wa = await _uow.Faturalar.GetSumAsync(startOfWeek, endOfWeek, "Satış");
+            var wa = Math.Max(0,
+                activeSales.Where(f => ISOWeek.GetWeekOfYear(f.Tarih) == w).Sum(f => f.GenelToplam) -
+                activeReturns.Where(f => ISOWeek.GetWeekOfYear(f.Tarih) == w).Sum(f => f.GenelToplam));
             wActuals.Add(wa);
             wLabels.Add($"{w}.H");
         }

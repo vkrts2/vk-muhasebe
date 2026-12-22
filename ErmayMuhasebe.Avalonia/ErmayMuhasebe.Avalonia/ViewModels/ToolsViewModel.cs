@@ -55,7 +55,7 @@ public partial class ToolsViewModel : ViewModelBase
             new("Risk Puanlayıcı", "Ödeme analizi paneli.", "Pulse", "#F59E0B", typeof(SVM.CekRiskAnalizViewModel)),
             new("Toplu Fiyat Güncelleme", "Tüm ürünlere toplu zam/indirim.", "Money", "#10B981", typeof(AVM.TopluFiyatViewModel)),
             new("Limit Yönetimi", "Risk ve kredi limitleri.", "LockShield", "#EF4444", typeof(SVM.MusteriLimitViewModel)),
-            new("Bütçe Planlama Merkezi", "Yıllık, aylık ve haftalık hedef yönetimi.", "DataArea", "#60A5FA", typeof(SVM.ButcePlanlamaViewModel)),
+            new("Bütçe Planlama Merkezi", "Yıllık, aylık ve haftalık hedef yönetimi.", "DataArea", "#60A5FA", typeof(AVM.ButcePlanlamaViewModel)),
             new("Portföy Listesi", "Varlık yönetimi paneli.", "Briefcase", "#8B5CF6", typeof(SVM.PortfoyListViewModel))
         };
 

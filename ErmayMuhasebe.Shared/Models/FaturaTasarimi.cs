@@ -4,7 +4,6 @@ namespace ErmayMuhasebe.Models
     // RTDB'de "FaturaTasarimi/1" düğümünde saklanır ve tek PDF motoruna yansıtılır.
     public class FaturaTasarimi
     {
-        [SQLite.PrimaryKey]
         public int Id { get; set; } = 1;
         public string TenantId { get; set; } = "default";
 

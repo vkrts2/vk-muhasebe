@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ErmayMuhasebe.Repositories;
 using ErmayMuhasebe.Services;
 using System;
 using System.Collections.ObjectModel;
@@ -12,60 +13,58 @@ namespace ErmayMuhasebe.Shared.ViewModels;
 public partial class YearSelectionViewModel : ViewModelBase
 {
     private readonly IYearContext _yearContext;
-    private readonly DatabaseService _dbService;
+    private readonly IUnitOfWork _uow;
+    private readonly ILocalSettingsService _settings;
 
     [ObservableProperty] private ObservableCollection<int> _years = new();
     [ObservableProperty] private int? _selectedYear;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _statusMessage = "";
 
-    public YearSelectionViewModel(IYearContext yearContext, DatabaseService dbService)
+    public YearSelectionViewModel(IYearContext yearContext, IUnitOfWork uow, ILocalSettingsService settings)
     {
         _yearContext = yearContext;
-        _dbService = dbService;
+        _uow = uow;
+        _settings = settings;
         _ = LoadYearsAsync();
     }
 
     private async Task LoadYearsAsync()
     {
-        int startingYear = 2026;
+        var list = new ObservableCollection<int>();
         try
         {
-            var db = _dbService.GetConnection();
-            var profil = await db.Table<FirmaProfili>().FirstOrDefaultAsync();
-            if (profil != null && profil.StartingYear > 2000)
+            var available = await _uow.GetAvailableYearsAsync();
+            foreach (var y in available.OrderByDescending(y => y))
             {
-                startingYear = profil.StartingYear;
+                list.Add(y);
             }
         }
         catch { }
 
-        int currentSysYear = DateTime.Today.Year;
-        // Eğer cihaz tarihi StartingYear'dan küçükse (ör: test için), aralığı güvene alalım
-        int maxYear = Math.Max(currentSysYear, startingYear);
-
-        var list = new ObservableCollection<int>();
-        for (int y = maxYear; y >= startingYear; y--)
+        if (list.Count == 0)
         {
-            list.Add(y);
+            int fallbackYear = DateTime.Today.Year;
+            list.Add(fallbackYear);
         }
-        Years = list;
 
-        SelectedYear = _yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : DateTime.Today.Year;
+        Years = list;
+        int preferred = _yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : _settings.GetActiveFiscalYear();
+        SelectedYear = list.Contains(preferred) ? preferred : list[0];
     }
 
     [RelayCommand]
-    public async Task SelectYearAsync()
+    public Task SelectYearAsync()
     {
-        if (SelectedYear == null) return;
+        if (SelectedYear == null) return Task.CompletedTask;
 
         IsBusy = true;
-        StatusMessage = $"{SelectedYear} yılı veritabanı yükleniyor...";
-        
+        StatusMessage = $"{SelectedYear} yılı seçiliyor...";
+
         try
         {
-            await Task.Delay(800); // UI feel
             _yearContext.CurrentYear = SelectedYear.Value;
+            _settings.SaveActiveFiscalYear(SelectedYear.Value);
             StatusMessage = "Yıl seçimi başarılı.";
         }
         catch (Exception ex)
@@ -76,5 +75,7 @@ public partial class YearSelectionViewModel : ViewModelBase
         {
             IsBusy = false;
         }
+
+        return Task.CompletedTask;
     }
 }

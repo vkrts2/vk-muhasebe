@@ -95,7 +95,7 @@
                             IsVisible="{Binding FeedbackMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <Grid ColumnDefinitions="Auto, *">
                             <ic:SymbolIcon Symbol="Info" FontSize="18" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <TextBlock Grid.Column="1" Text="{Binding FeedbackMessage}" FontSize="12" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding FeedbackMessage}" FontSize="12" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                         </Grid>
                     </Border>
 
@@ -158,7 +158,7 @@
                                     <Setter Property="Foreground" Value="White"/>
                                 </Style>
                                 <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
-                                    <Setter Property="Background" Value="#15FFFFFF"/>
+                                    <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
                                 </Style>
                                 <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
                                     <Setter Property="Background" Value="#1D4ED8"/>
@@ -234,8 +234,8 @@
                                             Command="{Binding CancelAddNewYearCommand}"
                                             Height="40"
                                             Margin="0,0,6,0"
-                                            Background="#20FFFFFF"
-                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                            Background="{DynamicResource SecondaryBtnBgBrush}"
+                                            Foreground="{DynamicResource TextBrush}"
                                             CornerRadius="10"
                                             HorizontalAlignment="Stretch"
                                             HorizontalContentAlignment="Center"

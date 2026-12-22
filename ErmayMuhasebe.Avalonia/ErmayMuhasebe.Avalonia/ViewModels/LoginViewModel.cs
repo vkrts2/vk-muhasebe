@@ -1,18 +1,24 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ErmayMuhasebe.Data;
+using ErmayMuhasebe.Repositories;
 using ErmayMuhasebe.Services;
-using System.Threading.Tasks;
-using System.Net.Http;
-using System.Net.Http.Json;
-using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace ErmayMuhasebe.Avalonia.ViewModels;
 
 public partial class LoginViewModel : ViewModelBase
 {
-    private readonly DatabaseService _dbService;
+    private readonly ISupabaseDataClient _supabaseClient;
+    private readonly ILocalSettingsService _settings;
+    private readonly IUnitOfWork? _uow;
     private readonly Action<string?> _onLoginSuccess;
 
     [ObservableProperty]
@@ -44,6 +50,32 @@ public partial class LoginViewModel : ViewModelBase
     [ObservableProperty] private string _cloudUrl = "";
     [ObservableProperty] private string _cloudSecret = "";
 
+    private bool _isInitialStartup = true;
+    private Task? _installerRegistrationTask;
+    private bool _pendingProfileConfig;
+    private string _pendingSmtpUser = "";
+    private string _pendingSmtpHost = "smtp.gmail.com";
+    private int _pendingSmtpPort = 587;
+    private bool _pendingSmtpSsl = true;
+    private string _pendingSmtpPass = "";
+    private string _pendingFactoryResetPass = "";
+    private bool _hasPendingSmtpEmail;
+    private bool _hasPendingSmtpPass;
+    private bool _hasPendingFactoryPass;
+
+    public LoginViewModel(
+        ISupabaseDataClient supabaseClient,
+        ILocalSettingsService settings,
+        IUnitOfWork uow,
+        Action<string?> onLoginSuccess)
+    {
+        _supabaseClient = supabaseClient ?? throw new ArgumentNullException(nameof(supabaseClient));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _uow = uow ?? throw new ArgumentNullException(nameof(uow));
+        _onLoginSuccess = onLoginSuccess;
+        LoadSavedCredentials();
+    }
+
     [RelayCommand]
     private void ToggleCloudConfig()
     {
@@ -53,9 +85,9 @@ public partial class LoginViewModel : ViewModelBase
         SuccessMessage = "";
         if (ShowCloudConfigPanel)
         {
-            var config = _dbService.GetCloudConfig();
-            CloudUrl = config.Url;
-            CloudSecret = config.Secret;
+            var config = _settings.GetCloudConfig();
+            CloudUrl = config.BaseUrl;
+            CloudSecret = config.AuthSecret;
         }
     }
 
@@ -64,8 +96,15 @@ public partial class LoginViewModel : ViewModelBase
     {
         try
         {
-            _dbService.SetCloudConfig(CloudUrl?.Trim() ?? "", CloudSecret?.Trim() ?? "");
-            SuccessMessage = "Bulut (Firebase) yapılandırması başarıyla kaydedildi.";
+            var cfg = _settings.GetCloudConfig();
+            cfg.BaseUrl = CloudUrl?.Trim() ?? "";
+            cfg.AuthSecret = CloudSecret?.Trim() ?? "";
+            cfg.IsActive = !string.IsNullOrWhiteSpace(cfg.BaseUrl) && !string.IsNullOrWhiteSpace(cfg.AuthSecret);
+            cfg.IsAutoSyncEnabled = cfg.IsActive;
+            _settings.SaveCloudConfig(cfg);
+            _supabaseClient.Configure(cfg.BaseUrl, cfg.AuthSecret, _supabaseClient.CurrentTenantId);
+
+            SuccessMessage = "Bulut (Supabase) yapılandırması başarıyla kaydedildi.";
             ShowCloudConfigPanel = false;
         }
         catch (Exception ex)
@@ -74,24 +113,11 @@ public partial class LoginViewModel : ViewModelBase
         }
     }
 
-
-    public LoginViewModel(DatabaseService dbService, Action<string?> onLoginSuccess)
-    {
-        _dbService = dbService;
-        _onLoginSuccess = onLoginSuccess;
-        LoadSavedCredentials();
-    }
-
-    private bool _isInitialStartup = true;
-
     public void LoadSavedCredentials()
     {
         try
         {
-            // Setup kurulumundan gelen kullanıcı/şifre yapılandırmasını kontrol et
-            var configDir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ErmayMuhasebe");
+            var configDir = _settings.AppDataDirectory;
             if (!System.IO.Directory.Exists(configDir)) System.IO.Directory.CreateDirectory(configDir);
 
             var setupUserPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
@@ -107,299 +133,43 @@ public partial class LoginViewModel : ViewModelBase
                     jsonToProcess = System.IO.File.ReadAllText(setupUserPath);
                     isNewSetup = true;
                     try { System.IO.File.Copy(setupUserPath, permanentConfigPath, true); } catch { }
-                    // try { System.IO.File.Delete(setupUserPath); } catch { }
+                    try { System.IO.File.Delete(setupUserPath); } catch { }
                 }
                 catch { }
             }
-            else if (System.IO.File.Exists(permanentConfigPath))
+            else if (System.IO.File.Exists(permanentConfigPath) && !System.IO.File.Exists(GetCredentialsPath()))
             {
                 try
                 {
-                    var conn = _dbService.GetGlobalConnection();
-                    var count = conn.Table<Models.User>().CountAsync().GetAwaiter().GetResult();
-                    if (count == 0)
-                    {
-                        jsonToProcess = System.IO.File.ReadAllText(permanentConfigPath);
-                        isNewSetup = true;
-                    }
+                    jsonToProcess = System.IO.File.ReadAllText(permanentConfigPath);
                 }
                 catch { }
             }
 
             if (!string.IsNullOrEmpty(jsonToProcess))
             {
-                try
-                {
-                    var doc = System.Text.Json.JsonDocument.Parse(jsonToProcess);
-                    
-                    // JSON veritabanı kaydı işlemleri DatabaseService'e taşınmıştır.
-                    // İlk kullanıcıyı form alanlarına doldur
-                    if (isNewSetup && doc.RootElement.TryGetProperty("Users", out var uArr) && uArr.GetArrayLength() > 0)
-                    {
-                        var first = uArr[0];
-                        Username = first.GetProperty("Username").GetString() ?? "";
-                        Password = first.GetProperty("Password").GetString() ?? "";
-                        RememberMe = true;
-                        SaveCredentials();
-                        
-                        // FIX: Actually create the users in the local database for clean install
-                        Task.Run(async () =>
-                        {
-                            try
-                            {
-                                var conn = _dbService.GetGlobalConnection();
-                                await conn.CreateTableAsync<Models.User>();
-                                foreach (var uElement in uArr.EnumerateArray())
-                                {
-                                    var uName = uElement.GetProperty("Username").GetString()?.Trim().ToLower();
-                                    var uPass = uElement.GetProperty("Password").GetString()?.Trim();
-                                    var uEmail = uElement.TryGetProperty("Email", out var emailProp) ? emailProp.GetString() : "";
-                                    
-                                    if (!string.IsNullOrEmpty(uName) && !string.IsNullOrEmpty(uPass))
-                                    {
-                                        string? targetTenant = null;
-                                        if (!string.IsNullOrWhiteSpace(uEmail))
-                                        {
-                                            var cleanTenant = System.Text.RegularExpressions.Regex.Replace(uEmail.Trim().ToLowerInvariant(), @"[^a-z0-9]", "_").Trim('_');
-                                            targetTenant = $"tenant_{cleanTenant}";
-                                        }
-
-                                        var existing = await conn.Table<Models.User>().FirstOrDefaultAsync(x => x.Username == uName);
-                                        Models.User userToSync;
-                                        if (existing == null)
-                                        {
-                                            var salt = AuthService.GenerateSalt();
-                                            var hash = AuthService.HashPassword(uPass, salt);
-                                            userToSync = new Models.User
-                                            {
-                                                Username = uName,
-                                                Password = hash,
-                                                PasswordSalt = salt,
-                                                Email = uEmail,
-                                                Role = "Admin",
-                                                TenantId = targetTenant,
-                                                CreatedAt = DateTime.UtcNow
-                                            };
-                                            await conn.InsertAsync(userToSync);
-                                        }
-                                        else
-                                        {
-                                            var salt = existing.PasswordSalt ?? AuthService.GenerateSalt();
-                                            existing.PasswordSalt = salt;
-                                            existing.Password = AuthService.HashPassword(uPass, salt);
-                                            if (!string.IsNullOrEmpty(uEmail)) existing.Email = uEmail;
-                                            if (!string.IsNullOrEmpty(targetTenant) && (existing.TenantId == "default" || string.IsNullOrWhiteSpace(existing.TenantId)))
-                                            {
-                                                existing.TenantId = targetTenant;
-                                            }
-                                            await conn.UpdateAsync(existing);
-                                            userToSync = existing;
-                                        }
-
-                                        if (_dbService.SyncService != null && _dbService.SyncService.IsConnected)
-                                        {
-                                            try { await _dbService.SyncService.SyncUserAsync(userToSync); } catch { }
-                                        }
-                                    }
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                System.Diagnostics.Debug.WriteLine($"[LoginVM] User creation error: {ex.Message}");
-                            }
-                        }).Wait();
-                    }
-
-                    if (isNewSetup)
-                    {
-                        var smtpUser = "";
-                        var smtpHost = "smtp.gmail.com";
-                        var smtpPort = 587;
-                        var smtpSsl = true;
-                        var smtpPass = "";
-                        var factoryResetPass = "";
-                        bool hasSmtpEmail = false;
-                        bool hasSmtpPass = false;
-                        bool hasFactoryPass = false;
-
-                        if (doc.RootElement.TryGetProperty("SmtpEmail", out var seElem) && seElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                        {
-                            smtpUser = seElem.GetString()?.Trim() ?? "";
-                            if (!string.IsNullOrEmpty(smtpUser))
-                            {
-                                hasSmtpEmail = true;
-                                if (doc.RootElement.TryGetProperty("SmtpHost", out var shElem) && shElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                                    smtpHost = shElem.GetString()?.Trim() ?? "smtp.gmail.com";
-
-                                if (doc.RootElement.TryGetProperty("SmtpPort", out var sprtElem) && sprtElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                                {
-                                    if (!int.TryParse(sprtElem.GetString()?.Trim(), out smtpPort))
-                                        smtpPort = 587;
-                                }
-
-                                if (doc.RootElement.TryGetProperty("SmtpSsl", out var sslElem) && sslElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                                    smtpSsl = sslElem.GetString()?.Trim().ToLower() == "true";
-                            }
-                        }
-
-                        if (doc.RootElement.TryGetProperty("SmtpPass", out var spElem) && spElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                        {
-                            var val = spElem.GetString()?.Trim().Replace(" ", "");
-                            if (!string.IsNullOrEmpty(val)) { smtpPass = val; hasSmtpPass = true; }
-                        }
-
-                        if (doc.RootElement.TryGetProperty("FactoryResetPassword", out var frpElem) && frpElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                        {
-                            var val = frpElem.GetString()?.Trim();
-                            if (!string.IsNullOrEmpty(val)) { factoryResetPass = val; hasFactoryPass = true; }
-                        }
-
-                        // Kurulumdan gelen Supabase Bulut Veritabanı Yapılandırması
-                        if (doc.RootElement.TryGetProperty("SupabaseUrl", out var suElem) && suElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                        {
-                            var sUrl = suElem.GetString()?.Trim() ?? "";
-                            string sKey = "";
-                            if (doc.RootElement.TryGetProperty("SupabaseKey", out var skElem) && skElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                                sKey = skElem.GetString()?.Trim() ?? "";
-
-                            // Eski firebaseio.com URL'lerini kesinlikle yoksay
-                            if (!string.IsNullOrEmpty(sUrl) && !string.IsNullOrEmpty(sKey) && !sUrl.Contains("firebaseio.com", StringComparison.OrdinalIgnoreCase))
-                            {
-                                var (currUrl, _) = _dbService.GetCloudConfig();
-                                // Eğer veritabanında zaten geçerli bir supabase.co URL'i varsa kurulum dosyasıyla üzerine yazma
-                                if (string.IsNullOrWhiteSpace(currUrl) || !currUrl.Contains("supabase.co", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    try
-                                    {
-                                        _dbService.SetCloudConfig(sUrl, sKey);
-                                        System.Diagnostics.Debug.WriteLine($"[LoginVM] Kurulum Supabase yapılandırması başarıyla kaydedildi: {sUrl}");
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        System.Diagnostics.Debug.WriteLine($"[LoginVM] SetCloudConfig hatası: {ex.Message}");
-                                    }
-                                }
-                            }
-                        }
-
-                        _ = Task.Run(async () =>
-                        {
-                            try
-                            {
-                                if (!_dbService.IsInitialized) return;
-                                var profil = await _dbService.GetFirmaProfiliAsync();
-                                bool profilUpdated = false;
-
-                                if (hasSmtpEmail)
-                                {
-                                    profil.SmtpUser = smtpUser;
-                                    profil.SmtpHost = smtpHost;
-                                    profil.SmtpPort = smtpPort;
-                                    profil.SmtpSsl = smtpSsl;
-                                    profilUpdated = true;
-                                }
-                                if (hasSmtpPass)
-                                {
-                                    profil.SmtpPass = smtpPass;
-                                    profilUpdated = true;
-                                }
-                                if (hasFactoryPass)
-                                {
-                                    profil.FactoryResetPassword = factoryResetPass;
-                                    profilUpdated = true;
-                                }
-
-                                if (profilUpdated)
-                                {
-                                    await _dbService.SaveFirmaProfiliAsync(profil);
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                System.Diagnostics.Debug.WriteLine($"[LoginVM] SMTP settings error: {ex.Message}");
-                            }
-                        });
-                    }
-                }
-                catch { }
+                ProcessInstallerConfig(jsonToProcess, isNewSetup);
             }
-
-            // Arka planda buluttaki kullanıcıları yerel veritabanına senkronize et (çapraz cihaz uyumu)
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await _dbService.SyncUsersWithCloudAsync();
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[LoginVM] SyncUsersWithCloudAsync error: {ex.Message}");
-                }
-            });
 
             var path = GetCredentialsPath();
             if (System.IO.File.Exists(path))
             {
                 var lines = System.IO.File.ReadAllLines(path);
-                if (lines.Length >= 2)
+                if (lines.Length >= 1)
                 {
                     var savedUser = AuthService.Decrypt(lines[0]);
-                    var savedPass = AuthService.Decrypt(lines[1]);
-                    string? savedEmail = lines.Length >= 3 ? AuthService.Decrypt(lines[2]) : null;
-
-                    if (!string.IsNullOrEmpty(savedUser) && savedPass == "[GOOGLE_AUTH]")
+                    if (!string.IsNullOrEmpty(savedUser))
                     {
                         Username = savedUser;
-                        Password = "";
                         RememberMe = true;
-
-                        // İlk açılışta Beni Hatırla seçili ise Google kullanıcısı için otomatik giriş yap
-                        if (_isInitialStartup)
-                        {
-                            _isInitialStartup = false;
-                            _ = Task.Run(async () =>
-                            {
-                                try
-                                {
-                                    await Task.Delay(150);
-                                    await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
-                                    {
-                                        await AutoLoginGoogleUserAsync(savedUser, savedEmail);
-                                    });
-                                }
-                                catch (Exception ex)
-                                {
-                                    System.Diagnostics.Debug.WriteLine($"[LoginVM] AutoLogin Google error: {ex.Message}");
-                                }
-                            });
-                        }
                     }
-                    else if (!string.IsNullOrEmpty(savedUser) && !string.IsNullOrEmpty(savedPass))
+                }
+                if (lines.Length >= 2)
+                {
+                    var savedPass = AuthService.Decrypt(lines[1]);
+                    if (!string.IsNullOrEmpty(savedPass))
                     {
-                        Username = savedUser;
                         Password = savedPass;
-                        RememberMe = true;
-
-                        // İlk açılışta Beni Hatırla seçili ise şifre girmeden otomatik giriş yap
-                        if (_isInitialStartup)
-                        {
-                            _isInitialStartup = false;
-                            _ = Task.Run(async () =>
-                            {
-                                try
-                                {
-                                    await Task.Delay(150);
-                                    await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
-                                    {
-                                        await LoginAsync();
-                                    });
-                                }
-                                catch (Exception ex)
-                                {
-                                    System.Diagnostics.Debug.WriteLine($"[LoginVM] AutoLogin error: {ex.Message}");
-                                }
-                            });
-                        }
                     }
                 }
             }
@@ -407,21 +177,203 @@ public partial class LoginViewModel : ViewModelBase
         catch { }
     }
 
+    private void ProcessInstallerConfig(string jsonToProcess, bool isNewSetup)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonToProcess);
+            var root = doc.RootElement;
+
+            // Apply Supabase config if provided and valid
+            if (root.TryGetProperty("SupabaseUrl", out var suElem) && suElem.ValueKind == JsonValueKind.String)
+            {
+                var sUrl = suElem.GetString()?.Trim() ?? "";
+                var sKey = root.TryGetProperty("SupabaseKey", out var skElem) && skElem.ValueKind == JsonValueKind.String
+                    ? skElem.GetString()?.Trim() ?? ""
+                    : "";
+
+                if (!string.IsNullOrEmpty(sUrl) && !string.IsNullOrEmpty(sKey) &&
+                    !sUrl.Contains("firebaseio.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    var curr = _settings.GetCloudConfig();
+                    if (isNewSetup || string.IsNullOrWhiteSpace(curr.BaseUrl) || !curr.BaseUrl.Contains("supabase.co", StringComparison.OrdinalIgnoreCase))
+                    {
+                        curr.BaseUrl = sUrl;
+                        curr.AuthSecret = sKey;
+                        curr.IsActive = true;
+                        curr.IsAutoSyncEnabled = true;
+                        _settings.SaveCloudConfig(curr);
+                        _supabaseClient.Configure(sUrl, sKey, _supabaseClient.CurrentTenantId);
+                    }
+                }
+            }
+
+            if (!isNewSetup) return;
+
+            // Capture SMTP & Factory Reset settings to push after authenticated login
+            if (root.TryGetProperty("SmtpEmail", out var seElem) && seElem.ValueKind == JsonValueKind.String)
+            {
+                var v = seElem.GetString()?.Trim() ?? "";
+                if (!string.IsNullOrWhiteSpace(v))
+                {
+                    _pendingSmtpUser = v;
+                    _hasPendingSmtpEmail = true;
+                    _pendingProfileConfig = true;
+                }
+            }
+            if (root.TryGetProperty("SmtpHost", out var shElem) && shElem.ValueKind == JsonValueKind.String)
+            {
+                var v = shElem.GetString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(v)) _pendingSmtpHost = v;
+            }
+            if (root.TryGetProperty("SmtpPort", out var spElem) && spElem.ValueKind == JsonValueKind.Number && spElem.TryGetInt32(out int portVal) && portVal > 0)
+            {
+                _pendingSmtpPort = portVal;
+            }
+            if (root.TryGetProperty("SmtpSsl", out var ssElem) && (ssElem.ValueKind == JsonValueKind.True || ssElem.ValueKind == JsonValueKind.False))
+            {
+                _pendingSmtpSsl = ssElem.GetBoolean();
+            }
+            if (root.TryGetProperty("SmtpPass", out var spwElem) && spwElem.ValueKind == JsonValueKind.String)
+            {
+                var v = spwElem.GetString()?.Trim() ?? "";
+                if (!string.IsNullOrWhiteSpace(v))
+                {
+                    _pendingSmtpPass = v;
+                    _hasPendingSmtpPass = true;
+                    _pendingProfileConfig = true;
+                }
+            }
+            if (root.TryGetProperty("FactoryResetPassword", out var frpElem) && frpElem.ValueKind == JsonValueKind.String)
+            {
+                var v = AuthService.DecryptOrPlain(frpElem.GetString()?.Trim());
+                if (!string.IsNullOrWhiteSpace(v))
+                {
+                    _pendingFactoryResetPass = v;
+                    _hasPendingFactoryPass = true;
+                    _pendingProfileConfig = true;
+                }
+            }
+
+            // Register installer users directly on Supabase via register_or_setup_user RPC
+            var usersToRegister = new List<(string Username, string Password, string Email, string Role, string TenantId)>();
+            if (root.TryGetProperty("Users", out var uArr) && uArr.ValueKind == JsonValueKind.Array && uArr.GetArrayLength() > 0)
+            {
+                foreach (var uEl in uArr.EnumerateArray())
+                {
+                    var uName = uEl.TryGetProperty("Username", out var unProp) ? unProp.GetString()?.Trim().ToLowerInvariant() ?? "" : "";
+                    var uPass = uEl.TryGetProperty("Password", out var pwProp) ? AuthService.DecryptOrPlain(pwProp.GetString()?.Trim()) : "";
+                    var uEmail = uEl.TryGetProperty("Email", out var emProp) ? emProp.GetString()?.Trim() ?? "" : "";
+                    var uRole = uEl.TryGetProperty("Role", out var rlProp) ? rlProp.GetString()?.Trim() ?? "Admin" : "Admin";
+                    var uTenant = uEl.TryGetProperty("TenantId", out var tnProp) ? tnProp.GetString()?.Trim() ?? Constants.DefaultEnterpriseTenant : Constants.DefaultEnterpriseTenant;
+                    if (!string.IsNullOrWhiteSpace(uName) && !string.IsNullOrWhiteSpace(uPass))
+                    {
+                        usersToRegister.Add((uName, uPass, uEmail, uRole, LocalSettingsService.NormalizeTenantId(uTenant)));
+                    }
+                }
+            }
+            else if (root.TryGetProperty("username", out var singleUserElem) && singleUserElem.ValueKind == JsonValueKind.String)
+            {
+                var uName = singleUserElem.GetString()?.Trim().ToLowerInvariant() ?? "";
+                var uPass = root.TryGetProperty("password", out var pwElem) ? AuthService.DecryptOrPlain(pwElem.GetString()?.Trim()) : "";
+                var uEmail = root.TryGetProperty("email", out var emElem) ? emElem.GetString()?.Trim() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(uName) && !string.IsNullOrWhiteSpace(uPass))
+                {
+                    usersToRegister.Add((uName, uPass, uEmail, "Admin", Constants.DefaultEnterpriseTenant));
+                }
+            }
+
+            if (usersToRegister.Count > 0)
+            {
+                Username = usersToRegister[0].Username;
+                Password = usersToRegister[0].Password;
+                RememberMe = true;
+                SaveCredentials();
+
+                _installerRegistrationTask = Task.Run(async () =>
+                {
+                    foreach (var u in usersToRegister)
+                    {
+                        try
+                        {
+                            var salt = AuthService.GenerateSalt();
+                            var hash = AuthService.HashPassword(u.Password, salt);
+                            await _supabaseClient.RpcAsync("register_or_setup_user", new
+                            {
+                                p_kullanici_adi = u.Username,
+                                p_email = u.Email,
+                                p_sifre_hash = hash,
+                                p_sifre_salt = salt,
+                                p_ad_soyad = u.Username,
+                                p_tenant_id = u.TenantId,
+                                p_role = u.Role,
+                                p_factory_reset_password = _hasPendingFactoryPass ? _pendingFactoryResetPass : ""
+                            }, idempotentRetry: true, invalidateTables: new[] { "kullanicilar", "firma_profili" }).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"[LoginVM] Installer user sync error: {ex.Message}");
+                        }
+                    }
+                });
+            }
+        }
+        catch { }
+    }
+
+    private async Task ApplyPendingSetupProfileAsync()
+    {
+        if (!_pendingProfileConfig || _uow == null) return;
+        _pendingProfileConfig = false;
+
+        try
+        {
+            var profil = await _uow.GetFirmaProfiliAsync().ConfigureAwait(false);
+            bool updated = false;
+
+            if (_hasPendingSmtpEmail)
+            {
+                profil.SmtpUser = _pendingSmtpUser;
+                profil.SmtpHost = _pendingSmtpHost;
+                profil.SmtpPort = _pendingSmtpPort;
+                profil.SmtpSsl = _pendingSmtpSsl;
+                updated = true;
+            }
+            if (_hasPendingSmtpPass)
+            {
+                profil.SmtpPass = _pendingSmtpPass;
+                updated = true;
+            }
+            if (_hasPendingFactoryPass)
+            {
+                profil.FactoryResetPassword = _pendingFactoryResetPass;
+                updated = true;
+            }
+
+            if (updated)
+            {
+                await _uow.SaveFirmaProfiliAsync(profil).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[LoginVM] ApplyPendingSetupProfileAsync error: {ex.Message}");
+        }
+    }
+
     public void SaveGoogleCredentials(string username, string email)
     {
         try
         {
             var path = GetCredentialsPath();
-            if (RememberMe)
+            if (RememberMe && !string.IsNullOrWhiteSpace(username))
             {
                 var dir = System.IO.Path.GetDirectoryName(path);
                 if (dir != null && !System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
 
                 System.IO.File.WriteAllLines(path, new[]
                 {
-                    AuthService.Encrypt(username),
-                    AuthService.Encrypt("[GOOGLE_AUTH]"),
-                    AuthService.Encrypt(email)
+                    AuthService.Encrypt(username.Trim())
                 });
             }
             else if (System.IO.File.Exists(path))
@@ -439,27 +391,16 @@ public partial class LoginViewModel : ViewModelBase
             var path = GetCredentialsPath();
             if (RememberMe)
             {
-                if (string.IsNullOrEmpty(Password))
-                {
-                    if (System.IO.File.Exists(path))
-                    {
-                        var lines = System.IO.File.ReadAllLines(path);
-                        if (lines.Length >= 2 && AuthService.Decrypt(lines[1]) == "[GOOGLE_AUTH]")
-                        {
-                            return; // Google auth kaydını koru
-                        }
-                    }
-                    return;
-                }
+                if (string.IsNullOrWhiteSpace(Username)) return;
 
                 var dir = System.IO.Path.GetDirectoryName(path);
                 if (dir != null && !System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
-                
-                System.IO.File.WriteAllLines(path, new[] 
-                { 
-                    AuthService.Encrypt(Username), 
-                    AuthService.Encrypt(Password) 
-                });
+
+                var linesToSave = string.IsNullOrWhiteSpace(Password)
+                    ? new[] { AuthService.Encrypt(Username.Trim()) }
+                    : new[] { AuthService.Encrypt(Username.Trim()), AuthService.Encrypt(Password.Trim()) };
+
+                System.IO.File.WriteAllLines(path, linesToSave);
             }
             else if (System.IO.File.Exists(path))
             {
@@ -489,30 +430,23 @@ public partial class LoginViewModel : ViewModelBase
             IsBusy = true;
             ErrorMessage = "";
 
-            var conn = _dbService.GetGlobalConnection();
-            await conn.CreateTableAsync<Models.User>();
-            var localUsers = await conn.Table<Models.User>().ToListAsync();
+            if (!_supabaseClient.IsConfigured) _supabaseClient.ReloadConfiguration();
 
-            var user = localUsers.FirstOrDefault(u => string.Equals(u.Username, username, StringComparison.OrdinalIgnoreCase));
-            if (user == null && !string.IsNullOrEmpty(email))
+            var lookupKey = !string.IsNullOrWhiteSpace(email) ? email.Trim().ToLowerInvariant() : username.Trim().ToLowerInvariant();
+            var userRow = await FindRemoteUserAsync(lookupKey).ConfigureAwait(false);
+
+            if (userRow != null)
             {
-                user = localUsers.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
-            }
+                string resolvedUser = SupabaseDataClient.GetFirstString(userRow.Value, "username", "kullanici_adi");
+                if (string.IsNullOrWhiteSpace(resolvedUser)) resolvedUser = username;
+                string tenantId = LocalSettingsService.NormalizeTenantId(SupabaseDataClient.GetString(userRow.Value, "tenant_id"));
 
-            if (user == null)
-            {
-                user = localUsers.FirstOrDefault(u => u.Role == "Admin" || u.Role == "Yönetici") ?? localUsers.FirstOrDefault();
-            }
-
-            if (user != null)
-            {
-                Username = user.Username;
-                _dbService.CurrentTenantId = !string.IsNullOrWhiteSpace(user.TenantId) && user.TenantId != "default"
-                    ? user.TenantId
-                    : DatabaseService.DefaultTenantId;
-
-                SuccessMessage = $"Hoş geldiniz, {user.Username}!";
-                _onLoginSuccess?.Invoke(user.Username);
+                _supabaseClient.CurrentTenantId = tenantId;
+                _settings.SaveTenantId(tenantId);
+                Username = resolvedUser;
+                SuccessMessage = $"Hoş geldiniz, {resolvedUser}!";
+                _ = ApplyPendingSetupProfileAsync();
+                _onLoginSuccess?.Invoke(resolvedUser);
                 return;
             }
 
@@ -531,21 +465,41 @@ public partial class LoginViewModel : ViewModelBase
 
     private string GetCredentialsPath()
     {
-        return System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ErmayMuhasebe",
-            "login_settings.txt");
+        return System.IO.Path.Combine(_settings.AppDataDirectory, "login_settings.txt");
+    }
+
+    private async Task<JsonElement?> FindRemoteUserAsync(string identifier)
+    {
+        if (string.IsNullOrWhiteSpace(identifier)) return null;
+        string clean = Uri.EscapeDataString(identifier.Trim().ToLowerInvariant());
+        var rows = await _supabaseClient.QueryRawAsync(
+            "kullanicilar",
+            $"or=(username.ilike.{clean},kullanici_adi.ilike.{clean},email.ilike.{clean},eposta.ilike.{clean})",
+            order: "updated_at.desc",
+            pageSize: 5,
+            includeAllTenants: true,
+            bypassCache: true).ConfigureAwait(false);
+
+        return rows.Count > 0 ? rows[0] : null;
+    }
+
+    private static string ComputeLegacySha256Base64(string password, string salt)
+    {
+        using var sha256 = SHA256.Create();
+        var input = string.IsNullOrEmpty(salt) ? password : password + salt;
+        var bytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(input));
+        return Convert.ToBase64String(bytes);
     }
 
     [RelayCommand]
     private async Task LoginAsync()
     {
-        var trimmedUsername = Username.Trim().ToLower();
+        var identifier = Username.Trim().ToLowerInvariant();
         var trimmedPassword = Password.Trim();
 
-        if (string.IsNullOrEmpty(trimmedUsername) || string.IsNullOrEmpty(trimmedPassword))
+        if (string.IsNullOrEmpty(identifier) || string.IsNullOrEmpty(trimmedPassword))
         {
-            ErrorMessage = "Kullanıcı adı ve şifre boş bırakılamaz.";
+            ErrorMessage = "Kullanıcı adı/e-posta ve şifre boş bırakılamaz.";
             return;
         }
 
@@ -554,164 +508,185 @@ public partial class LoginViewModel : ViewModelBase
 
         try
         {
+            if (_installerRegistrationTask != null)
+            {
+                try { await _installerRegistrationTask.ConfigureAwait(false); } catch { }
+            }
 
-            int retryCount = 0;
-            while (retryCount < 3)
+            if (!_supabaseClient.IsConfigured)
+            {
+                _supabaseClient.ReloadConfiguration();
+            }
+
+            if (!_supabaseClient.IsConfigured)
+            {
+                ErrorMessage = "Bulut veritabanı (Supabase) yapılandırılmamış. Sağ üstteki Bulut Ayarları simgesinden bağlantıyı tanımlayın.";
+                return;
+            }
+
+            // 1. Resolve salt + tenant + hash format by username OR email
+            string salt = "";
+            bool isPbkdf2 = true;
+            string resolvedTenant = "tenant_ermay_master";
+            string resolvedUsername = identifier;
+            string expectedHash = "";
+            string userId = "";
+            bool userFound = false;
+
+            try
+            {
+                var saltRes = await _supabaseClient.RpcAsync("get_user_salt_v2", new
+                {
+                    p_identifier = identifier,
+                    p_tenant_id = "auto"
+                }, idempotentRetry: true).ConfigureAwait(false);
+
+                if (SupabaseDataClient.GetBool(saltRes, "found"))
+                {
+                    salt = SupabaseDataClient.GetString(saltRes, "password_salt");
+                    isPbkdf2 = SupabaseDataClient.GetBool(saltRes, "is_pbkdf2", true);
+                    resolvedTenant = SupabaseDataClient.GetString(saltRes, "tenant_id", "tenant_ermay_master");
+                    resolvedUsername = SupabaseDataClient.GetString(saltRes, "username", identifier);
+                    userFound = true;
+                }
+            }
+            catch
+            {
+                // RPC not present in schema cache, fall back to direct table query
+            }
+
+            if (!userFound)
             {
                 try
                 {
-                    var user = await _dbService.GetUserByUsernameAsync(trimmedUsername);
-                    bool verified = user != null && AuthService.VerifyPassword(trimmedPassword, user.Password!, user.PasswordSalt!);
-
-                    // Yerelde bulunamadıysa veya doğrulanamadıysa, buluttan güncel kullanıcıları çekmeyi dene
-                    if (!verified && _dbService.SyncService.IsConnected)
+                    var filter = $"or=(username.ilike.{Uri.EscapeDataString(identifier)},kullanici_adi.ilike.{Uri.EscapeDataString(identifier)},email.ilike.{Uri.EscapeDataString(identifier)},eposta.ilike.{Uri.EscapeDataString(identifier)})&is_deleted=is.false";
+                    var userRows = await _supabaseClient.QueryRawAsync("kullanicilar", filter, select: "*", order: null, pageSize: 1).ConfigureAwait(false);
+                    if (userRows != null && userRows.Count > 0)
                     {
-                        await _dbService.SyncUsersWithCloudAsync();
-                        user = await _dbService.GetUserByUsernameAsync(trimmedUsername);
-                        verified = user != null && AuthService.VerifyPassword(trimmedPassword, user.Password!, user.PasswordSalt!);
-                    }
-
-                    if (verified && user != null)
-                    {
-                        Username = trimmedUsername;
-                        Password = trimmedPassword;
-
-                        // Tenant senkronizasyonu: Kullanıcı adı/şifre ile giriş yapan kullanıcının TenantId'sini Google tenant'ı ile eşitle
-                        if (user.TenantId == "default" || string.IsNullOrWhiteSpace(user.TenantId))
-                        {
-                            string? targetTenant = null;
-                            if (!string.IsNullOrWhiteSpace(user.Email) && !user.Email.EndsWith("@ermay.local"))
-                            {
-                                var cleanTenant = System.Text.RegularExpressions.Regex.Replace(user.Email.Trim().ToLowerInvariant(), @"[^a-z0-9]", "_").Trim('_');
-                                targetTenant = $"tenant_{cleanTenant}";
-                            }
-                            else
-                            {
-                                try
-                                {
-                                    var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                                    var scPath = System.IO.Path.Combine(configDir, "setup_config.json");
-                                    var suPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
-                                    var cfgPath = System.IO.File.Exists(scPath) ? scPath : (System.IO.File.Exists(suPath) ? suPath : null);
-                                    if (cfgPath != null)
-                                    {
-                                        var cfgJson = await System.IO.File.ReadAllTextAsync(cfgPath);
-                                        using var cfgDoc = System.Text.Json.JsonDocument.Parse(cfgJson);
-                                        if (cfgDoc.RootElement.TryGetProperty("Users", out var uArr))
-                                        {
-                                            foreach (var uElem in uArr.EnumerateArray())
-                                            {
-                                                if (uElem.TryGetProperty("Email", out var emElem))
-                                                {
-                                                    var emStr = emElem.GetString()?.Trim();
-                                                    if (!string.IsNullOrEmpty(emStr))
-                                                    {
-                                                        var cleanTenant = System.Text.RegularExpressions.Regex.Replace(emStr.ToLowerInvariant(), @"[^a-z0-9]", "_").Trim('_');
-                                                        targetTenant = $"tenant_{cleanTenant}";
-                                                        if (string.IsNullOrEmpty(user.Email)) user.Email = emStr;
-                                                        break;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                catch { }
-
-                                if (string.IsNullOrEmpty(targetTenant))
-                                {
-                                    try
-                                    {
-                                        var globalConn = _dbService.GetGlobalConnection();
-                                        var googleAdmin = await globalConn.Table<Models.User>().FirstOrDefaultAsync(u => !string.IsNullOrEmpty(u.TenantId) && u.TenantId != "default" && u.TenantId.StartsWith("tenant_"));
-                                        if (googleAdmin != null)
-                                        {
-                                            targetTenant = googleAdmin.TenantId;
-                                            if (string.IsNullOrEmpty(user.Email) && !string.IsNullOrEmpty(googleAdmin.Email)) user.Email = googleAdmin.Email;
-                                        }
-                                    }
-                                    catch { }
-                                }
-
-                                if (string.IsNullOrEmpty(targetTenant))
-                                {
-                                    try
-                                    {
-                                        var appDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                                        if (System.IO.Directory.Exists(appDir))
-                                        {
-                                            var dbFiles = System.IO.Directory.GetFiles(appDir, "ermay_*_tenant_*.db");
-                                            if (dbFiles.Length > 0)
-                                            {
-                                                var fName = System.IO.Path.GetFileNameWithoutExtension(dbFiles[0]);
-                                                var idx = fName.IndexOf("_tenant_");
-                                                if (idx >= 0)
-                                                {
-                                                    targetTenant = fName.Substring(idx + 1);
-                                                }
-                                            }
-                                        }
-                                    }
-                                    catch { }
-                                }
-                            }
-
-                            if (!string.IsNullOrEmpty(targetTenant))
-                            {
-                                user.TenantId = targetTenant;
-                                try
-                                {
-                                    var globalConn = _dbService.GetGlobalConnection();
-                                    await globalConn.UpdateAsync(user);
-                                    if (_dbService.SyncService != null && _dbService.SyncService.IsConnected)
-                                    {
-                                        await _dbService.SyncService.SyncUserAsync(user);
-                                    }
-                                }
-                                catch { }
-                            }
-                        }
-
-                        _dbService.CurrentTenantId = !string.IsNullOrWhiteSpace(user.TenantId) && user.TenantId != "default" ? user.TenantId : DatabaseService.DefaultTenantId;
-                        SaveCredentials();
-
-                        // Bulut veritabanındaki kullanıcı kaydının geçerli PBKDF2 hash ve salt içerdiğini garanti et
-                        if (_dbService.SyncService != null && _dbService.SyncService.IsConnected && !string.IsNullOrEmpty(user.Password))
-                        {
-                            _ = Task.Run(async () =>
-                            {
-                                try { await _dbService.SyncService.SyncUserAsync(user); } catch { }
-                            });
-                        }
-
-                        _onLoginSuccess?.Invoke(user.Username ?? trimmedUsername);
-                        return;
-                    }
-                    else
-                    {
-                        ErrorMessage = "Hatalı kullanıcı adı veya şifre.";
-                        return;
+                        var row = userRows[0];
+                        salt = SupabaseDataClient.GetString(row, "password_salt");
+                        expectedHash = SupabaseDataClient.GetString(row, "password_hash");
+                        if (string.IsNullOrEmpty(expectedHash)) expectedHash = SupabaseDataClient.GetString(row, "sifre");
+                        resolvedTenant = SupabaseDataClient.GetString(row, "tenant_id", "tenant_ermay_master");
+                        resolvedUsername = SupabaseDataClient.GetString(row, "username");
+                        if (string.IsNullOrEmpty(resolvedUsername)) resolvedUsername = SupabaseDataClient.GetString(row, "kullanici_adi", identifier);
+                        userId = SupabaseDataClient.GetString(row, "id");
+                        isPbkdf2 = string.IsNullOrEmpty(expectedHash) || expectedHash.StartsWith("PBKDF2$", StringComparison.OrdinalIgnoreCase);
+                        userFound = true;
                     }
                 }
-                catch (Exception ex) when (ex.Message.Contains("not an error") || ex.Message.Contains("busy") || ex.Message.Contains("locked"))
+                catch { }
+            }
+
+            if (!userFound)
+            {
+                ErrorMessage = "Hatalı kullanıcı adı/e-posta veya şifre.";
+                return;
+            }
+
+            string computedHash = isPbkdf2
+                ? AuthService.HashPassword(trimmedPassword, salt)
+                : ComputeLegacySha256Base64(trimmedPassword, salt);
+
+            // 2. Verify password hash on PostgreSQL server (with direct fallback)
+            bool isVerified = false;
+            string finalTenant = LocalSettingsService.NormalizeTenantId(resolvedTenant);
+            string finalUsername = resolvedUsername;
+
+            try
+            {
+                var verifyRes = await _supabaseClient.RpcAsync("verify_user_login_v2", new
                 {
-                    retryCount++;
-                    ErrorMessage = $"Veritabanı meşgul, deneme {retryCount}/3...";
-                    await Task.Delay(2000);
-                    
-                    if (retryCount >= 3)
+                    p_identifier = identifier,
+                    p_password_hash = computedHash,
+                    p_tenant_id = string.IsNullOrWhiteSpace(resolvedTenant) ? (string?)null : resolvedTenant
+                }, idempotentRetry: true).ConfigureAwait(false);
+
+                if (SupabaseDataClient.GetBool(verifyRes, "success"))
+                {
+                    finalTenant = LocalSettingsService.NormalizeTenantId(
+                        SupabaseDataClient.GetString(verifyRes, "tenant_id", resolvedTenant));
+                    finalUsername = SupabaseDataClient.GetString(verifyRes, "username", resolvedUsername);
+                    userId = SupabaseDataClient.GetString(verifyRes, "user_id", userId);
+                    string sessionToken = SupabaseDataClient.GetString(verifyRes, "session_token");
+                    if (!string.IsNullOrWhiteSpace(sessionToken))
                     {
-                        ErrorMessage = $"Veritabanı kilitlendi. Lütfen bilgisayarı yeniden başlatmayı veya 'Ermay' işlemlerini sonlandırmayı deneyin. (Hata: {ex.Message})";
-                        break;
+                        _supabaseClient.SessionToken = sessionToken;
                     }
-                }
-                catch (Exception ex)
-                {
-                    ErrorMessage = "Giriş hatası: " + ex.Message;
-                    if (ex.InnerException != null) ErrorMessage += " -> " + ex.InnerException.Message;
-                    break;
+                    isVerified = true;
                 }
             }
+            catch
+            {
+                // Fall back to direct comparison if verify_user_login_v2 RPC is not in schema cache
+            }
+
+            if (!isVerified)
+            {
+                if (!string.IsNullOrEmpty(expectedHash) && string.Equals(computedHash, expectedHash, StringComparison.Ordinal))
+                {
+                    isVerified = true;
+                }
+                else
+                {
+                    // If expectedHash was not fetched yet, fetch and compare
+                    var checkFilter = $"or=(username.ilike.{Uri.EscapeDataString(identifier)},kullanici_adi.ilike.{Uri.EscapeDataString(identifier)},email.ilike.{Uri.EscapeDataString(identifier)},eposta.ilike.{Uri.EscapeDataString(identifier)})&is_deleted=is.false";
+                    var checkRows = await _supabaseClient.QueryRawAsync("kullanicilar", checkFilter, select: "*", order: null, pageSize: 1).ConfigureAwait(false);
+                    if (checkRows != null && checkRows.Count > 0)
+                    {
+                        var row = checkRows[0];
+                        var storedHash = SupabaseDataClient.GetString(row, "password_hash");
+                        if (string.IsNullOrEmpty(storedHash)) storedHash = SupabaseDataClient.GetString(row, "sifre");
+                        if (string.Equals(computedHash, storedHash, StringComparison.Ordinal))
+                        {
+                            isVerified = true;
+                            userId = SupabaseDataClient.GetString(row, "id", userId);
+                        }
+                    }
+                }
+            }
+
+            if (!isVerified)
+            {
+                ErrorMessage = "Hatalı kullanıcı adı/e-posta veya şifre.";
+                return;
+            }
+
+            _supabaseClient.CurrentTenantId = finalTenant;
+            _settings.SaveTenantId(finalTenant);
+
+            Username = finalUsername;
+            SaveCredentials();
+
+            // Transparently upgrade legacy SHA-256 user passwords to PBKDF2-SHA256
+            if (!isPbkdf2 && !string.IsNullOrWhiteSpace(userId))
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var newSalt = AuthService.GenerateSalt();
+                        var newHash = AuthService.HashPassword(trimmedPassword, newSalt);
+                        await _supabaseClient.RpcAsync("change_user_password", new
+                        {
+                            p_user_id = userId,
+                            p_old_password_hash = computedHash,
+                            p_new_password_hash = newHash,
+                            p_new_password_salt = newSalt,
+                            p_tenant_id = finalTenant
+                        }, idempotentRetry: false).ConfigureAwait(false);
+                    }
+                    catch { }
+                });
+            }
+
+            _ = ApplyPendingSetupProfileAsync();
+            _onLoginSuccess?.Invoke(finalUsername);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Giriş hatası: " + ex.Message;
+            if (ex.InnerException != null) ErrorMessage += " -> " + ex.InnerException.Message;
         }
         finally
         {
@@ -743,12 +718,11 @@ public partial class LoginViewModel : ViewModelBase
 
     private string GenerateTempPassword()
     {
-        var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        var random = new Random();
+        const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
         var result = new char[8];
         for (int i = 0; i < result.Length; i++)
         {
-            result[i] = chars[random.Next(chars.Length)];
+            result[i] = chars[RandomNumberGenerator.GetInt32(chars.Length)];
         }
         return new string(result);
     }
@@ -756,35 +730,39 @@ public partial class LoginViewModel : ViewModelBase
     [RelayCommand]
     private async Task SendResetCodeAsync()
     {
-        var username = string.IsNullOrWhiteSpace(ResetUsername) ? "admin" : ResetUsername.Trim().ToLower();
+        var username = string.IsNullOrWhiteSpace(ResetUsername) ? "admin" : ResetUsername.Trim().ToLowerInvariant();
         try
         {
             IsBusy = true;
             ErrorMessage = "";
             SuccessMessage = "";
-            var conn = _dbService.GetGlobalConnection();
-            var user = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username == username);
-            if (user == null)
+
+            var userRow = await FindRemoteUserAsync(username);
+            if (userRow == null)
             {
-                ErrorMessage = "Girdiğiniz kullanıcı adına ait hesap bulunamadı.";
+                ErrorMessage = "Girdiğiniz kullanıcı adı veya e-postaya ait hesap bulunamadı.";
                 return;
             }
-            if (string.IsNullOrWhiteSpace(user.Email))
+
+            string userTenant = LocalSettingsService.NormalizeTenantId(SupabaseDataClient.GetString(userRow.Value, "tenant_id"));
+            _supabaseClient.CurrentTenantId = userTenant;
+            string userEmail = SupabaseDataClient.GetFirstString(userRow.Value, "email", "eposta");
+
+            if (string.IsNullOrWhiteSpace(userEmail))
             {
                 ErrorMessage = "Bu kullanıcının e-posta adresi tanımlanmamış. Lütfen yöneticinizle iletişime geçin.";
                 return;
             }
 
-            var randomCode = new Random().Next(100000, 999999).ToString();
-            
-            string subject = "Ermay Muhasebe - Åifre Sıfırlama Doğrulama Kodu";
+            var randomCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+            string subject = "Ermay Muhasebe - Şifre Sıfırlama Doğrulama Kodu";
             string body = $@"Hesap şifrenizi sıfırlamak için doğrulama kodu talep ettiniz.
             
 Doğrulama Kodunuz: {randomCode}
 
 Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
 
-            var successMsg = await SendEmailAsync(user.Email.Trim(), subject, body);
+            var successMsg = await SendEmailAsync(userEmail.Trim(), subject, body);
 
             _generatedResetCode = randomCode;
             _generatedOneTimePassword = "";
@@ -809,35 +787,39 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
     [RelayCommand]
     private async Task SendResetCodeViaTelegramAsync()
     {
-        var username = string.IsNullOrWhiteSpace(ResetUsername) ? "admin" : ResetUsername.Trim().ToLower();
+        var username = string.IsNullOrWhiteSpace(ResetUsername) ? "admin" : ResetUsername.Trim().ToLowerInvariant();
         try
         {
             IsBusy = true;
             ErrorMessage = "";
             SuccessMessage = "";
-            var conn = _dbService.GetGlobalConnection();
-            var user = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username == username);
-            if (user == null)
+
+            var userRow = await FindRemoteUserAsync(username);
+            if (userRow == null)
             {
                 ErrorMessage = "Girdiğiniz kullanıcı adına ait hesap bulunamadı.";
                 return;
             }
-            if (string.IsNullOrWhiteSpace(user.TelegramChatId))
+
+            string userTenant = LocalSettingsService.NormalizeTenantId(SupabaseDataClient.GetString(userRow.Value, "tenant_id"));
+            _supabaseClient.CurrentTenantId = userTenant;
+            string chatId = SupabaseDataClient.GetString(userRow.Value, "telegram_chat_id");
+
+            if (string.IsNullOrWhiteSpace(chatId))
             {
                 ErrorMessage = "Bu kullanıcının Telegram Chat ID bilgisi tanımlanmamış. Lütfen yöneticinizle iletişime geçin.";
                 return;
             }
 
-            var profil = await _dbService.GetFirmaProfiliAsync();
+            var profil = _uow != null ? await _uow.GetFirmaProfiliAsync() : null;
             if (string.IsNullOrWhiteSpace(profil?.TelegramBotToken))
             {
                 ErrorMessage = "Sistem Telegram Bot Token tanımlanmamış.";
                 return;
             }
 
-            var randomCode = new Random().Next(100000, 999999).ToString();
-            
-            await TelegramService.SendVerificationCodeAsync(profil.TelegramBotToken, user.TelegramChatId, randomCode);
+            var randomCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+            await TelegramService.SendVerificationCodeAsync(profil.TelegramBotToken, chatId, randomCode);
 
             _generatedResetCode = randomCode;
             _generatedOneTimePassword = "";
@@ -861,92 +843,39 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
 
     private async Task<string> SendEmailAsync(string toEmail, string subject, string body)
     {
-        var profil = await _dbService.GetFirmaProfiliAsync();
+        var profil = _uow != null ? await _uow.GetFirmaProfiliAsync() : null;
         bool smtpConfigured = profil != null && !string.IsNullOrWhiteSpace(profil.SmtpUser) && !string.IsNullOrWhiteSpace(profil.SmtpPass);
-        
-        // ÖNCE kullanıcının yapılandırdığı SMTP'yi dene
-        if (smtpConfigured)
+
+        if (!smtpConfigured)
         {
-            try
-            {
-                var host = !string.IsNullOrWhiteSpace(profil.SmtpHost) ? profil.SmtpHost : "smtp.gmail.com";
-                var port = profil.SmtpPort > 0 ? profil.SmtpPort : 587;
-                
-                using (var smtp = new System.Net.Mail.SmtpClient(host, port))
-                {
-                    smtp.EnableSsl = profil.SmtpSsl;
-                    smtp.Credentials = new System.Net.NetworkCredential(profil.SmtpUser.Trim(), profil.SmtpPass.Trim());
-                    smtp.DeliveryMethod = System.Net.Mail.SmtpDeliveryMethod.Network;
-                    smtp.Timeout = 8000;
-
-                    using (var msg = new System.Net.Mail.MailMessage())
-                    {
-                        msg.From = new System.Net.Mail.MailAddress(profil.SmtpUser.Trim(), "VK Ön Muhasebe");
-                        msg.To.Add(toEmail.Trim());
-                        msg.Subject = subject;
-                        msg.Body = body;
-                        msg.IsBodyHtml = false;
-
-                        await smtp.SendMailAsync(msg);
-                        System.Diagnostics.Debug.WriteLine($"[SendEmail] SMTP ile başarıyla gönderildi: {toEmail}");
-                        return $"6 haneli kod SMTP üzerinden {toEmail} adresine başarıyla gönderildi.";
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[SendEmail] SMTP Hatası: {ex.Message}");
-                throw new Exception($"SMTP Hatası: {ex.Message}");
-            }
+            throw new Exception("E-posta gönderilemedi: SMTP e-posta ayarlarınız yapılandırılmamış. Lütfen Ayarlar > E-Posta (SMTP) bölümünden kendi kurumsal/kişisel SMTP bilgilerinizi tanımlayın veya Telegram ile sıfırlama yöntemini kullanın.");
         }
 
-        // SMTP yapılandırılmamışsa FormSubmit (Fallback) dene
-        var formSubmitSuccess = await TryFormSubmitAsync(toEmail, subject, body);
-        if (formSubmitSuccess)
-        {
-            System.Diagnostics.Debug.WriteLine($"[SendEmail] FormSubmit ile başarıyla gönderildi: {toEmail}");
-            return $"DİKKAT: SMTP Ayarlarınız eksik! Kod yedek sistem ile ana yönetici e-postasına gönderildi.";
-        }
-
-        // Her ikisi de başarısızsa hata fırlat
-        throw new Exception("E-posta gönderilemedi: FormSubmit ve SMTP (varsa) denendi ama başarısız oldu. Lütfen SMTP ayarlarınızı kontrol edin veya daha sonra tekrar deneyin.");
-    }
-
-    private async Task<bool> TryFormSubmitAsync(string toEmail, string subject, string body)
-    {
         try
         {
-            using (var client = new HttpClient())
-            {
-                client.DefaultRequestHeaders.Accept.Clear();
-                client.DefaultRequestHeaders.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
-                client.Timeout = TimeSpan.FromSeconds(10);
+            var host = !string.IsNullOrWhiteSpace(profil!.SmtpHost) ? profil.SmtpHost : "smtp.gmail.com";
+            var port = profil.SmtpPort > 0 ? profil.SmtpPort : 587;
+            var smtpPass = AuthService.DecryptOrPlain(profil.SmtpPass).Trim();
 
-                var payload = new
-                {
-                    _subject = subject,
-                    message = body,
-                    _captcha = "false",
-                    _template = "table"
-                };
+            using var smtp = new System.Net.Mail.SmtpClient(host, port);
+            smtp.EnableSsl = profil.SmtpSsl;
+            smtp.Credentials = new System.Net.NetworkCredential(profil.SmtpUser.Trim(), smtpPass);
+            smtp.DeliveryMethod = System.Net.Mail.SmtpDeliveryMethod.Network;
+            smtp.Timeout = 8000;
 
-                var response = await client.PostAsJsonAsync($"https://formsubmit.co/ajax/{Uri.EscapeDataString(toEmail)}", payload);
-                if (response.IsSuccessStatusCode)
-                {
-                    return true;
-                }
-                else
-                {
-                    string errorResponse = await response.Content.ReadAsStringAsync();
-                    System.Diagnostics.Debug.WriteLine($"[SendEmail] FormSubmit hata: {response.StatusCode} - {errorResponse}");
-                    return false;
-                }
-            }
+            using var msg = new System.Net.Mail.MailMessage();
+            msg.From = new System.Net.Mail.MailAddress(profil.SmtpUser.Trim(), "VK Ön Muhasebe");
+            msg.To.Add(toEmail.Trim());
+            msg.Subject = subject;
+            msg.Body = body;
+            msg.IsBodyHtml = false;
+
+            await smtp.SendMailAsync(msg);
+            return $"6 haneli kod SMTP üzerinden {toEmail} adresine başarıyla gönderildi.";
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[SendEmail] FormSubmit exception: {ex.Message}");
-            return false;
+            throw new Exception($"SMTP Hatası: {ex.Message}");
         }
     }
 
@@ -965,26 +894,31 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
             return;
         }
 
-        var username = string.IsNullOrWhiteSpace(ResetUsername) ? "admin" : ResetUsername.Trim().ToLower();
+        var username = string.IsNullOrWhiteSpace(ResetUsername) ? "admin" : ResetUsername.Trim().ToLowerInvariant();
         try
         {
             IsBusy = true;
             ErrorMessage = "";
             SuccessMessage = "";
-            var conn = _dbService.GetGlobalConnection();
-            var user = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username == username);
-            if (user == null)
+
+            var userRow = await FindRemoteUserAsync(username);
+            if (userRow == null)
             {
                 ErrorMessage = "Kullanıcı bulunamadı.";
                 return;
             }
-            if (string.IsNullOrWhiteSpace(user.TelegramChatId))
+
+            string userTenant = LocalSettingsService.NormalizeTenantId(SupabaseDataClient.GetString(userRow.Value, "tenant_id"));
+            _supabaseClient.CurrentTenantId = userTenant;
+            string chatId = SupabaseDataClient.GetString(userRow.Value, "telegram_chat_id");
+
+            if (string.IsNullOrWhiteSpace(chatId))
             {
                 ErrorMessage = "Tek kullanımlık şifrenin gönderilebilmesi için Telegram Chat ID'nizin kayıtlı olması gerekmektedir.";
                 return;
             }
 
-            var profil = await _dbService.GetFirmaProfiliAsync();
+            var profil = _uow != null ? await _uow.GetFirmaProfiliAsync() : null;
             if (string.IsNullOrWhiteSpace(profil?.TelegramBotToken))
             {
                 ErrorMessage = "Telegram Bot Token yapılandırılmamış.";
@@ -992,13 +926,12 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
             }
 
             var otp = GenerateTempPassword();
-            
-            string message = $"ğŸ” <b>Ermay Muhasebe - Tek Kullanımlık Åifre</b>\n\n" +
-                             $"Doğrulama başarılı! Åifrenizi güncellemek için kullanacağınız tek kullanımlık şifreniz:\n\n" +
+            string message = $"🔑 <b>Ermay Muhasebe - Tek Kullanımlık Şifre</b>\n\n" +
+                             $"Doğrulama başarılı! Şifrenizi güncellemek için kullanacağınız tek kullanımlık şifreniz:\n\n" +
                              $"📌 <code>{otp}</code>\n\n" +
                              $"Lütfen bu şifreyi ve yeni şifrenizi ekrandaki alanlara girerek işlemi tamamlayın.";
 
-            await TelegramService.SendMessageAsync(profil.TelegramBotToken, user.TelegramChatId, message);
+            await TelegramService.SendMessageAsync(profil.TelegramBotToken, chatId, message);
 
             _generatedOneTimePassword = otp;
             IsResetCodeVerified = true;
@@ -1042,33 +975,58 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
             IsBusy = true;
             ErrorMessage = "";
             SuccessMessage = "";
-            var username = string.IsNullOrWhiteSpace(ResetUsername) ? "admin" : ResetUsername.Trim().ToLower();
-            var conn = _dbService.GetGlobalConnection();
-            var user = await conn.Table<Models.User>().FirstOrDefaultAsync(u => u.Username == username);
-            if (user != null)
+
+            var ident = string.IsNullOrWhiteSpace(ResetUsername) ? "admin" : ResetUsername.Trim().ToLowerInvariant();
+            var userRow = await FindRemoteUserAsync(ident);
+            if (userRow == null)
             {
-                var salt = AuthService.GenerateSalt();
-                user.Password = AuthService.HashPassword(trimmedNewPassword, salt);
-                user.PasswordSalt = salt;
-                await conn.UpdateAsync(user);
-                
-                SuccessMessage = $"'{user.Username}' şifresi başarıyla güncellendi. Yeni şifrenizle giriş yapabilirsiniz.";
-                
-                ShowResetPasswordPanel = false;
-                IsResetCodeSent = false;
-                IsResetCodeVerified = false;
-                ResetUsername = "";
-                ResetVerificationCode = "";
-                ResetOneTimePassword = "";
-                ResetNewPassword = "";
-                _generatedResetCode = "";
-                _generatedOneTimePassword = "";
-                OnPropertyChanged(nameof(ShowVerifyResetCodePanel));
+                ErrorMessage = "Kullanıcı bulunamadı.";
+                return;
             }
+
+            string targetUsername = SupabaseDataClient.GetFirstString(userRow.Value, "username", "kullanici_adi");
+            if (string.IsNullOrWhiteSpace(targetUsername)) targetUsername = ident;
+            string targetEmail = SupabaseDataClient.GetFirstString(userRow.Value, "email", "eposta");
+            string targetTenant = LocalSettingsService.NormalizeTenantId(SupabaseDataClient.GetString(userRow.Value, "tenant_id"));
+            string targetRole = SupabaseDataClient.GetFirstString(userRow.Value, "role", "rol");
+            if (string.IsNullOrWhiteSpace(targetRole)) targetRole = "Admin";
+
+            var salt = AuthService.GenerateSalt();
+            var hash = AuthService.HashPassword(trimmedNewPassword, salt);
+
+            var res = await _supabaseClient.RpcAsync("register_or_setup_user", new
+            {
+                p_kullanici_adi = targetUsername,
+                p_email = targetEmail,
+                p_sifre_hash = hash,
+                p_sifre_salt = salt,
+                p_ad_soyad = SupabaseDataClient.GetString(userRow.Value, "ad_soyad", targetUsername),
+                p_tenant_id = targetTenant,
+                p_role = targetRole,
+                p_factory_reset_password = ""
+            }, idempotentRetry: false, invalidateTables: new[] { "kullanicilar" });
+
+            if (!SupabaseDataClient.GetBool(res, "success", true))
+            {
+                ErrorMessage = SupabaseDataClient.GetString(res, "message", "Şifre güncellenemedi.");
+                return;
+            }
+
+            SuccessMessage = $"'{targetUsername}' şifresi başarıyla güncellendi. Yeni şifrenizle giriş yapabilirsiniz.";
+            ShowResetPasswordPanel = false;
+            IsResetCodeSent = false;
+            IsResetCodeVerified = false;
+            ResetUsername = "";
+            ResetVerificationCode = "";
+            ResetOneTimePassword = "";
+            ResetNewPassword = "";
+            _generatedResetCode = "";
+            _generatedOneTimePassword = "";
+            OnPropertyChanged(nameof(ShowVerifyResetCodePanel));
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Åifre güncellenirken hata oluştu: {ex.Message}";
+            ErrorMessage = $"Şifre güncellenirken hata oluştu: {ex.Message}";
         }
         finally
         {
@@ -1087,10 +1045,12 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
 
         try
         {
-            var cleanBase = CloudSyncService.CleanSupabaseUrl(_dbService.SyncService?.Config?.BaseUrl);
+            var cfg = _settings.GetCloudConfig();
+            var cleanBase = string.IsNullOrWhiteSpace(cfg.BaseUrl) ? _supabaseClient.BaseUrl : cfg.BaseUrl.Trim().TrimEnd('/');
             if (string.IsNullOrWhiteSpace(cleanBase))
             {
-                cleanBase = CloudConfig.DefaultSupabaseUrl;
+                ErrorMessage = "Supabase sunucu adresi yapılandırılmamış.";
+                return;
             }
 
             int port = 54328;
@@ -1101,7 +1061,6 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
             listener.Prefixes.Add($"http://localhost:{port}/");
             listener.Start();
 
-            // Tarayıcıyı aç
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = authUrl,
@@ -1119,8 +1078,7 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
             {
                 var contextTask = listener.GetContextAsync();
                 var completedTask = await Task.WhenAny(contextTask, Task.Delay(TimeSpan.FromSeconds(90), cts.Token));
-
-                if (completedTask != contextTask) break; // Timeout
+                if (completedTask != contextTask) break;
 
                 var context = await contextTask;
                 var req = context.Request;
@@ -1146,38 +1104,17 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
                         try { authErrorMessage = Uri.UnescapeDataString(authErrorMessage); } catch { break; }
                     }
 
-                    string extraHint = authErrorMessage.Contains("Unable to exchange external code") 
-                        ? "<div style='margin-top:12px; font-size:12px; color:#fcd34d; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:6px; padding:8px;'><strong>Yapılandırma Uyuşmazlığı:</strong> Supabase ile Google Cloud Console arasındaki 'Client Secret' veya 'Authorized redirect URIs' (https://fqgbdymffknglqeqoogt.supabase.co/auth/v1/callback) uyuşmuyor.</div>" 
+                    string extraHint = authErrorMessage.Contains("Unable to exchange external code")
+                        ? "<div style='margin-top:12px; font-size:12px; color:#fcd34d; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:6px; padding:8px;'><strong>Yapılandırma Uyuşmazlığı:</strong> Supabase ile Google Cloud Console arasındaki 'Client Secret' veya 'Authorized redirect URIs' uyuşmuyor.</div>"
                         : "";
 
                     string errorHtml = $@"<!DOCTYPE html>
 <html>
-<head>
-    <meta charset='utf-8'>
-    <title>Giriş Başarısız</title>
-    <style>
-        body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }}
-        .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 36px; max-width: 480px; width: 90%; text-align: center; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5); }}
-        .icon {{ width: 56px; height: 56px; line-height: 56px; background: rgba(239, 68, 68, 0.15); border-radius: 50%; color: #ef4444; font-size: 28px; margin: 0 auto 20px; }}
-        h2 {{ margin: 0 0 10px; font-size: 22px; color: #f8fafc; }}
-        p {{ color: #94a3b8; font-size: 14px; margin: 0 0 20px; line-height: 1.5; }}
-        .err-box {{ background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 8px; padding: 12px; color: #fca5a5; font-size: 13px; word-break: break-word; text-align: left; font-family: monospace; }}
-        .btn {{ margin-top: 24px; display: inline-block; background: #334155; color: #f8fafc; padding: 10px 24px; border-radius: 8px; text-decoration: none; font-size: 14px; cursor: pointer; border: none; }}
-        .btn:hover {{ background: #475569; }}
-    </style>
+<head><meta charset='utf-8'><title>Giriş Başarısız</title>
+<style>body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }} .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 36px; max-width: 480px; width: 90%; text-align: center; }} .err-box {{ background: rgba(239, 68, 68, 0.1); border-radius: 8px; padding: 12px; color: #fca5a5; font-size: 13px; word-break: break-word; text-align: left; font-family: monospace; }}</style>
 </head>
-<body>
-    <div class='card'>
-        <div class='icon'>✕</div>
-        <h2>Google ile Giriş Başarısız</h2>
-        <p>Kimlik doğrulama sırasında bir hata oluştu. Lütfen bu sekmeyi kapatıp masaüstü programına dönün.</p>
-        <div class='err-box'><strong>Hata Detayı:</strong> {System.Net.WebUtility.HtmlEncode(authErrorMessage)}</div>
-        {extraHint}
-        <button class='btn' onclick='window.close()'>Pencereyi Kapat</button>
-    </div>
-</body>
-</html>";
-                    var buffer = System.Text.Encoding.UTF8.GetBytes(errorHtml);
+<body><div class='card'><h2>Google ile Giriş Başarısız</h2><div class='err-box'>{System.Net.WebUtility.HtmlEncode(authErrorMessage)}</div>{extraHint}</div></body></html>";
+                    var buffer = Encoding.UTF8.GetBytes(errorHtml);
                     res.ContentType = "text/html; charset=utf-8";
                     res.ContentLength64 = buffer.Length;
                     await res.OutputStream.WriteAsync(buffer, 0, buffer.Length);
@@ -1191,28 +1128,10 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
                 {
                     accessToken = token;
                     string successHtml = @"<!DOCTYPE html>
-<html>
-<head>
-    <meta charset='utf-8'>
-    <title>Giriş Başarılı</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
-        .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 36px; max-width: 480px; width: 90%; text-align: center; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5); }
-        .icon { width: 56px; height: 56px; line-height: 56px; background: rgba(16, 185, 129, 0.15); border-radius: 50%; color: #10b981; font-size: 28px; margin: 0 auto 20px; }
-        h2 { margin: 0 0 10px; font-size: 22px; color: #f8fafc; }
-        p { color: #94a3b8; font-size: 14px; margin: 0 0 20px; line-height: 1.5; }
-    </style>
-</head>
-<body>
-    <div class='card'>
-        <div class='icon'>✓</div>
-        <h2>Giriş Başarılı!</h2>
-        <p>VK Ön Muhasebe'ye başarıyla bağlandınız. Bu sekme birazdan otomatik olarak kapatılacaktır...</p>
-    </div>
-    <script>setTimeout(function(){ window.close(); }, 2000);</script>
-</body>
-</html>";
-                    var buffer = System.Text.Encoding.UTF8.GetBytes(successHtml);
+<html><head><meta charset='utf-8'><title>Giriş Başarılı</title>
+<style>body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; } .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 36px; max-width: 480px; width: 90%; text-align: center; }</style>
+</head><body><div class='card'><h2>Giriş Başarılı!</h2><p>VK Ön Muhasebe'ye bağlandınız. Bu sekme kapatılıyor...</p></div><script>setTimeout(function(){ window.close(); }, 2000);</script></body></html>";
+                    var buffer = Encoding.UTF8.GetBytes(successHtml);
                     res.ContentType = "text/html; charset=utf-8";
                     res.ContentLength64 = buffer.Length;
                     await res.OutputStream.WriteAsync(buffer, 0, buffer.Length);
@@ -1222,26 +1141,8 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
                 }
                 else
                 {
-                    string redirectHtml = @"<!DOCTYPE html>
-<html>
-<head>
-    <meta charset='utf-8'>
-    <title>Kimlik Doğrulanıyor...</title>
-    <script>
-        if (window.location.hash) {
-            window.location.href = '/auth/token?' + window.location.hash.substring(1);
-        } else if (window.location.search) {
-            window.location.href = '/auth/token' + window.location.search;
-        } else {
-            document.body.innerText = 'Kimlik doğrulama bilgisi bulunamadı.';
-        }
-    </script>
-</head>
-<body style='font-family: sans-serif; text-align: center; padding: 50px; background: #0f172a; color: #94a3b8;'>
-    Giriş onaylanıyor, lütfen bekleyin...
-</body>
-</html>";
-                    var buffer = System.Text.Encoding.UTF8.GetBytes(redirectHtml);
+                    string redirectHtml = @"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Kimlik Doğrulanıyor...</title><script>if (window.location.hash) { window.location.href = '/auth/token?' + window.location.hash.substring(1); } else if (window.location.search) { window.location.href = '/auth/token' + window.location.search; } else { document.body.innerText = 'Kimlik doğrulama bilgisi bulunamadı.'; }</script></head><body>Giriş onaylanıyor...</body></html>";
+                    var buffer = Encoding.UTF8.GetBytes(redirectHtml);
                     res.ContentType = "text/html; charset=utf-8";
                     res.ContentLength64 = buffer.Length;
                     await res.OutputStream.WriteAsync(buffer, 0, buffer.Length);
@@ -1253,16 +1154,15 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
 
             if (!string.IsNullOrEmpty(accessToken))
             {
-                using var client = new System.Net.Http.HttpClient();
+                using var client = new HttpClient();
                 client.DefaultRequestHeaders.Add("Authorization", $"Bearer {accessToken}");
-                var apiKey = _dbService.SyncService?.Config?.AuthSecret ?? CloudConfig.DefaultSupabaseKey;
-                client.DefaultRequestHeaders.Add("apikey", apiKey);
+                client.DefaultRequestHeaders.Add("apikey", cfg.AuthSecret);
 
                 var userRes = await client.GetAsync($"{cleanBase}/auth/v1/user");
                 if (userRes.IsSuccessStatusCode)
                 {
                     var userJson = await userRes.Content.ReadAsStringAsync();
-                    using var doc = System.Text.Json.JsonDocument.Parse(userJson);
+                    using var doc = JsonDocument.Parse(userJson);
                     if (doc.RootElement.TryGetProperty("email", out var emailProp))
                     {
                         userEmail = emailProp.GetString();
@@ -1273,193 +1173,39 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
             if (!string.IsNullOrEmpty(userEmail))
             {
                 var cleanEmail = userEmail.Trim().ToLowerInvariant();
-                var cleanTenant = System.Text.RegularExpressions.Regex.Replace(cleanEmail, @"[^a-z0-9]", "_").Trim('_');
-                var tenantId = $"tenant_{cleanTenant}";
+                var existing = await FindRemoteUserAsync(cleanEmail);
+                string resolvedTenant = existing != null
+                    ? LocalSettingsService.NormalizeTenantId(SupabaseDataClient.GetString(existing.Value, "tenant_id"))
+                    : Constants.DefaultEnterpriseTenant;
+                string resolvedUsername = existing != null
+                    ? SupabaseDataClient.GetFirstString(existing.Value, "username", "kullanici_adi")
+                    : cleanEmail;
+                if (string.IsNullOrWhiteSpace(resolvedUsername)) resolvedUsername = cleanEmail;
 
-                var conn = _dbService.GetGlobalConnection();
-                await conn.CreateTableAsync<Models.User>();
-
-                // Sistemdeki asıl yerel kullanıcıyı bul (Admin rolündeki kurulum kullanıcısı veya ilk kullanıcı)
-                var localUsers = await conn.Table<Models.User>().ToListAsync();
-                var initialAdmin = localUsers.FirstOrDefault(u => u.Role == "Admin" || u.Role == "Yönetici") ?? localUsers.FirstOrDefault();
-
-                // Kurulumda belirlenen yetkili Google e-postasını bul
-                string? expectedEmail = null;
-                try
+                if (existing == null)
                 {
-                    var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                    var scPath = System.IO.Path.Combine(configDir, "setup_config.json");
-                    var suPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
-                    var cfgFile = System.IO.File.Exists(scPath) ? scPath : (System.IO.File.Exists(suPath) ? suPath : null);
-                    if (cfgFile != null)
-                    {
-                        var cfgJson = await System.IO.File.ReadAllTextAsync(cfgFile);
-                        using var cfgDoc = System.Text.Json.JsonDocument.Parse(cfgJson);
-                        if (cfgDoc.RootElement.TryGetProperty("Users", out var uArr) && uArr.ValueKind == System.Text.Json.JsonValueKind.Array)
-                        {
-                            foreach (var uEl in uArr.EnumerateArray())
-                            {
-                                if (uEl.TryGetProperty("Email", out var emEl))
-                                {
-                                    var emStr = emEl.GetString()?.Trim().ToLowerInvariant();
-                                    if (!string.IsNullOrEmpty(emStr) && !emStr.EndsWith("@ermay.local"))
-                                    {
-                                        expectedEmail = emStr;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                catch { }
-
-                if (string.IsNullOrEmpty(expectedEmail) && initialAdmin != null && !string.IsNullOrEmpty(initialAdmin.Email) && !initialAdmin.Email.EndsWith("@ermay.local"))
-                {
-                    expectedEmail = initialAdmin.Email.Trim().ToLowerInvariant();
-                }
-
-                // Giriş yapılan doğrulanmış Google hesabı aktif hesap olarak kabul edilir
-                expectedEmail = cleanEmail;
-
-                Models.User userToLogin;
-
-                if (initialAdmin == null)
-                {
-                    try
-                    {
-                        var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                        var scPath = System.IO.Path.Combine(configDir, "setup_config.json");
-                        var suPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
-                        var cfgFile = System.IO.File.Exists(scPath) ? scPath : (System.IO.File.Exists(suPath) ? suPath : null);
-                        if (cfgFile != null)
-                        {
-                            var cfgJson = await System.IO.File.ReadAllTextAsync(cfgFile);
-                            using var cfgDoc = System.Text.Json.JsonDocument.Parse(cfgJson);
-                            if (cfgDoc.RootElement.TryGetProperty("Users", out var uArr) && uArr.ValueKind == System.Text.Json.JsonValueKind.Array && uArr.GetArrayLength() > 0)
-                            {
-                                var firstUser = uArr[0];
-                                var setupUsername = firstUser.GetProperty("Username").GetString()?.Trim();
-                                var setupPassword = firstUser.GetProperty("Password").GetString()?.Trim();
-                                if (!string.IsNullOrEmpty(setupUsername))
-                                {
-                                    var salt = AuthService.GenerateSalt();
-                                    initialAdmin = new Models.User
-                                    {
-                                        Username = setupUsername.ToLower(),
-                                        Email = cleanEmail,
-                                        Role = "Admin",
-                                        PasswordSalt = salt,
-                                        Password = !string.IsNullOrEmpty(setupPassword) ? AuthService.HashPassword(setupPassword, salt) : AuthService.HashPassword(Guid.NewGuid().ToString("N"), salt),
-                                        TenantId = tenantId,
-                                        CreatedAt = DateTime.UtcNow
-                                    };
-                                    await conn.InsertAsync(initialAdmin);
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-
-                if (initialAdmin != null)
-                {
-                    // Kurulumda belirlenen kullanıcıyı Google hesabı ile birebir birleştir ve kilitle
-                    initialAdmin.Email = cleanEmail;
-                    initialAdmin.TenantId = tenantId;
-                    initialAdmin.Role = "Admin";
-                    await conn.UpdateAsync(initialAdmin);
-                    try { if (_dbService.SyncService != null) await _dbService.SyncService.SyncUserAsync(initialAdmin); } catch { }
-                    userToLogin = initialAdmin;
-
-                    // Eğer veritabanında geçmişten kalan duplicate Google e-posta kullanıcıları varsa temizle
-                    var duplicates = localUsers.Where(u => u.Id != initialAdmin.Id && (u.Username == cleanEmail || u.Email == cleanEmail)).ToList();
-                    foreach (var dup in duplicates)
-                    {
-                        try { await conn.DeleteAsync(dup); } catch { }
-                    }
-
-                    // setup_config.json dosyasını da bu doğrulanmış Google hesabı ile kalıcı olarak kilitle
-                    try
-                    {
-                        var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                        var scPath = System.IO.Path.Combine(configDir, "setup_config.json");
-                        var suPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
-                        foreach (var path in new[] { scPath, suPath })
-                        {
-                            if (System.IO.File.Exists(path))
-                            {
-                                var json = await System.IO.File.ReadAllTextAsync(path);
-                                var node = System.Text.Json.Nodes.JsonNode.Parse(json);
-                                if (node != null)
-                                {
-                                    if (node["Users"] is System.Text.Json.Nodes.JsonArray arr && arr.Count > 0)
-                                    {
-                                        arr[0]!["Email"] = cleanEmail;
-                                        arr[0]!["TenantId"] = tenantId;
-                                    }
-                                    node["GoogleEmail"] = cleanEmail;
-                                    node["TenantId"] = tenantId;
-                                    await System.IO.File.WriteAllTextAsync(path, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-                else
-                {
-                    // Yerelde hiç kullanıcı yoksa Google hesabıyla yeni bir kullanıcı oluştur
                     var salt = AuthService.GenerateSalt();
-                    userToLogin = new Models.User
+                    var randomPassHash = AuthService.HashPassword(Guid.NewGuid().ToString("N"), salt);
+                    await _supabaseClient.RpcAsync("register_or_setup_user", new
                     {
-                        Username = cleanEmail,
-                        Email = cleanEmail,
-                        Role = "Admin",
-                        PasswordSalt = salt,
-                        Password = AuthService.HashPassword(Guid.NewGuid().ToString("N"), salt),
-                        TenantId = tenantId,
-                        CreatedAt = DateTime.UtcNow
-                    };
-                    await conn.InsertAsync(userToLogin);
-                    try { if (_dbService.SyncService != null) await _dbService.SyncService.SyncUserAsync(userToLogin); } catch { }
+                        p_kullanici_adi = resolvedUsername,
+                        p_email = cleanEmail,
+                        p_sifre_hash = randomPassHash,
+                        p_sifre_salt = salt,
+                        p_ad_soyad = resolvedUsername,
+                        p_tenant_id = resolvedTenant,
+                        p_role = "Admin",
+                        p_factory_reset_password = _hasPendingFactoryPass ? _pendingFactoryResetPass : ""
+                    }, idempotentRetry: true, invalidateTables: new[] { "kullanicilar" });
                 }
 
-                // Veritabanı servisini bu birleştirilmiş kullanıcı tenant'ına bağla
-                _dbService.CurrentTenantId = userToLogin.TenantId ?? tenantId;
+                _supabaseClient.CurrentTenantId = resolvedTenant;
+                _settings.SaveTenantId(resolvedTenant);
 
-                // Kurulumdaki FactoryResetPassword'ü bu Google tenant'ının şirket profiline kesin olarak eşitle
-                try
-                {
-                    var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                    var setupPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
-                    var permPath = System.IO.Path.Combine(configDir, "setup_config.json");
-                    var fileToRead = System.IO.File.Exists(setupPath) ? setupPath : (System.IO.File.Exists(permPath) ? permPath : null);
-                    if (fileToRead != null)
-                    {
-                        var json = await System.IO.File.ReadAllTextAsync(fileToRead);
-                        using var doc = System.Text.Json.JsonDocument.Parse(json);
-                        if (doc.RootElement.TryGetProperty("FactoryResetPassword", out var frpElem) && frpElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                        {
-                            var frp = frpElem.GetString()?.Trim();
-                            if (!string.IsNullOrEmpty(frp))
-                            {
-                                var profil = await _dbService.GetFirmaProfiliAsync();
-                                if (profil != null && (string.IsNullOrEmpty(profil.FactoryResetPassword) || profil.FactoryResetPassword != frp))
-                                {
-                                    profil.FactoryResetPassword = frp;
-                                    await _dbService.SaveFirmaProfiliAsync(profil);
-                                }
-                            }
-                        }
-                    }
-                }
-                catch { }
-
-                Username = userToLogin.Username ?? "";
+                Username = resolvedUsername;
                 if (RememberMe)
                 {
-                    SaveGoogleCredentials(userToLogin.Username ?? cleanEmail, userToLogin.Email ?? cleanEmail);
+                    SaveGoogleCredentials(resolvedUsername, cleanEmail);
                 }
                 else
                 {
@@ -1467,26 +1213,15 @@ Lütfen bu kodu sisteme girerek doğrulamayı tamamlayın.";
                     if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
                 }
 
-                SuccessMessage = $"Hoş geldiniz, {userToLogin.Username}!";
-                _onLoginSuccess?.Invoke(userToLogin.Username);
+                _ = ApplyPendingSetupProfileAsync();
+                SuccessMessage = $"Hoş geldiniz, {resolvedUsername}!";
+                _onLoginSuccess?.Invoke(resolvedUsername);
             }
             else
             {
-                if (!string.IsNullOrEmpty(authErrorMessage))
-                {
-                    if (authErrorMessage.Contains("Unable to exchange external code"))
-                    {
-                        ErrorMessage = "Google ile giriş başarısız: Supabase ile Google OAuth yapılandırması uyuşmuyor. Lütfen Google Cloud Console'daki 'Yetkili yönlendirme URI'leri' (https://fqgbdymffknglqeqoogt.supabase.co/auth/v1/callback) veya Supabase'deki 'Client Secret' anahtarını kontrol ediniz.";
-                    }
-                    else
-                    {
-                        ErrorMessage = $"Google ile giriş başarısız: {authErrorMessage}";
-                    }
-                }
-                else
-                {
-                    ErrorMessage = "Google ile giriş zaman aşımına uğradı veya tamamlanamadı.";
-                }
+                ErrorMessage = !string.IsNullOrEmpty(authErrorMessage)
+                    ? $"Google ile giriş başarısız: {authErrorMessage}"
+                    : "Google ile giriş zaman aşımına uğradı veya tamamlanamadı.";
                 SuccessMessage = "";
             }
         }

@@ -5,7 +5,7 @@
              xmlns:vm="clr-namespace:ErmayMuhasebe.Avalonia.ViewModels;assembly=ErmayMuhasebe.Avalonia"
              xmlns:ic="using:FluentIcons.Avalonia.Fluent"
              xmlns:conv="using:ErmayMuhasebe.Avalonia.Converters"
-             mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="500"
+             mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="550"
              x:Class="ErmayMuhasebe.Avalonia.Views.CariSelectionDialog"
              x:DataType="vm:CariListViewModel">
 
@@ -13,60 +13,81 @@
         <conv:BakiyeToColorConverter x:Key="BakiyeToColorConverter"/>
     </UserControl.Resources>
 
-     <Grid Background="#CC000000">
-         <Border Background="#080A0C" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="12"
-                 Width="600" Height="500" VerticalAlignment="Center" HorizontalAlignment="Center" ClipToBounds="True">
-             <Grid RowDefinitions="Auto, *, Auto">
+     <Grid Background="{DynamicResource ModalOverlayBrush}">
+         <Border Background="{DynamicResource ModalBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12"
+                 MaxWidth="680" MaxHeight="520" Margin="20" HorizontalAlignment="Stretch" VerticalAlignment="Center" ClipToBounds="True">
+             <Grid RowDefinitions="Auto, Auto, *, Auto">
                  <!-- Header -->
-                 <Border Grid.Row="0" Background="#050607" Padding="20,15">
+                 <Border Grid.Row="0" Background="{DynamicResource ModalHeaderBgBrush}" Padding="20,15" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
                      <Grid ColumnDefinitions="*, Auto">
-                         <StackPanel Orientation="Horizontal" Spacing="10">
-                             <ic:SymbolIcon Symbol="PeopleSearch" FontSize="20" Foreground="#60A5FA"/>
-                             <TextBlock Text="Hesap Seçimi" FontSize="16" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                             <ic:SymbolIcon Symbol="PeopleSearch" FontSize="20" Foreground="#60A5FA" VerticalAlignment="Center"/>
+                             <TextBlock Text="{Binding CariSelectionTitle}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                          </StackPanel>
                          <Button Grid.Column="1" Command="{Binding CloseCariSelectionCommand}" 
-                                 Background="#0E1113" CornerRadius="15" Width="30" Height="30" Padding="0">
-                             <ic:SymbolIcon Symbol="Dismiss" FontSize="14" Foreground="#DDD"/>
+                                 Classes="IconButton" CornerRadius="8" Width="32" Height="32" Padding="0">
+                             <ic:SymbolIcon Symbol="Dismiss" FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}"/>
                          </Button>
+                     </Grid>
+                 </Border>
+
+                 <!-- Search and Filter Bar -->
+                 <Border Grid.Row="1" Background="{DynamicResource PanelBrush}" Padding="16,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                     <Grid ColumnDefinitions="*, 14, Auto">
+                         <!-- Search Box -->
+                         <TextBox Grid.Column="0" Text="{Binding CariSelectionSearchText}"
+                                  Watermark="Cari veya tedarikçi adı, kodu, yetkili ile ara..."
+                                  Height="34" CornerRadius="8" Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource InputBorderBrush}"
+                                  VerticalContentAlignment="Center" Padding="8,0">
+                             <TextBox.InnerLeftContent>
+                                 <ic:SymbolIcon Symbol="Search" FontSize="15" Foreground="#60A5FA" Margin="8,0,0,0"/>
+                             </TextBox.InnerLeftContent>
+                         </TextBox>
+
+                         <!-- Only Suppliers Checkbox -->
+                         <CheckBox Grid.Column="2" IsChecked="{Binding CariSelectionOnlySuppliers}"
+                                   Content="Sadece Tedarikçiler" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextBrush}" FontSize="12"/>
                      </Grid>
                  </Border>
                  
                  <!-- List -->
-                 <DataGrid Grid.Row="1" ItemsSource="{Binding FilteredCarilerForSelection}" AutoGenerateColumns="False" 
-                           IsReadOnly="True" GridLinesVisibility="Horizontal" Height="360"
-                           Background="#151515" RowBackground="Transparent" HeadersVisibility="Column"
+                 <DataGrid Grid.Row="2" ItemsSource="{Binding FilteredCarilerForSelection}" AutoGenerateColumns="False" 
+                           IsReadOnly="True" GridLinesVisibility="Horizontal"
+                           Background="{DynamicResource BackgroundBrush}" RowBackground="Transparent" HeadersVisibility="Column"
                            DoubleTapped="OnDoubleTapped">
                      <DataGrid.Columns>
                          <DataGridTemplateColumn Header="Tipi" Width="90">
                              <DataTemplate>
-                                 <Border CornerRadius="4" Padding="6,2" VerticalAlignment="Center" HorizontalAlignment="Left" Background="{Binding Grup, Converter={StaticResource CariTurToBrushConverter}}">
-                                     <TextBlock Text="{Binding Grup}" FontSize="10" Foreground="White" FontWeight="SemiBold"/>
+                                 <Border CornerRadius="4" Padding="6,2" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" Background="{Binding Grup, Converter={StaticResource CariTurToBrushConverter}}">
+                                     <TextBlock Text="{Binding Grup, Converter={StaticResource CariGrupToDisplayConverter}}" FontSize="10" Foreground="White" FontWeight="SemiBold"/>
                                  </Border>
                              </DataTemplate>
                          </DataGridTemplateColumn>
+                         <DataGridTextColumn Header="Cari Kodu" Binding="{Binding CariKod}" Width="110"/>
                          <DataGridTemplateColumn Header="Ünvan" Width="*">
                             <DataTemplate>
-                                <TextBlock Text="{Binding Unvan}" VerticalAlignment="Center" Margin="5,0" FontWeight="Medium"/>
+                                <TextBlock Text="{Binding Unvan}" VerticalAlignment="Center" Margin="5,0" FontWeight="Medium" Foreground="{DynamicResource TextBrush}"/>
                             </DataTemplate>
                          </DataGridTemplateColumn>
-                         <DataGridTemplateColumn Header="Bakiye" Width="120">
+                         <DataGridTemplateColumn Header="Bakiye" Width="110">
                             <DataTemplate>
                                 <TextBlock Text="{Binding Bakiye, StringFormat='N2'}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
                                            Foreground="{Binding Bakiye, Converter={StaticResource BakiyeToColorConverter}}" FontWeight="Bold"/>
                             </DataTemplate>
                          </DataGridTemplateColumn>
-                         <DataGridTemplateColumn Width="90">
+                         <DataGridTemplateColumn Width="85">
                              <DataTemplate>
                                  <Button Command="{Binding DataContext.SelectCariForTransactionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" 
                                          CommandParameter="{Binding .}"
-                                         Content="Seç" Padding="15,5" FontSize="11" CornerRadius="15" Height="30"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                                         Background="Transparent" BorderBrush="#60A5FA" BorderThickness="1" Foreground="#60A5FA">
-                                      <Button.Styles>
-                                          <Style Selector="Button:pointerover">
-                                              <Setter Property="Background" Value="#1A60A5FA"/>
-                                          </Style>
-                                      </Button.Styles>
+                                         Content="Seç" Padding="12,0" FontSize="11" CornerRadius="6" Height="28"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                         Background="#1A60A5FA" BorderBrush="#60A5FA" BorderThickness="1" Foreground="#60A5FA">
+                                       <Button.Styles>
+                                           <Style Selector="Button:pointerover">
+                                               <Setter Property="Background" Value="#3360A5FA"/>
+                                           </Style>
+                                       </Button.Styles>
                                  </Button>
                              </DataTemplate>
                          </DataGridTemplateColumn>
@@ -74,8 +95,21 @@
                  </DataGrid>
                  
                  <!-- Footer -->
-                 <Border Grid.Row="2" Background="#11FFFFFF" Padding="15">
-                     <Button Command="{Binding CloseCariSelectionCommand}" Content="Vazgeç" HorizontalAlignment="Right" Classes="SideButton Secondary" Width="100" Height="36" FontSize="12"/>
+                 <Border Grid.Row="3" Background="{DynamicResource ModalHeaderBgBrush}" Padding="16,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                     <Grid ColumnDefinitions="Auto, *, Auto">
+                         <!-- Clear Selection Button -->
+                         <Button Grid.Column="0" Command="{Binding ClearSelectedTedarikciCommand}" 
+                                 Classes="SideButton Danger" Height="34" CornerRadius="8" Padding="12,0" FontSize="12">
+                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                 <ic:SymbolIcon Symbol="DismissCircle" FontSize="15" VerticalAlignment="Center"/>
+                                 <TextBlock Text="Seçimi Kaldır / Temizle" VerticalAlignment="Center"/>
+                             </StackPanel>
+                         </Button>
+
+                         <!-- Cancel / Close Button -->
+                         <Button Grid.Column="2" Command="{Binding CloseCariSelectionCommand}" 
+                                 Content="Vazgeç" Classes="SideButton Secondary" Width="100" Height="34" FontSize="12" CornerRadius="8"/>
+                     </Grid>
                  </Border>
              </Grid>
          </Border>

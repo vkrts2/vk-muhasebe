@@ -1,12 +1,11 @@
-using SQLite;
 using System;
 
 namespace ErmayMuhasebe.Models
 {
     public class User : ITenantEntity
     {
-        [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
+        public string Uuid { get; set; } = string.Empty;
         public string TenantId { get; set; } = "default";
         public string? Username { get; set; }
         public string? Password { get; set; }
@@ -16,8 +15,6 @@ namespace ErmayMuhasebe.Models
         public string? Email { get; set; }
         public string? TelegramChatId { get; set; }
         public string? FirebaseAuthUid { get; set; }
-
-        [Ignore] // SQLite-net equivalent of NotMapped
         public string? TempPassword { get; set; }
     }
 }

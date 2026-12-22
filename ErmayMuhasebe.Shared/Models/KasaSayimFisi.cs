@@ -1,11 +1,9 @@
-using SQLite;
 using System;
 
 namespace ErmayMuhasebe.Models
 {
     public class KasaSayimFisi
     {
-        [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
         public string? FisNo { get; set; } // Missing
         public DateTime SayimTarihi { get; set; } // Missing

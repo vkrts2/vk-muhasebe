@@ -15,8 +15,6 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.collector" />
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" />
-    <PackageReference Include="SQLitePCLRaw.provider.e_sqlcipher" />
   </ItemGroup>
 
   <ItemGroup>

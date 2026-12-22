@@ -37,20 +37,83 @@
       </Style>
 
       <Style Selector="Button.DateFilterBtn">
-          <Setter Property="Background" Value="#1A2230"/>
-          <Setter Property="Foreground" Value="#CBD5E1"/>
-          <Setter Property="BorderBrush" Value="#2A384C"/>
+          <Setter Property="Height" Value="36"/>
+          <Setter Property="MinHeight" Value="36"/>
+          <Setter Property="Background" Value="{DynamicResource ControlSurfaceBrush}"/>
+          <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
           <Setter Property="BorderThickness" Value="1"/>
           <Setter Property="CornerRadius" Value="8"/>
-          <Setter Property="Padding" Value="14,8"/>
-          <Setter Property="FontSize" Value="13"/>
+          <Setter Property="Padding" Value="13,0"/>
+          <Setter Property="FontSize" Value="12.5"/>
           <Setter Property="FontWeight" Value="SemiBold"/>
+          <Setter Property="VerticalAlignment" Value="Center"/>
+          <Setter Property="VerticalContentAlignment" Value="Center"/>
+          <Setter Property="HorizontalContentAlignment" Value="Center"/>
           <Setter Property="Cursor" Value="Hand"/>
       </Style>
       <Style Selector="Button.DateFilterBtn:pointerover">
+          <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+          <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+      </Style>
+      <Style Selector="Button.DateFilterBtn.Active">
+          <Setter Property="Background" Value="#1D4ED8"/>
+          <Setter Property="Foreground" Value="White"/>
+          <Setter Property="BorderBrush" Value="#60A5FA"/>
+          <Setter Property="BorderThickness" Value="1.2"/>
+      </Style>
+      <Style Selector="Button.DateFilterBtn.Active:pointerover">
           <Setter Property="Background" Value="#2563EB"/>
           <Setter Property="Foreground" Value="White"/>
+          <Setter Property="BorderBrush" Value="#93C5FD"/>
+          <Setter Property="BorderThickness" Value="1.2"/>
+      </Style>
+
+      <Style Selector="Button.PdfThemeBtn">
+          <Setter Property="Height" Value="28"/>
+          <Setter Property="MinHeight" Value="0"/>
+          <Setter Property="Background" Value="Transparent"/>
+          <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+          <Setter Property="BorderBrush" Value="Transparent"/>
+          <Setter Property="BorderThickness" Value="1"/>
+          <Setter Property="CornerRadius" Value="6"/>
+          <Setter Property="Padding" Value="10,0"/>
+          <Setter Property="FontSize" Value="12"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+          <Setter Property="VerticalAlignment" Value="Center"/>
+          <Setter Property="VerticalContentAlignment" Value="Center"/>
+          <Setter Property="HorizontalContentAlignment" Value="Center"/>
+          <Setter Property="Cursor" Value="Hand"/>
+      </Style>
+      <Style Selector="Button.PdfThemeBtn:pointerover">
+          <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+          <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
+      </Style>
+      <Style Selector="Button.PdfThemeBtn.ActiveRed">
+          <Setter Property="Background" Value="#3B1219"/>
+          <Setter Property="Foreground" Value="#FCA5A5"/>
+          <Setter Property="BorderBrush" Value="#DC2626"/>
+          <Setter Property="BorderThickness" Value="1.2"/>
+      </Style>
+      <Style Selector="Button.PdfThemeBtn.ActiveRed:pointerover">
+          <Setter Property="Background" Value="#4C1620"/>
+          <Setter Property="Foreground" Value="#FECACA"/>
+          <Setter Property="BorderBrush" Value="#EF4444"/>
+          <Setter Property="BorderThickness" Value="1.2"/>
+      </Style>
+      <Style Selector="Button.PdfThemeBtn.ActiveNavy">
+          <Setter Property="Background" Value="#172554"/>
+          <Setter Property="Foreground" Value="#93C5FD"/>
           <Setter Property="BorderBrush" Value="#3B82F6"/>
+          <Setter Property="BorderThickness" Value="1.2"/>
+      </Style>
+      <Style Selector="Button.PdfThemeBtn.ActiveNavy:pointerover">
+          <Setter Property="Background" Value="#1E3A8A"/>
+          <Setter Property="Foreground" Value="#BFDBFE"/>
+          <Setter Property="BorderBrush" Value="#60A5FA"/>
+          <Setter Property="BorderThickness" Value="1.2"/>
       </Style>
   </UserControl.Styles>
 
@@ -72,16 +135,16 @@
                </TextBlock.Foreground>
             </TextBlock>
             <TextBlock Text="İşletme analizlerinizi tek noktadan profesyonelce yönetin." 
-                       FontSize="16" Foreground="#85FFFFFF" FontWeight="Medium"/>
+                       FontSize="16" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Medium"/>
           </StackPanel>
 
           <!-- Advanced Search Box with Precision Centering -->
-          <Border Grid.Column="1" Background="#080A0C" CornerRadius="12" BorderBrush="#33FFFFFF" BorderThickness="1.5" Height="48" VerticalAlignment="Center">
+          <Border Grid.Column="1" Background="{DynamicResource InputBgBrush}" CornerRadius="12" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1.5" Height="48" VerticalAlignment="Center">
              <Grid ColumnDefinitions="48, *">
                 <ic:SymbolIcon Grid.Column="0" Symbol="Search" Foreground="#60A5FA" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 <TextBox Grid.Column="1" Width="300" Watermark="Rapor adı ara..." 
                          Classes="SearchInput"
-                         Text="{Binding SearchString}" 
+                         Text="{Binding SearchString, UpdateSourceTrigger=PropertyChanged}" 
                          VerticalContentAlignment="Center" 
                          FontSize="15" Padding="0,0,20,0"
                          VerticalAlignment="Center">
@@ -94,47 +157,82 @@
         </Grid>
 
         <!-- Date Filter Toolbar -->
-        <Border Grid.Row="1" Margin="0,20,0,0" Background="#111622" CornerRadius="14" BorderBrush="#26334D" BorderThickness="1" Padding="14,10">
+        <Border Grid.Row="1" Margin="0,20,0,0" Background="{DynamicResource PanelBrush}" CornerRadius="12" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" Padding="14,10">
            <Grid ColumnDefinitions="Auto, *, Auto">
               <!-- Left: Quick Date Filters -->
-              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                 <Border Background="#1E293B" CornerRadius="8" Padding="10,6" Margin="0,0,6,0">
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                       <ic:SymbolIcon Symbol="Calendar" FontSize="16" Foreground="#60A5FA"/>
-                       <TextBlock Text="Dönem:" FontSize="13" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                    </StackPanel>
-                 </Border>
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="2,0,6,0">
+                    <ic:SymbolIcon Symbol="Calendar" FontSize="15" Foreground="#60A5FA" VerticalAlignment="Center"/>
+                    <TextBlock Text="Dönem:" FontSize="12.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                 </StackPanel>
 
                  <Button Content="Tümü" Classes="DateFilterBtn"
+                         Classes.Active="{Binding IsDateFilterAll}"
                          Command="{Binding SetDateFilterCommand}" CommandParameter="All"
                          ToolTip.Tip="Tüm zamanların verilerini listele"/>
                  <Button Content="Haftalık" Classes="DateFilterBtn"
+                         Classes.Active="{Binding IsDateFilterWeekly}"
                          Command="{Binding SetDateFilterCommand}" CommandParameter="Weekly"
                          ToolTip.Tip="Bu haftanın verilerini listele"/>
                  <Button Content="Aylık" Classes="DateFilterBtn"
+                         Classes.Active="{Binding IsDateFilterMonthly}"
                          Command="{Binding SetDateFilterCommand}" CommandParameter="Monthly"
                          ToolTip.Tip="Bu ayın verilerini listele"/>
                  <Button Content="Yıllık" Classes="DateFilterBtn"
+                         Classes.Active="{Binding IsDateFilterYearly}"
                          Command="{Binding SetDateFilterCommand}" CommandParameter="Yearly"
                          ToolTip.Tip="Bu yılın verilerini listele"/>
                  <Button Classes="DateFilterBtn"
+                         Classes.Active="{Binding IsDateFilterCustom}"
                          Command="{Binding OpenDateSelectionCommand}"
                          ToolTip.Tip="Özel başlangıç ve bitiş tarihi belirle">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                       <ic:SymbolIcon Symbol="Calendar" FontSize="15" Foreground="#38BDF8"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                       <ic:SymbolIcon Symbol="Calendar" FontSize="14" Foreground="#38BDF8" VerticalAlignment="Center"/>
                        <TextBlock Text="Özel Tarih..." VerticalAlignment="Center"/>
                     </StackPanel>
                  </Button>
               </StackPanel>
 
-              <!-- Right: Active Date Range Display -->
-              <Border Grid.Column="2" Background="#182234" CornerRadius="8" Padding="12,6" BorderBrush="#3B82F6" BorderThickness="1" VerticalAlignment="Center">
+              <!-- Right: PDF Theme Selector + Active Date Range Display -->
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" Margin="12,0,0,0">
                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <ic:SymbolIcon Symbol="CalendarClock" FontSize="16" Foreground="#38BDF8"/>
-                    <TextBlock Text="Seçili Aralık:" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding DateRangeText}" FontSize="13" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                    <TextBlock Text="PDF Tema:" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                    <Border Height="36" Background="{DynamicResource SolidPanelBrush}" CornerRadius="8" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" Padding="3" VerticalAlignment="Center">
+                       <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                          <Button Classes="PdfThemeBtn"
+                                  Classes.ActiveRed="{Binding IsSwissRedTheme}"
+                                  Command="{Binding SetReportThemeCommand}"
+                                  CommandParameter="SwissRed"
+                                  ToolTip.Tip="İsviçre Kırmızı &amp; Siyah denetim temasıyla PDF üret">
+                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border Width="8" Height="8" CornerRadius="4" Background="#DC2626" VerticalAlignment="Center"/>
+                                <TextBlock Text="Kırmızı" VerticalAlignment="Center"/>
+                             </StackPanel>
+                          </Button>
+                          <Button Classes="PdfThemeBtn"
+                                  Classes.ActiveNavy="{Binding IsAuditNavyTheme}"
+                                  Command="{Binding SetReportThemeCommand}"
+                                  CommandParameter="AuditNavy"
+                                  ToolTip.Tip="Denetim Lacivert &amp; Antrasit temasıyla PDF üret">
+                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border Width="8" Height="8" CornerRadius="4" Background="#2563EB" VerticalAlignment="Center"/>
+                                <TextBlock Text="Lacivert" VerticalAlignment="Center"/>
+                             </StackPanel>
+                          </Button>
+                       </StackPanel>
+                    </Border>
                  </StackPanel>
-              </Border>
+
+                 <Border Width="1" Height="22" Background="{DynamicResource ControlBorderBrush}" VerticalAlignment="Center"/>
+
+                 <Border Height="36" Background="#162563EB" CornerRadius="8" Padding="12,0" BorderBrush="#4D3B82F6" BorderThickness="1" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                       <ic:SymbolIcon Symbol="CalendarClock" FontSize="15" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                       <TextBlock Text="Seçili Aralık:" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                       <TextBlock Text="{Binding DateRangeText}" FontSize="12.5" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                    </StackPanel>
+                 </Border>
+              </StackPanel>
            </Grid>
         </Border>
       </Grid>
@@ -157,7 +255,7 @@
                           Padding="24">
                      <Border.Styles>
                         <Style Selector="Border:pointerover">
-                           <Setter Property="Background" Value="#252A32"/>
+                           <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
                            <Setter Property="BorderBrush" Value="#8060A5FA"/>
                            <Setter Property="BoxShadow" Value="0 10 30 0 #40000000"/>
                         </Style>
@@ -175,13 +273,13 @@
                            </Border>
                            <TextBlock Grid.Column="1" Text="{Binding Title}" 
                                       FontWeight="Black" VerticalAlignment="Center" 
-                                      FontSize="16" Foreground="White" 
+                                      FontSize="16" Foreground="{DynamicResource TextBrush}" 
                                       TextWrapping="Wrap" MaxLines="2"/>
                         </Grid>
                         
                         <!-- Description Section -->
                         <TextBlock Grid.Row="1" Text="{Binding Description}" 
-                                   FontSize="13" Foreground="#85FFFFFF" 
+                                   FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" 
                                    TextWrapping="Wrap" Margin="0,15,0,20" MaxLines="3" LineHeight="19"/>
                         
                         <!-- Footer Section -->
@@ -194,18 +292,18 @@
                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                <Button Command="{Binding $parent[ItemsControl].DataContext.RunReportCommand}" 
                                        CommandParameter="{Binding}"
-                                       Classes="Info" Width="50" Height="42" CornerRadius="21"
+                                       Classes="Info" Width="42" Height="38" CornerRadius="8" Padding="0"
                                        ToolTip.Tip="Raporu Görüntüle">
-                                  <ic:SymbolIcon Symbol="Open" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
+                                  <ic:SymbolIcon Symbol="Open" FontSize="18" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
                                </Button>
 
                                <Button Command="{Binding $parent[ItemsControl].DataContext.PrintReportCommand}" 
                                        CommandParameter="{Binding}"
-                                       Classes="Warning" Width="90" Height="42" CornerRadius="21">
-                                    <Grid ColumnDefinitions="Auto, Auto" HorizontalAlignment="Center">
-                                       <ic:SymbolIcon Symbol="Print" FontSize="18" Foreground="White" VerticalAlignment="Center"/> 
-                                       <TextBlock Grid.Column="1" Text="YAZDIR" FontSize="10" FontWeight="Black" 
-                                                  Foreground="White" VerticalAlignment="Center" Margin="8,1,0,0"/>
+                                       Classes="Warning" MinWidth="105" Height="38" CornerRadius="8" Padding="12,0">
+                                    <Grid ColumnDefinitions="Auto, Auto" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                       <ic:SymbolIcon Symbol="Print" FontSize="17" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/> 
+                                       <TextBlock Grid.Column="1" Text="YAZDIR" FontSize="11" FontWeight="Bold" 
+                                                  Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                     </Grid>
                                </Button>
                             </StackPanel>
@@ -219,17 +317,17 @@
     </Grid>
 
     <!-- CARI SELECTION OVERLAY -->
-    <Border IsVisible="{Binding IsCariSelectionVisible}" Background="#CC000000" ZIndex="100">
-       <Border Background="{DynamicResource PanelBrush}" Width="600" Height="500" CornerRadius="20" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="30">
+    <Border IsVisible="{Binding IsCariSelectionVisible}" Background="{DynamicResource ModalOverlayBrush}" ZIndex="100">
+       <Border Background="{DynamicResource PanelBrush}" MinWidth="500" MaxWidth="640" MinHeight="420" MaxHeight="520" Margin="24" CornerRadius="16" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="24">
           <Grid RowDefinitions="Auto, Auto, *">
-             <Grid ColumnDefinitions="*, Auto" Margin="0,0,0,20">
-                <TextBlock Text="Cari Hesap Seçiniz" FontSize="20" FontWeight="Black" Foreground="White" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Command="{Binding CloseCariSelectionCommand}" Classes="Danger" Width="32" Height="32" Padding="0" CornerRadius="16">
-                   <ic:SymbolIcon Symbol="Dismiss" FontSize="16" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
+             <Grid ColumnDefinitions="*, Auto" Margin="0,0,0,16">
+                <TextBlock Text="Cari Hesap Seçiniz" FontSize="19" FontWeight="Black" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                <Button Grid.Column="1" Command="{Binding CloseCariSelectionCommand}" Classes="IconButton" Width="32" Height="32" Padding="0" CornerRadius="8">
+                   <ic:SymbolIcon Symbol="Dismiss" FontSize="16" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
                 </Button>
              </Grid>
 
-             <Border Grid.Row="1" Background="#15FFFFFF" CornerRadius="12" Margin="0,0,0,20" Height="50">
+             <Border Grid.Row="1" Background="{DynamicResource SectionHeaderBrush}" CornerRadius="12" Margin="0,0,0,20" Height="50">
                 <TextBox Watermark="Ünvan veya kod ile ara..." 
                          Text="{Binding CariSearchTerm}" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" FontSize="15" Padding="15,0">
                    <TextBox.KeyBindings>
@@ -249,10 +347,10 @@
                                  HorizontalAlignment="Stretch" 
                                  HorizontalContentAlignment="Stretch"
                                  Margin="0,0,0,2">
-                            <Border Background="#0DFFFFFF" CornerRadius="6" Padding="12,4" BorderBrush="#05FFFFFF" BorderThickness="1">
+                            <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="6" Padding="12,4" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                                <Border.Styles>
                                   <Style Selector="Border:pointerover">
-                                     <Setter Property="Background" Value="#253040"/>
+                                     <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
                                      <Setter Property="BorderBrush" Value="#4060A5FA"/>
                                   </Style>
                                </Border.Styles>
@@ -263,17 +361,18 @@
                                   
                                   <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                      <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="{Binding Unvan}" FontWeight="Bold" FontSize="12" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="300"/>
-                                        <Border Background="{Binding Tur, Converter={StaticResource CariTurToBrushConverter}}" Opacity="0.15" CornerRadius="3" Padding="5,1" VerticalAlignment="Center">
-                                           <TextBlock Text="{Binding Tur, Converter={StaticResource CariTurToTextConverter}}" FontSize="7" FontWeight="Black" Foreground="{Binding Tur, Converter={StaticResource CariTurToBrushConverter}}"/>
-                                        </Border>
+                                        <TextBlock Text="{Binding Unvan}" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="300"/>
+                                        <Panel VerticalAlignment="Center">
+                                           <Border Background="{Binding Tur, Converter={StaticResource CariTurToBrushConverter}}" Opacity="0.18" CornerRadius="4"/>
+                                           <TextBlock Text="{Binding Tur, Converter={StaticResource CariTurToTextConverter}}" FontSize="9" FontWeight="Bold" Margin="6,2" Foreground="{Binding Tur, Converter={StaticResource CariTurToBrushConverter}}"/>
+                                        </Panel>
                                      </StackPanel>
-                                     <TextBlock Text="{Binding CariKod}" FontSize="9" Foreground="#44FFFFFF" Margin="0,0,0,0"/>
+                                     <TextBlock Text="{Binding CariKod}" FontSize="10" Foreground="#94A3B8" Margin="0,0,0,0"/>
                                   </StackPanel>
                                   
                                   <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
                                      <TextBlock Text="{Binding Bakiye, StringFormat={}{0:C2}}" FontWeight="Black" FontSize="12" Foreground="#60A5FA" HorizontalAlignment="Right"/>
-                                     <TextBlock Text="Bakiye" FontSize="7" Foreground="#30FFFFFF" HorizontalAlignment="Right" Margin="0,-1,0,0"/>
+                                     <TextBlock Text="Bakiye" FontSize="9" Foreground="#64748B" HorizontalAlignment="Right" Margin="0,-1,0,0"/>
                                   </StackPanel>
                                </Grid>
                             </Border>
@@ -287,40 +386,40 @@
      </Border>
 
     <!-- DATE SELECTION OVERLAY -->
-    <Border IsVisible="{Binding IsDateSelectionVisible}" Background="#CC000000" ZIndex="100">
-       <Border Background="{DynamicResource PanelBrush}" Width="450" CornerRadius="20" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="25">
+    <Border IsVisible="{Binding IsDateSelectionVisible}" Background="{DynamicResource ModalOverlayBrush}" ZIndex="100">
+       <Border Background="{DynamicResource PanelBrush}" Width="450" Margin="24" CornerRadius="16" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
           <StackPanel Spacing="20">
              <Grid ColumnDefinitions="*, Auto">
-                <TextBlock Text="Tarih Aralığı Seçiniz" FontSize="18" FontWeight="Black" Foreground="White" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Command="{Binding CloseDateSelectionCommand}" Classes="Danger" Width="32" Height="32" Padding="0" CornerRadius="16">
-                   <ic:SymbolIcon Symbol="Dismiss" FontSize="16" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
+                <TextBlock Text="Tarih Aralığı Seçiniz" FontSize="18" FontWeight="Black" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                <Button Grid.Column="1" Command="{Binding CloseDateSelectionCommand}" Classes="IconButton" Width="32" Height="32" Padding="0" CornerRadius="8">
+                   <ic:SymbolIcon Symbol="Dismiss" FontSize="16" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
                 </Button>
              </Grid>
 
              <!-- Quick Period Selectors inside overlay -->
              <Grid ColumnDefinitions="*, *, *, *">
-                 <Button Grid.Column="0" Content="Haftalık" Classes="DateFilterBtn" Margin="0,0,4,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                 <Button Grid.Column="0" Content="Haftalık" Classes="DateFilterBtn" Classes.Active="{Binding IsDateFilterWeekly}" Margin="0,0,4,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                          Command="{Binding SetDateFilterCommand}" CommandParameter="Weekly"/>
-                 <Button Grid.Column="1" Content="Aylık" Classes="DateFilterBtn" Margin="2,0,2,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                 <Button Grid.Column="1" Content="Aylık" Classes="DateFilterBtn" Classes.Active="{Binding IsDateFilterMonthly}" Margin="2,0,2,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                          Command="{Binding SetDateFilterCommand}" CommandParameter="Monthly"/>
-                 <Button Grid.Column="2" Content="Yıllık" Classes="DateFilterBtn" Margin="2,0,2,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                 <Button Grid.Column="2" Content="Yıllık" Classes="DateFilterBtn" Classes.Active="{Binding IsDateFilterYearly}" Margin="2,0,2,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                          Command="{Binding SetDateFilterCommand}" CommandParameter="Yearly"/>
-                 <Button Grid.Column="3" Content="Tümü" Classes="DateFilterBtn" Margin="4,0,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                 <Button Grid.Column="3" Content="Tümü" Classes="DateFilterBtn" Classes.Active="{Binding IsDateFilterAll}" Margin="4,0,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                          Command="{Binding SetDateFilterCommand}" CommandParameter="All"/>
              </Grid>
 
              <StackPanel Spacing="15">
                  <StackPanel Spacing="5">
                      <TextBlock Text="Başlangıç Tarihi" FontSize="12" Foreground="#94A3B8"/>
-                     <CalendarDatePicker SelectedDate="{Binding StartDate, Mode=TwoWay}" CustomDateFormatString="dd.MM.yyyy" SelectedDateFormat="Custom" HorizontalAlignment="Stretch" Background="#10FFFFFF" BorderBrush="#20FFFFFF"/>
+                     <CalendarDatePicker SelectedDate="{Binding StartDate, Mode=TwoWay}" CustomDateFormatString="dd.MM.yyyy" SelectedDateFormat="Custom" HorizontalAlignment="Stretch" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource InputBorderBrush}"/>
                  </StackPanel>
                  <StackPanel Spacing="5">
                      <TextBlock Text="Bitiş Tarihi" FontSize="12" Foreground="#94A3B8"/>
-                     <CalendarDatePicker SelectedDate="{Binding EndDate, Mode=TwoWay}" CustomDateFormatString="dd.MM.yyyy" SelectedDateFormat="Custom" HorizontalAlignment="Stretch" Background="#10FFFFFF" BorderBrush="#20FFFFFF"/>
+                     <CalendarDatePicker SelectedDate="{Binding EndDate, Mode=TwoWay}" CustomDateFormatString="dd.MM.yyyy" SelectedDateFormat="Custom" HorizontalAlignment="Stretch" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource InputBorderBrush}"/>
                  </StackPanel>
              </StackPanel>
 
-             <Button Command="{Binding SelectDateRangeCommand}" Classes="Success" HorizontalAlignment="Stretch" Height="40" CornerRadius="10">
+             <Button Command="{Binding SelectDateRangeCommand}" Classes="SaveButton" HorizontalAlignment="Stretch" Height="40" CornerRadius="8">
                  <TextBlock Text="RAPORU HAZIRLA" FontSize="12" FontWeight="Heavy" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
              </Button>
           </StackPanel>
@@ -328,19 +427,21 @@
     </Border>
 
     <!-- LOADING OVERLAY -->
-    <Border IsVisible="{Binding IsGenerating}" Background="#AA000000" ZIndex="200">
-        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="20">
-            <ProgressBar IsIndeterminate="True" Width="200" Height="4" Foreground="#60A5FA"/>
-            <TextBlock Text="Rapor Paketi Hazırlanıyor..." 
-                       HorizontalAlignment="Center" 
-                       FontSize="18" 
-                       FontWeight="Bold" 
-                       Foreground="White"/>
-            <TextBlock Text="Lütfen bekleyiniz, veriler analiz ediliyor." 
-                       HorizontalAlignment="Center" 
-                       FontSize="13" 
-                       Foreground="#80FFFFFF"/>
-        </StackPanel>
+    <Border IsVisible="{Binding IsGenerating}" Background="{DynamicResource ModalOverlayBrush}" ZIndex="200">
+        <Border Background="{DynamicResource ModalBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16" Padding="32,26" VerticalAlignment="Center" HorizontalAlignment="Center" BoxShadow="0 16 48 0 #50000000">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
+                <ProgressBar IsIndeterminate="True" Width="220" Height="4" Foreground="{DynamicResource AccentBrush}"/>
+                <TextBlock Text="Rapor Paketi Hazırlanıyor..." 
+                           HorizontalAlignment="Center" 
+                           FontSize="17" 
+                           FontWeight="Bold" 
+                           Foreground="{DynamicResource TextBrush}"/>
+                <TextBlock Text="Lütfen bekleyiniz, veriler analiz ediliyor." 
+                           HorizontalAlignment="Center" 
+                           FontSize="12.5" 
+                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+            </StackPanel>
+        </Border>
     </Border>
 
     <!-- ERROR OVERLAY -->
@@ -348,16 +449,16 @@
         <Border Background="{DynamicResource PanelBrush}" BorderBrush="#FF5555" BorderThickness="1" CornerRadius="12" Padding="30" HorizontalAlignment="Center" VerticalAlignment="Center">
              <StackPanel Spacing="20">
                 <ic:SymbolIcon Symbol="ErrorCircle" FontSize="48" Foreground="#FF5555" HorizontalAlignment="Center"/>
-                <TextBlock Text="Hata Oluştu" HorizontalAlignment="Center" FontSize="24" FontWeight="Bold" Foreground="White"/>
+                <TextBlock Text="Hata Oluştu" HorizontalAlignment="Center" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                 <TextBlock Text="{Binding ErrorMessage}" 
                            HorizontalAlignment="Center" 
                            FontSize="16" 
-                           Foreground="#DDDDDD"
+                           Foreground="{DynamicResource TextBrush}"
                            TextWrapping="Wrap" MaxWidth="500" TextAlignment="Center"/>
                 <Button Content="Kapat" 
                         Command="{Binding ClearErrorCommand}" 
                         Background="#FF5555" Foreground="White"
-                        HorizontalAlignment="Center" Width="120" Height="40" CornerRadius="20"/>
+                        HorizontalAlignment="Center" Width="120" Height="38" CornerRadius="8"/>
              </StackPanel>
         </Border>
     </Border>

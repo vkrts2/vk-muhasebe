@@ -27,9 +27,10 @@ public class TelegramService
         if (string.IsNullOrWhiteSpace(chatId))
             throw new Exception("Telegram Chat ID ayarlanmamış. Ayarlar > Güvenlik bölümünden chat ID'yi girin.");
 
+        string safeCode = System.Net.WebUtility.HtmlEncode(verificationCode);
         string message = $"🔐 Ermay Muhasebe - Doğrulama Kodu\n\n" +
                          $"Şifre sıfırlama doğrulama kodunuz:\n\n" +
-                         $"📌 {verificationCode}\n\n" +
+                         $"📌 {safeCode}\n\n" +
                          $"Bu kodu kimseyle paylaşmayın.\n" +
                          $"Eğer bu işlemi siz yapmadıysanız dikkate almayınız.";
 

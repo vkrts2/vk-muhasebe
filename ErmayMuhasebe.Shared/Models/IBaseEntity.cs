@@ -9,5 +9,6 @@ namespace ErmayMuhasebe.Models
         DateTime UpdatedAt { get; set; }
         string Uuid { get; set; }
         bool IsDeleted { get; set; }
+        DateTime? DeletedAt { get; set; }
     }
 }

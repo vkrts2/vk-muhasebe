@@ -23,6 +23,7 @@ public partial class PortfoyListViewModel : ViewModelBase
     [ObservableProperty] private string _bulkData = ""; 
     [ObservableProperty] private bool _isBulkDialogVisible;
     [ObservableProperty] private int _selectedTab = 0; // 0: Temel, 1: İletişim, 2: Risk
+    private bool _isLoadingPortfoy;
 
     public PortfoyListViewModel(IUnitOfWork uow, IExcelService excelService, IFileService fileService)
     {
@@ -32,11 +33,71 @@ public partial class PortfoyListViewModel : ViewModelBase
         _ = LoadPortfoyAsync();
     }
 
+    public override void OnNavigatedTo()
+    {
+        _ = LoadPortfoyAsync();
+    }
+
     [RelayCommand]
     public async Task LoadPortfoyAsync()
     {
-        var list = await _uow.Portfolyo.GetAllAsync();
-        PortfoyListesi = new ObservableCollection<PortfoyKart>(list);
+        if (_isLoadingPortfoy) return;
+        _isLoadingPortfoy = true;
+        try
+        {
+            var all = (await _uow.Portfolyo.GetAllAsync()).ToList();
+            var uniqueList = new List<PortfoyKart>();
+            var seenKeys = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+
+            foreach (var item in all.OrderBy(x => x.Id))
+            {
+                string key = $"{(item.FirmaIsmi ?? "").Trim().ToUpperInvariant()}|{(item.GSM ?? "").Trim()}|{(item.Telefon ?? "").Trim()}";
+                if (!string.IsNullOrWhiteSpace(item.FirmaIsmi) && !seenKeys.Add(key))
+                {
+                    continue;
+                }
+                uniqueList.Add(item);
+            }
+
+            await InvokeOnUIThreadAsync(() =>
+            {
+                bool hasChanged = PortfoyListesi.Count != uniqueList.Count;
+                if (!hasChanged)
+                {
+                    for (int i = 0; i < uniqueList.Count; i++)
+                    {
+                        var a = PortfoyListesi[i];
+                        var b = uniqueList[i];
+                        if (a.Id != b.Id ||
+                            !string.Equals(a.Uuid, b.Uuid, System.StringComparison.Ordinal) ||
+                            !string.Equals(a.FirmaIsmi, b.FirmaIsmi, System.StringComparison.Ordinal) ||
+                            !string.Equals(a.GSM, b.GSM, System.StringComparison.Ordinal) ||
+                            !string.Equals(a.Telefon, b.Telefon, System.StringComparison.Ordinal) ||
+                            a.Gorusuldu != b.Gorusuldu ||
+                            a.AcilisBakiyesi != b.AcilisBakiyesi)
+                        {
+                            hasChanged = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (hasChanged)
+                {
+                    int? prevSelectedId = SelectedPortfoy?.Id;
+                    PortfoyListesi = new ObservableCollection<PortfoyKart>(uniqueList);
+                    if (prevSelectedId.HasValue && prevSelectedId.Value > 0)
+                    {
+                        SelectedPortfoy = PortfoyListesi.FirstOrDefault(p => p.Id == prevSelectedId.Value);
+                    }
+                }
+            });
+        }
+        catch { }
+        finally
+        {
+            _isLoadingPortfoy = false;
+        }
     }
 
     [RelayCommand]
@@ -91,6 +152,15 @@ public partial class PortfoyListViewModel : ViewModelBase
         var file = await _fileService.OpenFilePickerAsync("Excel Files", new[] { "xlsx" });
         if (file == null) return;
 
+        var existingList = await _uow.Portfolyo.GetAllAsync();
+        var existingByKey = new Dictionary<string, PortfoyKart>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var ex in existingList)
+        {
+            string key = $"{(ex.FirmaIsmi ?? "").Trim().ToUpperInvariant()}|{(ex.GSM ?? "").Trim()}";
+            if (!existingByKey.ContainsKey(key))
+                existingByKey[key] = ex;
+        }
+
         using (var stream = await file.OpenReadAsync())
         {
             var rows = MiniExcel.Query(stream, useHeaderRow: true).ToList();
@@ -99,8 +169,23 @@ public partial class PortfoyListViewModel : ViewModelBase
                 var dict = (IDictionary<string, object>)row;
                 var item = PortfoyKart.FromDictionary(dict);
                 if (string.IsNullOrWhiteSpace(item.FirmaIsmi)) continue;
-                if (string.IsNullOrEmpty(item.PortfoyNo)) item.PortfoyNo = "P-" + Guid.NewGuid().ToString().Substring(0, 8).ToUpper();
+
+                string key = $"{item.FirmaIsmi.Trim().ToUpperInvariant()}|{(item.GSM ?? "").Trim()}";
+                if (existingByKey.TryGetValue(key, out var existing))
+                {
+                    item.Id = existing.Id;
+                    item.Uuid = existing.Uuid;
+                    if (string.IsNullOrEmpty(item.PortfoyNo))
+                        item.PortfoyNo = !string.IsNullOrEmpty(existing.PortfoyNo) ? existing.PortfoyNo : ("P-" + Guid.NewGuid().ToString().Substring(0, 8).ToUpper());
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(item.PortfoyNo))
+                        item.PortfoyNo = "P-" + Guid.NewGuid().ToString().Substring(0, 8).ToUpper();
+                }
+
                 await _uow.Portfolyo.SaveAsync(item);
+                existingByKey[key] = item;
             }
         }
         await LoadPortfoyAsync();
@@ -135,21 +220,35 @@ public partial class PortfoyListViewModel : ViewModelBase
             SevkAdresi = portfoy.SevkAdresi,
             
             Aciklama = portfoy.Aciklama,
-            Borc = portfoy.AcilisBakiyesi,
+            DevirBorc = portfoy.AcilisBakiyesi > 0 ? portfoy.AcilisBakiyesi : 0,
+            DevirAlacak = portfoy.AcilisBakiyesi < 0 ? Math.Abs(portfoy.AcilisBakiyesi) : 0,
             
             RiskTakibiYapilsin = portfoy.RiskTakibiYapilsin,
             VadeGecmisteEngelle = portfoy.VadeGecmisteEngelle,
             FaturadaRiskKontrolu = portfoy.FaturadaRiskKontrolu
         };
 
-        if (portfoy.AcilisBakiyesi < 0) {
-            cari.Alacak = Math.Abs(portfoy.AcilisBakiyesi);
-            cari.Borc = 0;
+        try
+        {
+            var existingCariler = await _uow.Cariler.GetAllAsync();
+            var match = existingCariler.FirstOrDefault(c =>
+                (!string.IsNullOrWhiteSpace(portfoy.VKN) && string.Equals(c.VergiNo?.Trim(), portfoy.VKN.Trim(), System.StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(portfoy.FirmaIsmi) && string.Equals(c.Unvan?.Trim(), portfoy.FirmaIsmi.Trim(), System.StringComparison.OrdinalIgnoreCase)));
+            if (match != null)
+            {
+                cari.Id = match.Id;
+                cari.Uuid = match.Uuid;
+                if (cari.DevirBorc == 0) cari.DevirBorc = match.DevirBorc;
+                if (cari.DevirAlacak == 0) cari.DevirAlacak = match.DevirAlacak;
+            }
+            await _uow.Cariler.SaveAsync(cari);
+            await _uow.Portfolyo.DeleteAsync(portfoy.Id);
+            await LoadPortfoyAsync();
         }
-
-        await _uow.Cariler.SaveAsync(cari);
-        await _uow.Portfolyo.DeleteAsync(portfoy.Id);
-        await LoadPortfoyAsync();
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Cariye aktarma hatası (Portföy kaydı korundu): {ex.Message}";
+        }
     }
 
     [RelayCommand]

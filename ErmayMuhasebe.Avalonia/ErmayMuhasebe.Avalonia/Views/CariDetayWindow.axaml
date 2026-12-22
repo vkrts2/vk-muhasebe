@@ -24,26 +24,29 @@
 
   <Grid RowDefinitions="Auto, *">
     <!-- Header / Custom Title Bar -->
-    <Border Grid.Row="0" Background="#1C2128" Height="70" Padding="25,0" BorderBrush="#11FFFFFF" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="Auto, *, Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
-           <Border Background="{DynamicResource FluidBlueGradient}" Width="44" Height="44" CornerRadius="12" BoxShadow="0 4 12 0 #44000000">
+    <Border Grid.Row="0" Background="{DynamicResource ModalBgBrush}" Height="70" Padding="25,0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*, Auto">
+        <Grid Grid.Column="0" ColumnDefinitions="Auto, *" ColumnSpacing="18" VerticalAlignment="Center">
+           <Border Grid.Column="0" Background="{DynamicResource FluidBlueGradient}" Width="44" Height="44" CornerRadius="12" BoxShadow="0 4 12 0 #44000000">
               <ic:SymbolIcon Symbol="Person" Foreground="White" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
            </Border>
-           <StackPanel VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="{Binding Cari.Unvan}" FontSize="20" FontWeight="Black" Foreground="White"/>
-              <Border Background="#15FFFFFF" HorizontalAlignment="Left" Padding="8,2" CornerRadius="4">
+           <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="{Binding Cari.Unvan}" FontSize="20" FontWeight="Black" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+              <Border Background="{DynamicResource SectionHeaderBrush}" HorizontalAlignment="Left" Padding="8,2" CornerRadius="4">
                 <TextBlock Text="{Binding Cari.CariKod}" FontSize="11" FontWeight="SemiBold" Foreground="#60A5FA"/>
               </Border>
            </StackPanel>
-        </StackPanel>
+        </Grid>
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-           <Button Command="{Binding PrintCommand}" Classes="Secondary" Width="36" Height="36" CornerRadius="18" Padding="0" BorderThickness="0" Background="#15FFFFFF" ToolTip.Tip="Sayfayı Yazdır (PDF)">
-              <ic:SymbolIcon Symbol="Print" FontSize="18" Foreground="White"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="16,0,0,0">
+           <Button Command="{Binding SendEkstreViaWhatsAppCommand}" Width="36" Height="36" CornerRadius="8" Padding="0" BorderThickness="0" Background="#25D366" ToolTip.Tip="WhatsApp ile Ekstre Gönder">
+              <ic:SymbolIcon Symbol="Chat" FontSize="18" Foreground="{DynamicResource TextBrush}"/>
            </Button>
-           <Button Command="{Binding GoBackCommand}" Classes="Secondary" Width="36" Height="36" CornerRadius="18" Padding="0" BorderThickness="0" Background="#15FFFFFF">
-              <ic:SymbolIcon Symbol="Dismiss" FontSize="18" Foreground="White"/>
+           <Button Command="{Binding PrintCommand}" Classes="IconButton" Width="36" Height="36" CornerRadius="8" Padding="0" Background="{DynamicResource SectionHeaderBrush}" ToolTip.Tip="Sayfayı Yazdır (PDF)">
+              <ic:SymbolIcon Symbol="Print" FontSize="18" Foreground="{DynamicResource TextBrush}"/>
+           </Button>
+           <Button Command="{Binding GoBackCommand}" Classes="IconButton" Width="36" Height="36" CornerRadius="8" Padding="0" Background="{DynamicResource SectionHeaderBrush}" ToolTip.Tip="Kapat">
+              <ic:SymbolIcon Symbol="Dismiss" FontSize="18" Foreground="{DynamicResource TextBrush}"/>
            </Button>
         </StackPanel>
       </Grid>
@@ -55,24 +58,24 @@
        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
           <StackPanel Spacing="20" Margin="0,0,25,0">
              <!-- Financial Card -->
-             <Border Background="#080A0C" CornerRadius="20" Padding="25" BorderBrush="#22FFFFFF" BorderThickness="1" BoxShadow="0 8 24 0 #44000000">
+             <Border Background="{DynamicResource ModalBgBrush}" CornerRadius="20" Padding="25" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" BoxShadow="0 8 24 0 #44000000">
                 <StackPanel Spacing="20">
                    <TextBlock Text="FİNANSAL DURUM" FontSize="11" FontWeight="Black" Foreground="#60A5FA" LetterSpacing="1.5"/>
                    
                    <StackPanel Spacing="4">
-                      <TextBlock Text="Toplam Borç" FontSize="12" Foreground="#88FFFFFF" FontWeight="Medium"/>
+                      <TextBlock Text="Toplam Borç" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Medium"/>
                       <TextBlock Text="{Binding Borc, StringFormat='{}{0:N2} ₺'}" FontSize="22" FontWeight="Bold" Foreground="#FF6B6B"/>
                    </StackPanel>
 
                    <StackPanel Spacing="4">
-                      <TextBlock Text="Toplam Alacak" FontSize="12" Foreground="#88FFFFFF" FontWeight="Medium"/>
+                      <TextBlock Text="Toplam Alacak" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Medium"/>
                       <TextBlock Text="{Binding Alacak, StringFormat='{}{0:N2} ₺'}" FontSize="22" FontWeight="Bold" Foreground="#51CF66"/>
                    </StackPanel>
 
-                   <Border Height="1" Background="#15FFFFFF" Margin="0,5"/>
+                   <Border Height="1" Background="{DynamicResource SectionHeaderBrush}" Margin="0,5"/>
 
                    <StackPanel Spacing="6">
-                      <TextBlock Text="Net Bakiye" FontSize="12" Foreground="#88FFFFFF" FontWeight="Medium"/>
+                      <TextBlock Text="Net Bakiye" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Medium"/>
                       <TextBlock Text="{Binding Bakiye, StringFormat='{}{0:N2} ₺'}" FontSize="32" FontWeight="Black" 
                                  Foreground="{Binding Bakiye, Converter={StaticResource BakiyeToColorConverter}}"/>
                    </StackPanel>
@@ -85,15 +88,15 @@
              </Border>
 
              <!-- Risk & Performance Card -->
-             <Border Background="#080A0C" CornerRadius="20" Padding="25" BorderBrush="#22FFFFFF" BorderThickness="1" BoxShadow="0 8 24 0 #44000000">
+             <Border Background="{DynamicResource ModalBgBrush}" CornerRadius="20" Padding="25" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" BoxShadow="0 8 24 0 #44000000">
                 <StackPanel Spacing="18">
                    <TextBlock Text="RİSK LİMİTİ &amp; PERFORMANS" FontSize="11" FontWeight="Black" Foreground="#60A5FA" LetterSpacing="1.5"/>
                    
                    <!-- Risk Limit Progress -->
                    <StackPanel Spacing="5">
                       <Grid ColumnDefinitions="*, Auto">
-                         <TextBlock Grid.Column="0" Text="Risk Limiti" FontSize="12" Foreground="#88FFFFFF" FontWeight="Medium"/>
-                         <TextBlock Grid.Column="1" Text="{Binding RiskLimitStatusText}" FontSize="12" FontWeight="Bold" Foreground="White"/>
+                         <TextBlock Grid.Column="0" Text="Risk Limiti" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Medium"/>
+                         <TextBlock Grid.Column="1" Text="{Binding RiskLimitStatusText}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                       </Grid>
                       
                       <ProgressBar Minimum="0" Maximum="100" Value="{Binding RiskOrani}" Height="6" CornerRadius="3" Foreground="{Binding IsRiskLimitExceeded, Converter={StaticResource BoolToRedGreenConverter}}"/>
@@ -104,17 +107,17 @@
                       </StackPanel>
                    </StackPanel>
                    
-                   <Border Height="1" Background="#15FFFFFF" Margin="0,2"/>
+                   <Border Height="1" Background="{DynamicResource SectionHeaderBrush}" Margin="0,2"/>
           
                    <!-- Payment Performance Score -->
                    <StackPanel Spacing="5">
-                      <TextBlock Text="Ödeme Performans Skoru" FontSize="12" Foreground="#88FFFFFF" FontWeight="Medium"/>
+                      <TextBlock Text="Ödeme Performans Skoru" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Medium"/>
                       <Grid ColumnDefinitions="Auto, *">
                          <Border Grid.Column="0" Background="#2A10B981" CornerRadius="8" Padding="10,6" Margin="0,0,12,0" HorizontalAlignment="Left">
                             <TextBlock Text="{Binding PerformansSkoru}" FontSize="20" FontWeight="Black" Foreground="#10B981"/>
                          </Border>
                          <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding PerformansMetni}" FontSize="13" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding PerformansMetni}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
                          </StackPanel>
                       </Grid>
                    </StackPanel>
@@ -122,28 +125,28 @@
              </Border>
 
              <!-- Contact Card -->
-             <Border Background="#080A0C" CornerRadius="20" Padding="25" BorderBrush="#22FFFFFF" BorderThickness="1">
+             <Border Background="{DynamicResource ModalBgBrush}" CornerRadius="20" Padding="25" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                 <StackPanel Spacing="18">
-                   <TextBlock Text="İLETİŞİM BİLGİLERİ" FontSize="11" FontWeight="Black" Foreground="#88FFFFFF" LetterSpacing="1.5"/>
+                   <TextBlock Text="İLETİŞİM BİLGİLERİ" FontSize="11" FontWeight="Black" Foreground="{DynamicResource SecondaryTextBrush}" LetterSpacing="1.5"/>
                    
                    <StackPanel Spacing="3">
-                      <TextBlock Text="Telefon" FontSize="11" Foreground="#44FFFFFF" FontWeight="SemiBold"/>
-                      <TextBlock Text="{Binding Cari.Telefon, FallbackValue='Belirtilmemiş'}" FontSize="13" Foreground="White" FontWeight="Medium"/>
+                      <TextBlock Text="Telefon" FontSize="11" Foreground="#94A3B8" FontWeight="SemiBold"/>
+                      <TextBlock Text="{Binding Cari.Telefon, FallbackValue='Belirtilmemiş'}" FontSize="13" Foreground="{DynamicResource TextBrush}" FontWeight="Medium"/>
                    </StackPanel>
 
                    <StackPanel Spacing="3">
-                      <TextBlock Text="Cep Telefonu" FontSize="11" Foreground="#44FFFFFF" FontWeight="SemiBold"/>
-                      <TextBlock Text="{Binding Cari.CepTelefon, FallbackValue='Belirtilmemiş'}" FontSize="13" Foreground="White" FontWeight="Medium"/>
+                      <TextBlock Text="Cep Telefonu" FontSize="11" Foreground="#94A3B8" FontWeight="SemiBold"/>
+                      <TextBlock Text="{Binding Cari.CepTelefon, FallbackValue='Belirtilmemiş'}" FontSize="13" Foreground="{DynamicResource TextBrush}" FontWeight="Medium"/>
                    </StackPanel>
 
                    <StackPanel Spacing="3">
-                      <TextBlock Text="E-posta" FontSize="11" Foreground="#44FFFFFF" FontWeight="SemiBold"/>
+                      <TextBlock Text="E-posta" FontSize="11" Foreground="#94A3B8" FontWeight="SemiBold"/>
                       <TextBlock Text="{Binding Cari.Email, FallbackValue='Belirtilmemiş'}" FontSize="13" Foreground="#60A5FA" FontWeight="Medium"/>
                     </StackPanel>
 
                     <StackPanel Spacing="3">
-                       <TextBlock Text="Adres" FontSize="11" Foreground="#44FFFFFF" FontWeight="SemiBold"/>
-                       <TextBlock Text="{Binding Cari.Adres, FallbackValue='Adres bilgisi yok'}" FontSize="12" Foreground="White" TextWrapping="Wrap" MaxHeight="100" Opacity="0.8"/>
+                       <TextBlock Text="Adres" FontSize="11" Foreground="#94A3B8" FontWeight="SemiBold"/>
+                       <TextBlock Text="{Binding Cari.Adres, FallbackValue='Adres bilgisi yok'}" FontSize="12" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" MaxHeight="100" Opacity="0.85"/>
                     </StackPanel>
                  </StackPanel>
               </Border>
@@ -151,16 +154,16 @@
         </ScrollViewer>
 
         <!-- Right Side: Detay Paneli -->
-        <Border Grid.Column="1" Background="#080A0C" CornerRadius="24" BorderBrush="#22FFFFFF" BorderThickness="1" ClipToBounds="True" BoxShadow="0 8 32 0 #44000000">
+        <Border Grid.Column="1" Background="{DynamicResource ModalBgBrush}" CornerRadius="24" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" ClipToBounds="True" BoxShadow="0 8 32 0 #44000000">
            <Grid RowDefinitions="*">
               <TabControl Margin="10" Padding="15">
                  <!-- Tab 1: Hesap Hareketleri (Ekstre) -->
                  <TabItem Header="Hesap Ekstresi">
                     <Grid RowDefinitions="Auto, *">
-                       <Border Grid.Row="0" Background="#08FFFFFF" Padding="15,10" BorderBrush="#11FFFFFF" BorderThickness="0,0,0,1" CornerRadius="8" Margin="0,10">
+                       <Border Grid.Row="0" Background="{DynamicResource SubtleSurfaceBrush}" Padding="15,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" CornerRadius="8" Margin="0,10">
                           <Grid ColumnDefinitions="*, Auto">
-                             <TextBlock Text="Tüm Hesap Hareketleri" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
-                             <TextBlock Grid.Column="1" Text="{Binding Hareketler.Count, StringFormat='{}{0} Kayıt'}" FontSize="12" Foreground="#88FFFFFF" VerticalAlignment="Center"/>
+                             <TextBlock Text="Tüm Hesap Hareketleri" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                             <TextBlock Grid.Column="1" Text="{Binding Hareketler.Count, StringFormat='{}{0} Kayıt'}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
                           </Grid>
                        </Border>
 
@@ -196,10 +199,10 @@
                  <!-- Tab 2: Fatura Detayları -->
                  <TabItem Header="Fatura Vadeleri">
                     <Grid RowDefinitions="Auto, *">
-                       <Border Grid.Row="0" Background="#08FFFFFF" Padding="15,10" BorderBrush="#11FFFFFF" BorderThickness="0,0,0,1" CornerRadius="8" Margin="0,10">
+                       <Border Grid.Row="0" Background="{DynamicResource SubtleSurfaceBrush}" Padding="15,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" CornerRadius="8" Margin="0,10">
                           <Grid ColumnDefinitions="*, Auto">
-                             <TextBlock Text="Fatura Bazında Ödeme ve Kalan Durumları" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
-                             <TextBlock Grid.Column="1" Text="{Binding Faturalar.Count, StringFormat='{}{0} Fatura'}" FontSize="12" Foreground="#88FFFFFF" VerticalAlignment="Center"/>
+                             <TextBlock Text="Fatura Bazında Ödeme ve Kalan Durumları" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                             <TextBlock Grid.Column="1" Text="{Binding Faturalar.Count, StringFormat='{}{0} Fatura'}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
                           </Grid>
                        </Border>
 
@@ -209,27 +212,39 @@
                                  HeadersVisibility="Column" RowBackground="Transparent"
                                  VerticalAlignment="Stretch">
                           <DataGrid.Columns>
-                              <DataGridTextColumn Header="Fatura No" Binding="{Binding FaturaNo}" Width="110"/>
-                              <DataGridTextColumn Header="Tarih" Binding="{Binding Tarih, StringFormat='dd.MM.yyyy'}" Width="100"/>
-                              <DataGridTextColumn Header="Vade Tarihi" Binding="{Binding VadeTarihi, StringFormat='dd.MM.yyyy'}" Width="100"/>
-                              <DataGridTextColumn Header="Genel Toplam" Binding="{Binding GenelToplam, StringFormat='{}{0:N2} ₺'}" Width="120"/>
-                              <DataGridTextColumn Header="Ödenen" Binding="{Binding Odenen, StringFormat='{}{0:N2} ₺'}" Width="120"/>
-                              <DataGridTextColumn Header="Kalan Tutar" Binding="{Binding Kalan, StringFormat='{}{0:N2} ₺'}" Width="120"/>
-                              
-                              <DataGridTemplateColumn Header="Durum" Width="100">
+                              <DataGridTextColumn Header="Fatura No" Binding="{Binding FaturaNo}" Width="100"/>
+                              <DataGridTextColumn Header="Tarih" Binding="{Binding Tarih, StringFormat='dd.MM.yyyy'}" Width="90"/>
+                              <DataGridTextColumn Header="Vade" Binding="{Binding VadeTarihi, StringFormat='dd.MM.yyyy'}" Width="90"/>
+                              <DataGridTemplateColumn Header="Toplam" Width="105">
                                  <DataTemplate>
-                                    <Border Background="#15FFFFFF" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
-                                       <TextBlock Text="{Binding OdemeDurumu}" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                                    <TextBlock Text="{Binding GenelToplam, StringFormat='{}{0:N2} ₺'}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0"/>
+                                 </DataTemplate>
+                              </DataGridTemplateColumn>
+                              <DataGridTemplateColumn Header="Ödenen" Width="100">
+                                 <DataTemplate>
+                                    <TextBlock Text="{Binding Odenen, StringFormat='{}{0:N2} ₺'}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0"/>
+                                 </DataTemplate>
+                              </DataGridTemplateColumn>
+                              <DataGridTemplateColumn Header="Kalan" Width="105">
+                                 <DataTemplate>
+                                    <TextBlock Text="{Binding Kalan, StringFormat='{}{0:N2} ₺'}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0" FontWeight="SemiBold"/>
+                                 </DataTemplate>
+                              </DataGridTemplateColumn>
+                              
+                              <DataGridTemplateColumn Header="Durum" Width="90">
+                                 <DataTemplate>
+                                    <Border Background="{DynamicResource SectionHeaderBrush}" CornerRadius="6" Padding="6,2" Margin="6,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                       <TextBlock Text="{Binding OdemeDurumu}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
                                     </Border>
                                  </DataTemplate>
                               </DataGridTemplateColumn>
 
-                              <DataGridTemplateColumn Header="Vade Durumu" Width="*">
+                              <DataGridTemplateColumn Header="Vade Durumu" Width="*" MinWidth="110">
                                  <DataTemplate>
                                     <TextBlock Text="{Binding KalanGunText}" 
                                                FontWeight="Bold" 
                                                Foreground="{Binding IsOverdue, Converter={StaticResource BoolToRedGreenConverter}}"
-                                               VerticalAlignment="Center"/>
+                                               VerticalAlignment="Center" Margin="6,0"/>
                                  </DataTemplate>
                               </DataGridTemplateColumn>
                           </DataGrid.Columns>
@@ -240,10 +255,10 @@
                  <!-- Tab 3: Bekleyen Evraklar -->
                  <TabItem Header="Çek / Senet">
                     <Grid RowDefinitions="Auto, *">
-                       <Border Grid.Row="0" Background="#08FFFFFF" Padding="15,10" BorderBrush="#11FFFFFF" BorderThickness="0,0,0,1" CornerRadius="8" Margin="0,10">
+                       <Border Grid.Row="0" Background="{DynamicResource SubtleSurfaceBrush}" Padding="15,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" CornerRadius="8" Margin="0,10">
                           <Grid ColumnDefinitions="*, Auto">
-                             <TextBlock Text="Portföydeki ve Borçlu Evraklar" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
-                             <TextBlock Grid.Column="1" Text="{Binding BekleyenEvraklar.Count, StringFormat='{}{0} Evrak'}" FontSize="12" Foreground="#88FFFFFF" VerticalAlignment="Center"/>
+                             <TextBlock Text="Portföydeki ve Borçlu Evraklar" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                             <TextBlock Grid.Column="1" Text="{Binding BekleyenEvraklar.Count, StringFormat='{}{0} Evrak'}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
                           </Grid>
                        </Border>
 
@@ -253,19 +268,23 @@
                                  HeadersVisibility="Column" RowBackground="Transparent"
                                  VerticalAlignment="Stretch">
                           <DataGrid.Columns>
-                              <DataGridTextColumn Header="Tür" Binding="{Binding Type}" Width="90"/>
-                              <DataGridTextColumn Header="Seri/Evrak No" Binding="{Binding No}" Width="120"/>
-                              <DataGridTextColumn Header="Vade Tarihi" Binding="{Binding VadeTarihi, StringFormat='dd.MM.yyyy'}" Width="110"/>
-                              <DataGridTextColumn Header="Tutar" Binding="{Binding Tutar, StringFormat='{}{0:N2} ₺'}" Width="120"/>
-                              <DataGridTextColumn Header="Yönü" Binding="{Binding Tur}" Width="90"/>
-                              <DataGridTextColumn Header="Durum" Binding="{Binding Durum}" Width="110"/>
+                              <DataGridTextColumn Header="Tür" Binding="{Binding Type}" Width="80"/>
+                              <DataGridTextColumn Header="Seri/Evrak No" Binding="{Binding No}" Width="110"/>
+                              <DataGridTextColumn Header="Vade" Binding="{Binding VadeTarihi, StringFormat='dd.MM.yyyy'}" Width="90"/>
+                              <DataGridTemplateColumn Header="Tutar" Width="105">
+                                 <DataTemplate>
+                                    <TextBlock Text="{Binding Tutar, StringFormat='{}{0:N2} ₺'}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0" FontWeight="SemiBold"/>
+                                 </DataTemplate>
+                              </DataGridTemplateColumn>
+                              <DataGridTextColumn Header="Yönü" Binding="{Binding Tur}" Width="80"/>
+                              <DataGridTextColumn Header="Durum" Binding="{Binding Durum}" Width="95"/>
                               
-                              <DataGridTemplateColumn Header="Vade Durumu" Width="*">
+                              <DataGridTemplateColumn Header="Vade Durumu" Width="*" MinWidth="110">
                                  <DataTemplate>
                                     <TextBlock Text="{Binding KalanGunText}" 
                                                FontWeight="Bold" 
                                                Foreground="{Binding IsOverdue, Converter={StaticResource BoolToRedGreenConverter}}"
-                                               VerticalAlignment="Center"/>
+                                               VerticalAlignment="Center" Margin="6,0"/>
                                  </DataTemplate>
                               </DataGridTemplateColumn>
                           </DataGrid.Columns>
@@ -277,11 +296,11 @@
                  <TabItem Header="Analiz &amp; Grafikler">
                     <Grid ColumnDefinitions="*, *" Margin="0,15,0,0">
                        <!-- Sol Taraf: Gelecek Vadeler -->
-                       <Border Grid.Column="0" Background="#05FFFFFF" CornerRadius="16" Padding="15" Margin="0,0,10,0" BorderBrush="#15FFFFFF" BorderThickness="1">
+                       <Border Grid.Column="0" Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="16" Padding="15" Margin="0,0,10,0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                           <Grid RowDefinitions="Auto, *">
                              <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,15">
                                 <ic:SymbolIcon Symbol="CalendarClock" Foreground="#10B981" FontSize="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Ödeme/Tahsilat Takvimi (Gelecek)" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                <TextBlock Text="Ödeme/Tahsilat Takvimi (Gelecek)" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                              </StackPanel>
                              <lvc:CartesianChart Grid.Row="1" 
                                                  Series="{Binding MaturityTimelineSeries}" 
@@ -293,11 +312,11 @@
                        </Border>
 
                        <!-- Sağ Taraf: Vade Yaşlandırma -->
-                       <Border Grid.Column="1" Background="#05FFFFFF" CornerRadius="16" Padding="15" Margin="10,0,0,0" BorderBrush="#15FFFFFF" BorderThickness="1">
+                       <Border Grid.Column="1" Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="16" Padding="15" Margin="10,0,0,0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                           <Grid RowDefinitions="Auto, *">
                              <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,15">
                                 <ic:SymbolIcon Symbol="History" Foreground="#F59E0B" FontSize="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Vade Yaşlandırma Analizi (Geciken)" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                <TextBlock Text="Vade Yaşlandırma Analizi (Geciken)" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                              </StackPanel>
                              <lvc:PieChart Grid.Row="1" 
                                            Series="{Binding AgingSeries}" 

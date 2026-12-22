@@ -84,20 +84,26 @@ public partial class HedefTakipViewModel : ViewModelBase
     private async Task LoadMonthsForYear(int year)
     {
         var hedefler = await _uow.Hedefler.GetAllAylikHedeflerAsync();
-        var i1 = await _uow.Faturalar.GetByTurAsync("Satis");
-        var i2 = await _uow.Faturalar.GetByTurAsync("Satış");
-        var salesInvoices = i1.Concat(i2).ToList();
+        var salesInvoices = (await _uow.Faturalar.GetByTurAsync("Satış"))
+            .Where(f => !f.IsDeleted && !f.IptalMi)
+            .ToList();
+        var returnInvoices = (await _uow.Faturalar.GetByTurAsync("Satış İade"))
+            .Where(f => !f.IsDeleted && !f.IptalMi)
+            .ToList();
 
         var list = new List<HedefWrapper>();
         var yearTargets = hedefler.Where(h => h.Yil == year).ToList();
 
         foreach (var h in yearTargets)
         {
-            var total = salesInvoices
+            var salesTotal = salesInvoices
+                .Where(f => f.Tarih.Year == h.Yil && f.Tarih.Month == h.Ay)
+                .Sum(f => f.GenelToplam);
+            var returnTotal = returnInvoices
                 .Where(f => f.Tarih.Year == h.Yil && f.Tarih.Month == h.Ay)
                 .Sum(f => f.GenelToplam);
 
-            list.Add(new HedefWrapper(h, total));
+            list.Add(new HedefWrapper(h, Math.Max(0, salesTotal - returnTotal)));
         }
 
         Hedefler = new ObservableCollection<HedefWrapper>(list.OrderBy(x => x.Model.Ay));

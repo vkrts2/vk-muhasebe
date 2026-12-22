@@ -537,22 +537,26 @@ public struct CariTransactionDialogView: View {
         let borcTutar: Double = (isOdeme || !isAlacak && !isTahsilat) ? amount : 0.0
         let alacakTutar: Double = (isTahsilat || isAlacak) ? amount : 0.0
         
-        var prefix = "MB-DKT"
-        if method.localizedCaseInsensitiveContains("kredi") { prefix = "MB-KK" }
-        else if method.localizedCaseInsensitiveContains("eft") || method.localizedCaseInsensitiveContains("havale") { prefix = "MB-EFT" }
-        else if method.localizedCaseInsensitiveContains("çek") || method.localizedCaseInsensitiveContains("cek") { prefix = "MB-CK" }
-        else if isTahsilat { prefix = "MB-THS" }
-        else if isOdeme { prefix = "MB-TED" }
+        let isBorc = transactionType.localizedCaseInsensitiveContains("borç") || transactionType.localizedCaseInsensitiveContains("borc")
+        var prefix = "MBL-DKT"
+        if method.localizedCaseInsensitiveContains("kredi") || method.localizedCaseInsensitiveContains("pos") { prefix = "MBL-KK" }
+        else if method.localizedCaseInsensitiveContains("eft") || method.localizedCaseInsensitiveContains("havale") { prefix = "MBL-HVL" }
+        else if method.localizedCaseInsensitiveContains("çek") || method.localizedCaseInsensitiveContains("cek") { prefix = "MBL-CEK" }
+        else if isAlacak { prefix = "MBL-ALCK" }
+        else if isBorc { prefix = "MBL-BRÇ" }
+        else if isTahsilat { prefix = "MBL-THST" }
+        else if isOdeme { prefix = "MBL-ÖDM" }
+        else if method.localizedCaseInsensitiveContains("nakit") { prefix = "MBL-NKT" }
         
         let isEditing = editingHareket != nil
         let rawInputDoc = dekontOnayNo.trimmingCharacters(in: .whitespacesAndNewlines)
         let docNo: String
         if rawInputDoc.isEmpty {
             docNo = "\(prefix)-\(Int.random(in: 1000...9999))"
-        } else if isEditing || rawInputDoc.hasPrefix("MB-") {
+        } else if isEditing || rawInputDoc.hasPrefix("MBL-") || rawInputDoc.hasPrefix("MB-") {
             docNo = rawInputDoc
         } else {
-            docNo = "MB-\(rawInputDoc)"
+            docNo = "MBL-\(rawInputDoc)"
         }
         let desc: String
         if aciklama.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

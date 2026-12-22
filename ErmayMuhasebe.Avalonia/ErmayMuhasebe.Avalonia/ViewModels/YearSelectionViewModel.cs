@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -29,7 +29,8 @@ public partial class YearSelectionViewModel : ViewModelBase
 {
     private readonly IYearContext _yearContext;
     private readonly IDataProvider _dataProvider;
-    private readonly DatabaseService _dbService;
+    private readonly ISupabaseDataClient _supabaseClient;
+    private readonly ILocalSettingsService _settings;
     private readonly YearRolloverService _rolloverService;
     private readonly Action<int> _onYearSelected;
     private readonly Action? _onBackToLogin;
@@ -118,21 +119,24 @@ public partial class YearSelectionViewModel : ViewModelBase
     private string _rolloverProgressText = "";
 
     public YearSelectionViewModel(
-        IYearContext yearContext, 
-        IDataProvider dataProvider, 
-        DatabaseService dbService,
+        IYearContext yearContext,
+        IDataProvider dataProvider,
+        ISupabaseDataClient supabaseClient,
+        ILocalSettingsService settings,
+        YearRolloverService rolloverService,
         Action<int> onYearSelected,
         Action? onBackToLogin = null,
         bool isAlreadyAuthenticated = false)
     {
         _yearContext = yearContext;
         _dataProvider = dataProvider;
-        _dbService = dbService;
-        _rolloverService = new YearRolloverService(dbService, yearContext);
+        _supabaseClient = supabaseClient;
+        _settings = settings;
+        _rolloverService = rolloverService;
         _onYearSelected = onYearSelected;
         _onBackToLogin = onBackToLogin;
         _isAlreadyAuthenticated = isAlreadyAuthenticated;
-        
+
         LoadYears();
         _ = LoadCloudYearsAsync();
     }
@@ -140,54 +144,53 @@ public partial class YearSelectionViewModel : ViewModelBase
     public void LoadYears()
     {
         Years.Clear();
-        var available = _rolloverService.GetAvailableYears();
-        foreach (var y in available)
+        int savedYear = _settings.GetActiveFiscalYear();
+        int activeYear = (IsAlreadyAuthenticated && _yearContext.CurrentYear >= 2000)
+            ? _yearContext.CurrentYear
+            : savedYear;
+
+        if (activeYear >= 2000)
         {
-            Years.Add(new YearItemModel(y));
+            Years.Add(new YearItemModel(activeYear));
+            HasNoYears = false;
+            SelectYearByNumber(activeYear);
+            RolloverSourceYear = activeYear;
+            RolloverTargetYear = activeYear + 1;
         }
-
-        HasNoYears = !Years.Any();
-
-        if (HasNoYears)
+        else
         {
-            // İlk kurulum: Kullanıcı istediği yılı kendisi belirler, otomatik yıl doldurulmaz
-            NewYearToCreateText = "";
+            HasNoYears = true;
             SelectedYearItem = null;
+            NewYearToCreateText = "";
         }
-
-        var targetYear = _yearContext.CurrentYear > 0 && available.Contains(_yearContext.CurrentYear) 
-            ? _yearContext.CurrentYear 
-            : (available.Any() ? available.FirstOrDefault() : (int?)null);
-
-        SelectYearByNumber(targetYear);
-
-        RolloverSourceYear = SelectedYear ?? (available.FirstOrDefault() > 0 ? available.FirstOrDefault() : DateTime.Now.Year);
-        RolloverTargetYear = RolloverSourceYear + 1;
     }
 
     public async Task LoadCloudYearsAsync()
     {
         try
         {
-            var cloudYears = await _dbService.SyncService.PullMaliYillarAsync();
-            var activeCloudYear = await _dbService.SyncService.PullActiveMaliYilAsync();
+            var rows = await _supabaseClient.QueryRawAsync("mali_yillar", select: "yil,is_active", order: "yil.desc", bypassCache: true).ConfigureAwait(false);
+            var combined = new HashSet<int>();
+            int? activeCloudYear = null;
+
+            foreach (var r in rows)
+            {
+                int y = SupabaseDataClient.GetInt(r, "yil");
+                if (y >= 2000)
+                {
+                    combined.Add(y);
+                    if (SupabaseDataClient.GetBool(r, "is_active") && activeCloudYear == null)
+                    {
+                        activeCloudYear = y;
+                    }
+                }
+            }
 
             await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                var localYears = _rolloverService.GetAvailableYears();
-                var combined = new HashSet<int>(localYears);
-                if (cloudYears != null)
-                {
-                    foreach (var cy in cloudYears)
-                    {
-                        if (cy > 0) combined.Add(cy);
-                    }
-                }
-
                 if (combined.Any())
                 {
                     var currentSelected = SelectedYear;
-
                     Years.Clear();
                     foreach (var y in combined.OrderByDescending(y => y))
                     {
@@ -195,11 +198,6 @@ public partial class YearSelectionViewModel : ViewModelBase
                     }
                     HasNoYears = false;
 
-                    // Seçim önceliği:
-                    // 1. Bulutta bu kiracı için aktif mali yıl varsa ve listedeyse, öncelik buluttaki aktif yılda
-                    // 2. Kullanıcının mevcut seçimi combined içinde varsa
-                    // 3. _yearContext.CurrentYear combined içindeyse
-                    // 4. Combined'ın en güncel yılı
                     int? targetYear = null;
                     if (activeCloudYear.HasValue && combined.Contains(activeCloudYear.Value))
                     {
@@ -221,16 +219,6 @@ public partial class YearSelectionViewModel : ViewModelBase
                     SelectYearByNumber(targetYear);
                     RolloverSourceYear = SelectedYear ?? combined.OrderByDescending(y => y).FirstOrDefault();
                     RolloverTargetYear = RolloverSourceYear + 1;
-
-                    // Bu kiracıya ait yılları bulutla senkronize et
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await _dbService.SyncService.SyncMaliYillarAsync(combined);
-                        }
-                        catch { }
-                    });
                 }
                 else
                 {
@@ -277,23 +265,21 @@ public partial class YearSelectionViewModel : ViewModelBase
         {
             var yearVal = SelectedYear.Value;
             _yearContext.CurrentYear = yearVal;
+            _settings.SaveActiveFiscalYear(yearVal);
 
-            // Bulutta aktif mali yılı güncelle
+            await _dataProvider.InitializeAsync(yearVal.ToString(System.Globalization.CultureInfo.InvariantCulture));
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await _dbService.SyncService.SyncActiveMaliYilAsync(yearVal);
+                    await _rolloverService.EnsureFiscalYearExistsAsync(yearVal, setActive: true);
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[YearSelectionVM] EnsureFiscalYearExistsAsync: {ex.Message}");
+                }
             });
 
-            var dbPath = _rolloverService.GetDbPathForYear(yearVal);
-            await Task.Run(async () =>
-            {
-                await _dataProvider.InitializeAsync(dbPath);
-            });
-            
             _onYearSelected?.Invoke(yearVal);
         }
         catch (Exception ex)
@@ -333,18 +319,12 @@ public partial class YearSelectionViewModel : ViewModelBase
         {
             NewYearToCreate = yearToCreate;
             _yearContext.CurrentYear = yearToCreate;
-            var dbPath = _rolloverService.GetDbPathForYear(yearToCreate);
-            await _dataProvider.InitializeAsync(dbPath);
+            _settings.SaveActiveFiscalYear(yearToCreate);
 
-            try
-            {
-                await _dbService.SyncService.SyncActiveMaliYilAsync(yearToCreate);
-            }
-            catch { }
+            await _rolloverService.EnsureFiscalYearExistsAsync(yearToCreate, setActive: true, throwOnError: true);
+            await _dataProvider.InitializeAsync(yearToCreate.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
             IsAddingNewYear = false;
-
-            // Automatically switch to the newly created year and pass back to login/main
             _onYearSelected?.Invoke(yearToCreate);
         }
         catch (Exception ex)
@@ -362,8 +342,8 @@ public partial class YearSelectionViewModel : ViewModelBase
     [RelayCommand]
     private void SwitchUser()
     {
-        _dbService.CurrentTenantId = "default";
-        _ = _dbService.CloseConnectionAsync();
+        _supabaseClient.CurrentTenantId = Data.Constants.DefaultEnterpriseTenant;
+        _settings.SaveTenantId(Data.Constants.DefaultEnterpriseTenant);
         _onBackToLogin?.Invoke();
     }
 
@@ -423,12 +403,9 @@ public partial class YearSelectionViewModel : ViewModelBase
 
             if (result.Success)
             {
-                LoadYears();
+                await LoadCloudYearsAsync();
                 SelectedYear = RolloverTargetYear;
-                _ = Task.Run(async () =>
-                {
-                    try { await _dbService.SyncService.SyncActiveMaliYilAsync(RolloverTargetYear); } catch { }
-                });
+                _settings.SaveActiveFiscalYear(RolloverTargetYear);
                 ShowRolloverDialog = false;
                 FeedbackMessage = result.Message;
                 IsFeedbackSuccess = true;

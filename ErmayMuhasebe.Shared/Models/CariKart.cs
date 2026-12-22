@@ -1,4 +1,3 @@
-using SQLite;
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -16,11 +15,9 @@ namespace ErmayMuhasebe.Models
 
         public long Version { get; set; } = 1;
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
-        [Indexed]
         public string Uuid { get; set; } = Guid.NewGuid().ToString();
 
         private int _id;
-        [PrimaryKey]
         public int Id { get => _id; set { _id = value; OnPropertyChanged(); } }
 
         private string? _cariKod;
@@ -40,8 +37,6 @@ namespace ErmayMuhasebe.Models
 
         private string? _vergiNo;
         public string? VergiNo { get => _vergiNo; set { _vergiNo = value; OnPropertyChanged(); } }
-
-        [Ignore]
         public string? VKN { get => VergiNo; set => VergiNo = value; }
 
         private string? _ticaretSicilNo;
@@ -107,8 +102,6 @@ namespace ErmayMuhasebe.Models
             get => _alacak; 
             set { _alacak = value; OnPropertyChanged(); OnPropertyChanged(nameof(Bakiye)); } 
         }
-
-        [Ignore]
         public decimal Bakiye => (Borc + DevirBorc) - (Alacak + DevirAlacak);
         
         private decimal _riskLimiti;
@@ -137,6 +130,7 @@ namespace ErmayMuhasebe.Models
         public bool AktifMi { get; set; } = true;
         public DateTime KayitTarihi { get; set; } = DateTime.Now;
         public bool IsDeleted { get; set; }
+        public DateTime? DeletedAt { get; set; }
 
         public override string ToString() => Unvan ?? string.Empty;
     }

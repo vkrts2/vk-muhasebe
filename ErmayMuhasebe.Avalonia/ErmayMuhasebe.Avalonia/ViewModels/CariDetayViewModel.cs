@@ -13,6 +13,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
+using CommunityToolkit.Mvvm.Messaging;
+using ErmayMuhasebe.Avalonia.Messages;
+
 namespace ErmayMuhasebe.Avalonia.ViewModels;
 
 public partial class CariDetayViewModel : ErmayMuhasebe.Shared.ViewModels.CariDetayViewModel
@@ -21,11 +24,18 @@ public partial class CariDetayViewModel : ErmayMuhasebe.Shared.ViewModels.CariDe
     [ObservableProperty] private ICartesianAxis[] _maturityTimelineXAxis = Array.Empty<ICartesianAxis>();
     [ObservableProperty] private ICartesianAxis[] _maturityTimelineYAxis = Array.Empty<ICartesianAxis>();
     [ObservableProperty] private ISeries[] _agingSeries = Array.Empty<ISeries>();
-    [ObservableProperty] private SolidColorPaint _legendTextPaint = new() { Color = new SKColor(220, 220, 220) };
+    [ObservableProperty] private SolidColorPaint _legendTextPaint = new() { Color = ThemeService.IsCurrentThemeLight() ? new SKColor(30, 41, 59) : new SKColor(220, 220, 220) };
 
     public CariDetayViewModel(IUnitOfWork uow, IPdfService pdfService) 
         : base(uow, pdfService)
     {
+        WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(async () => 
+            {
+                if (Cari != null) await InitializeAsync(Cari.Id);
+            });
+        });
     }
 
     public override void GoBack()
@@ -35,6 +45,7 @@ public partial class CariDetayViewModel : ErmayMuhasebe.Shared.ViewModels.CariDe
 
     public override async Task LoadExtendedDetailsAsync()
     {
+        LegendTextPaint = new SolidColorPaint(ThemeService.IsCurrentThemeLight() ? new SKColor(30, 41, 59) : new SKColor(220, 220, 220));
         await base.LoadExtendedDetailsAsync();
         
         try
@@ -394,6 +405,51 @@ public partial class CariDetayViewModel : ErmayMuhasebe.Shared.ViewModels.CariDe
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Error printing Cari Detay: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+    [RelayCommand]
+    public async Task SendEkstreViaWhatsAppAsync()
+    {
+        if (Cari == null)
+        {
+            ErrorMessage = "Cari hesap bilgisi bulunamadı.";
+            return;
+        }
+
+        string rawPhone = Cari.CepTelefon ?? Cari.Telefon ?? "";
+        string phone = System.Text.RegularExpressions.Regex.Replace(rawPhone, @"[^\d+]", "");
+        if (string.IsNullOrWhiteSpace(phone) || phone.Length < 10)
+        {
+            ErrorMessage = $"Müşterinin ({Cari.Unvan}) kayıtlı cep telefonu bulunamadı. Lütfen cari kartı düzenleyerek cep telefonu ekleyiniz.";
+            return;
+        }
+
+        try
+        {
+            IsLoading = true;
+            ErrorMessage = null;
+            SuccessMessage = $"Cari ekstre PDF'i hazırlanıyor ({phone})...";
+
+            var hareketlerList = Hareketler?.ToList() ?? new List<CariHareket>();
+            var pdfBytes = await _pdfService.GenerateCariEkstrePdfBytesAsync(Cari, hareketlerList);
+            
+            if (pdfBytes == null || pdfBytes.Length == 0)
+            {
+                ErrorMessage = "Ekstre PDF dosyası üretilemedi.";
+                return;
+            }
+
+            string tempPdfPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"Ekstre_{Cari.CariKod}_{DateTime.Now:ddMMyyyy_HHmm}.pdf");
+            await System.IO.File.WriteAllBytesAsync(tempPdfPath, pdfBytes);
+            SuccessMessage = $"✅ Hesap ekstresi PDF'i hazırlandı ({phone}): {tempPdfPath}";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"WhatsApp gönderim hatası: {ex.Message}";
         }
         finally
         {

@@ -18,6 +18,10 @@ public abstract partial class KasaListViewModel : ViewModelBase
     public event Action<BankaKart>? KasaSelected;
     protected readonly IUnitOfWork _uow;
     protected readonly IPdfService _pdfService;
+    protected readonly IYearContext? _yearContext;
+    private int _lastAppliedYear;
+
+    protected int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
 
     [ObservableProperty] private bool _isEditDialogVisible;
     [ObservableProperty] private string _dialogTitle = "Yeni Kasa Tanımla";
@@ -38,11 +42,44 @@ public abstract partial class KasaListViewModel : ViewModelBase
 
     partial void OnFilterTextChanged(string value) => _ = LoadKasalarAsync();
 
-    public KasaListViewModel(IUnitOfWork uow, IPdfService pdfService)
+    public KasaListViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null)
     {
         _uow = uow;
         _pdfService = pdfService;
-        
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
+
+        ApplyDefaultDateRangeForActiveYear();
+        if (_yearContext != null)
+        {
+            _yearContext.YearChanged += newYear =>
+            {
+                ApplyDefaultDateRangeForActiveYear();
+            };
+        }
+
+        _ = LoadKasalarAsync();
+    }
+
+    private void ApplyDefaultDateRangeForActiveYear()
+    {
+        int activeYear = ActiveYear;
+        int nowYear = DateTime.Now.Year;
+        _lastAppliedYear = activeYear;
+        if (activeYear != nowYear)
+        {
+            FilterBaslangicTarihi = new DateTime(Math.Min(nowYear, activeYear), 1, 1);
+            FilterBitisTarihi = new DateTime(Math.Max(nowYear, activeYear), 12, 31);
+        }
+        else
+        {
+            FilterBaslangicTarihi = DateTime.Now.AddMonths(-1);
+            FilterBitisTarihi = DateTime.Now;
+        }
+    }
+
+    public override void OnNavigatedTo()
+    {
+        base.OnNavigatedTo();
         _ = LoadKasalarAsync();
     }
 
@@ -58,6 +95,11 @@ public abstract partial class KasaListViewModel : ViewModelBase
     [RelayCommand]
     public async Task LoadKasalarAsync()
     {
+        if (_lastAppliedYear != ActiveYear)
+        {
+            ApplyDefaultDateRangeForActiveYear();
+        }
+
         try 
         {
             IsLoading = true;
@@ -109,8 +151,6 @@ public abstract partial class KasaListViewModel : ViewModelBase
         }
     }
 
-    public override void OnNavigatedTo() => _ = LoadKasalarAsync();
-
     [RelayCommand]
     public void OpenAddKasaDialog()
     {
@@ -146,12 +186,19 @@ public abstract partial class KasaListViewModel : ViewModelBase
         IsLoading = true;
         try
         {
+            var existingKasa = EditId != 0
+                ? (await _uow.Bankalar.GetAllAsync()).FirstOrDefault(b => b.Id == EditId && string.Equals(b.KartTuru, "Kasa", StringComparison.OrdinalIgnoreCase))
+                : null;
             var existingMoves = EditId != 0 ? await _uow.Kasalar.GetHareketlerAsync(EditId) : new List<KasaHareket>();
             decimal guncel = EditAcilisBakiyesi + existingMoves.Sum(h => h.Giren - h.Cikan);
 
             var kasa = new BankaKart
             {
                 Id = EditId,
+                TenantId = existingKasa?.TenantId ?? "default",
+                Uuid = !string.IsNullOrEmpty(existingKasa?.Uuid) ? existingKasa.Uuid : Guid.NewGuid().ToString("D"),
+                UpdatedAt = DateTime.UtcNow,
+                Version = (existingKasa?.Version ?? 0) + 1,
                 BankaAdi = EditKasaAdi,
                 DovizTuru = GetCleanDoviz(EditDovizTuru),
                 Yetkili = EditYetkili,
@@ -197,9 +244,11 @@ public abstract partial class KasaListViewModel : ViewModelBase
 
     public async Task DeleteKasaAsync(BankaKart? kasa)
     {
+        if (kasa == null) return;
         try 
         {
-            await _uow.Bankalar.DeleteAsync(kasa!.Id);
+            kasa.KartTuru = "Kasa";
+            await _uow.Bankalar.DeleteAsync(kasa);
             await LoadKasalarAsync();
             NotifyFinancialDataChanged();
             SuccessMessage = "Kasa silindi.";

@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using System.Collections.ObjectModel;
 using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +10,7 @@ using AVM = ErmayMuhasebe.Avalonia.ViewModels;
 using ErmayMuhasebe.Avalonia.Services;
 using Avalonia.Threading;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.Input;
 
 namespace ErmayMuhasebe.Avalonia.ViewModels;
@@ -19,9 +20,11 @@ public partial class MainViewModel : ViewModelBase
     private readonly IServiceProvider _serviceProvider;
     private readonly ErmayMuhasebe.Services.DisplayService _displayService;
     private readonly ErmayMuhasebe.Repositories.IUnitOfWork _uow;
-    private readonly ErmayMuhasebe.Services.DatabaseService _dbService;
+    private readonly ErmayMuhasebe.Services.ISupabaseDataClient _supabaseClient;
+    private readonly ErmayMuhasebe.Services.ILocalSettingsService _settings;
+    private readonly ErmayMuhasebe.Services.YearRolloverService _rolloverService;
     private readonly ErmayMuhasebe.Services.IYearContext _yearContext;
-    private readonly ErmayMuhasebe.Services.SecuritySyncService _securitySyncService;
+    private readonly ErmayMuhasebe.Services.IAppUpdateService? _appUpdateService;
 
     [ObservableProperty]
     private bool _isAuthenticated = false;
@@ -47,9 +50,34 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private MenuItemViewModel? _selectedMenuItem;
     
-    [ObservableProperty] private string _appVersion = "1.2.5 LTS";
+    [ObservableProperty] private string _appVersion = $"v{ErmayMuhasebe.Shared.Helpers.AppVersionHelper.GetCurrentVersion()}";
+    [ObservableProperty] private bool _isUpdateAvailable;
+    [ObservableProperty] private ErmayMuhasebe.Models.AppReleaseInfo? _availableUpdate;
+    [ObservableProperty] private string _updateBannerText = string.Empty;
+    [ObservableProperty] private bool _isUpdateDialogOpen;
+    [ObservableProperty] private bool _isUpdatingApp;
+    [ObservableProperty] private double _updateProgressPercent;
+    [ObservableProperty] private string _updateProgressText = string.Empty;
+    [ObservableProperty] private string _updateErrorText = string.Empty;
+    [ObservableProperty] private string _updateWarningText = string.Empty;
+    [ObservableProperty] private bool _requiresFullInstallerUpdate;
+
+    public bool CanDismissUpdateDialog => !IsUpdatingApp && !(AvailableUpdate?.IsMandatory ?? false);
+    public bool CanInstallUpdate => !IsUpdatingApp && !RequiresFullInstallerUpdate && AvailableUpdate != null;
+
+    partial void OnIsUpdatingAppChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanDismissUpdateDialog));
+        OnPropertyChanged(nameof(CanInstallUpdate));
+    }
+    partial void OnAvailableUpdateChanged(ErmayMuhasebe.Models.AppReleaseInfo? value)
+    {
+        OnPropertyChanged(nameof(CanDismissUpdateDialog));
+        OnPropertyChanged(nameof(CanInstallUpdate));
+    }
+    partial void OnRequiresFullInstallerUpdateChanged(bool value) => OnPropertyChanged(nameof(CanInstallUpdate));
     [ObservableProperty] private string _currentUserName = "Admin";
-    [ObservableProperty] private string _currentTheme = "ModernSaaS";
+    [ObservableProperty] private string _currentTheme = "IDEProfessional";
 
     partial void OnCurrentThemeChanged(string value)
     {
@@ -57,12 +85,84 @@ public partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsPaneLayout));
         OnPropertyChanged(nameof(IsRivetLayout));
         OnPropertyChanged(nameof(IsIDELayout));
+        OnPropertyChanged(nameof(IsFluentMicaLayout));
+        OnPropertyChanged(nameof(IsTokyoLayout));
+        OnPropertyChanged(nameof(IsNotionLayout));
+        OnPropertyChanged(nameof(IsClassicErpLayout));
+        OnPropertyChanged(nameof(IsVisionOsLayout));
+        OnPropertyChanged(nameof(IsLinearGraphiteLayout));
+        OnPropertyChanged(nameof(IsMacOsClearGlassDockLayout));
+        OnPropertyChanged(nameof(IsMacOsTahoeDarkLayout));
     }
 
-    public bool IsStandardLayout => CurrentTheme != "IDEProfessional" && CurrentTheme != "Pane" && CurrentTheme != "Rivet";
+    public bool IsIDELayout => CurrentTheme == "IDEProfessional";
     public bool IsPaneLayout => CurrentTheme == "Pane";
     public bool IsRivetLayout => CurrentTheme == "Rivet";
-    public bool IsIDELayout => CurrentTheme == "IDEProfessional";
+    public bool IsFluentMicaLayout => CurrentTheme == "WindowsFluentMica";
+    public bool IsTokyoLayout => CurrentTheme == "TokyoMinimalIndigo";
+    public bool IsNotionLayout => CurrentTheme == "NotionWorkspace";
+    public bool IsClassicErpLayout => CurrentTheme == "ClassicErpRibbon";
+    public bool IsVisionOsLayout => CurrentTheme == "VisionOsGlass";
+    public bool IsLinearGraphiteLayout => CurrentTheme == "LinearGraphite";
+    public bool IsMacOsClearGlassDockLayout => CurrentTheme == "MacOsClearGlassDock";
+    public bool IsMacOsTahoeDarkLayout => CurrentTheme == "MacOsTahoeDark";
+    public bool IsStandardLayout =>
+        !IsIDELayout &&
+        !IsPaneLayout &&
+        !IsRivetLayout &&
+        !IsFluentMicaLayout &&
+        !IsTokyoLayout &&
+        !IsNotionLayout &&
+        !IsClassicErpLayout &&
+        !IsVisionOsLayout &&
+        !IsLinearGraphiteLayout &&
+        !IsMacOsClearGlassDockLayout &&
+        !IsMacOsTahoeDarkLayout;
+
+    public System.Collections.Generic.IEnumerable<MenuItemViewModel> VisibleNavMenuItems =>
+        MenuItems.Where(m => !m.IsHeader);
+
+    [RelayCommand]
+    public void SelectMenuItem(MenuItemViewModel? item)
+    {
+        if (item != null && !item.IsHeader)
+        {
+            SelectedMenuItem = item;
+        }
+    }
+
+    [RelayCommand]
+    public void TriggerQuickAction(string? actionKey)
+    {
+        if (string.IsNullOrWhiteSpace(actionKey)) return;
+        var pdf = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.IPdfService>();
+        switch (actionKey)
+        {
+            case "Alis":
+                var alisVm = new FaturaDetayViewModel(_uow, pdf, null, "Alış");
+                alisVm.RequestClose += () => WeakReferenceMessenger.Default.Send(new NavigationRequestMessage(typeof(DashboardViewModel)));
+                WeakReferenceMessenger.Default.Send(new NavigateViewModelMessage(alisVm));
+                break;
+
+            case "Satis":
+                var satisVm = new FaturaDetayViewModel(_uow, pdf, null, "Satış");
+                satisVm.RequestClose += () => WeakReferenceMessenger.Default.Send(new NavigationRequestMessage(typeof(DashboardViewModel)));
+                WeakReferenceMessenger.Default.Send(new NavigateViewModelMessage(satisVm));
+                break;
+
+            case "Siparis":
+                var siparisVm = new SiparisDetayViewModel(_uow, null);
+                siparisVm.RequestClose += () => WeakReferenceMessenger.Default.Send(new NavigationRequestMessage(typeof(DashboardViewModel)));
+                WeakReferenceMessenger.Default.Send(new NavigateViewModelMessage(siparisVm));
+                break;
+
+            case "Teklif":
+                var teklifVm = new TeklifDetayViewModel(_uow, null);
+                teklifVm.RequestClose += () => WeakReferenceMessenger.Default.Send(new NavigationRequestMessage(typeof(DashboardViewModel)));
+                WeakReferenceMessenger.Default.Send(new NavigateViewModelMessage(teklifVm));
+                break;
+        }
+    }
 
     partial void OnCurrentUserNameChanged(string value)
     {
@@ -72,21 +172,34 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private string _liveDateTime = "";
     [ObservableProperty] private string _liveSystemUsage = "";
     [ObservableProperty] private string _liveExchangeRates = "";
-    [ObservableProperty] private string _syncStatusText = "Bulut Eşitlenemedi";
+    [ObservableProperty] private string _syncStatusText = "Canlı Bulut Modu Aktif";
+    [ObservableProperty] private string _syncBadgeText = "Canlı (Bulut)";
+    [ObservableProperty] private string _syncBadgeColor = "#10B981";
+    [ObservableProperty] private string _syncBadgeIcon = "CloudCheckmark";
+    [ObservableProperty] private int _pendingOutboxCount = 0;
     [ObservableProperty] private bool _isOnline = true;
 
-    private static readonly IBrush OnlineGreenBrush = new SolidColorBrush(Color.Parse("#10B981"));
-    private static readonly IBrush OfflineRedBrush = new SolidColorBrush(Color.Parse("#EF4444"));
+    private static readonly IBrush OnlineDarkBrush = new ImmutableSolidColorBrush(Color.Parse("#10B981"));
+    private static readonly IBrush OfflineDarkBrush = new ImmutableSolidColorBrush(Color.Parse("#EF4444"));
+    private static readonly IBrush OnlineLightBrush = new ImmutableSolidColorBrush(Color.Parse("#047857"));
+    private static readonly IBrush OfflineLightBrush = new ImmutableSolidColorBrush(Color.Parse("#DC2626"));
+    private static readonly IBrush OnlineOnDarkBarBrush = new ImmutableSolidColorBrush(Color.Parse("#86EFAC"));
+    private static readonly IBrush OfflineOnDarkBarBrush = new ImmutableSolidColorBrush(Color.Parse("#FCA5A5"));
 
     public string ConnectionStatusText => IsOnline ? "Çevrimiçi" : "Çevrimdışı";
     public string ConnectionStatusIcon => IsOnline ? "Wifi" : "WifiWarning";
-    public IBrush ConnectionStatusBrush => IsOnline ? OnlineGreenBrush : OfflineRedBrush;
+    public IBrush ConnectionStatusBrush =>
+        ErmayMuhasebe.Services.ThemeService.IsCurrentThemeLight()
+            ? (IsOnline ? OnlineLightBrush : OfflineLightBrush)
+            : (IsOnline ? OnlineDarkBrush : OfflineDarkBrush);
+    public IBrush StatusBarDarkBgConnectionBrush => IsOnline ? OnlineOnDarkBarBrush : OfflineOnDarkBarBrush;
 
     partial void OnIsOnlineChanged(bool value)
     {
         OnPropertyChanged(nameof(ConnectionStatusText));
         OnPropertyChanged(nameof(ConnectionStatusIcon));
         OnPropertyChanged(nameof(ConnectionStatusBrush));
+        OnPropertyChanged(nameof(StatusBarDarkBgConnectionBrush));
         RefreshStatusBarItems();
 
         if (!IsAuthenticated || _yearContext == null || _yearContext.CurrentYear <= 0) return;
@@ -119,7 +232,7 @@ public partial class MainViewModel : ViewModelBase
     }
 
     public string ActiveFiscalYear => $"Çalışma Yılı: {(_yearContext?.CurrentYear > 0 ? _yearContext.CurrentYear : DateTime.Now.Year)}";
-    public string DatabaseModeText => $"Yerel Mod: {System.IO.Path.GetFileName(_dbService?.DbPath ?? "")}";
+    public string DatabaseModeText => "Bulut PostgreSQL (Canlı)";
 
     [ObservableProperty]
     private ObservableCollection<NotificationItem> _notifications = new();
@@ -278,6 +391,12 @@ public partial class MainViewModel : ViewModelBase
 
     public void AddNotification(string title, string message, string icon, Type? targetPageType = null)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => AddNotification(title, message, icon, targetPageType));
+            return;
+        }
+
         // Kullanıcı bu bildirimi bugün temizlediyse tekrar çıkarma
         var alertKey = $"{title}_{DateTime.Today:yyyyMMdd}";
         if (_dismissedAlertKeys.Contains(alertKey)) return;
@@ -302,21 +421,18 @@ public partial class MainViewModel : ViewModelBase
 
         try
         {
-            if (OperatingSystem.IsWindows())
+            _ = System.Threading.Tasks.Task.Run(async () =>
             {
-                _ = System.Threading.Tasks.Task.Run(async () =>
+                try
                 {
-                    try
+                    var profil = await _uow.GetFirmaProfiliAsync();
+                    if (profil != null && profil.EnableWindowsToastAlert)
                     {
-                        var profil = await _uow.GetFirmaProfiliAsync();
-                        if (profil != null && profil.EnableWindowsToastAlert)
-                        {
-                            ShowWindowsNotification(title, message);
-                        }
+                        ShowWindowsNotification(title, message);
                     }
-                    catch { }
-                });
-            }
+                }
+                catch { }
+            });
         }
         catch { }
     }
@@ -325,27 +441,15 @@ public partial class MainViewModel : ViewModelBase
     {
         try
         {
-            var escapedTitle = title.Replace("\"", "`\"");
-            var escapedMessage = message.Replace("\"", "`\"");
-            var psCommand = $"[void] [System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); " +
-                            $"$n = New-Object System.Windows.Forms.NotifyIcon; " +
-                            $"$n.Icon = [System.Drawing.SystemIcons]::Information; " +
-                            $"$n.BalloonTipIcon = 'Info'; " +
-                            $"$n.BalloonTipTitle = \"{escapedTitle}\"; " +
-                            $"$n.BalloonTipText = \"{escapedMessage}\"; " +
-                            $"$n.Visible = $true; " +
-                            $"$n.ShowBalloonTip(5000); " +
-                            $"Start-Sleep -s 6; " +
-                            $"$n.Dispose();";
-
-            var startInfo = new System.Diagnostics.ProcessStartInfo
+            // Güvenlik (HIGH-DSK-04): Harici powershell.exe çağrısı yerine yerel uygulama içi güvenli bildirim kullanılır
+            Dispatcher.UIThread.Post(() =>
             {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -WindowStyle Hidden -Command \"{psCommand}\"",
-                CreateNoWindow = true,
-                UseShellExecute = false
-            };
-            System.Diagnostics.Process.Start(startInfo);
+                try
+                {
+                    HasUnreadNotifications = true;
+                }
+                catch { }
+            });
         }
         catch { }
     }
@@ -388,17 +492,18 @@ public partial class MainViewModel : ViewModelBase
         ErmayMuhasebe.Repositories.IUnitOfWork uow, 
         ErmayMuhasebe.Services.ThemeService themeService, 
         StatusBarService statusBarService, 
-        ErmayMuhasebe.Services.DovizService dovizService,
-        ErmayMuhasebe.Services.SecuritySyncService securitySyncService)
+        ErmayMuhasebe.Services.DovizService dovizService)
     {
         _serviceProvider = serviceProvider;
         _displayService = displayService;
         _uow = uow;
         _statusService = statusBarService;
         _dovizService = dovizService;
-        _securitySyncService = securitySyncService;
-        _dbService = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.DatabaseService>();
+        _supabaseClient = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.ISupabaseDataClient>();
+        _settings = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.ILocalSettingsService>();
+        _rolloverService = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.YearRolloverService>();
         _yearContext = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.IYearContext>();
+        _appUpdateService = _serviceProvider.GetService<ErmayMuhasebe.Services.IAppUpdateService>();
         _yearContext.YearChanged += (newYear) =>
         {
             Dispatcher.UIThread.Post(() =>
@@ -409,7 +514,12 @@ public partial class MainViewModel : ViewModelBase
             });
         };
         
-        themeService.ThemeChanged += (t) => CurrentTheme = t.ToString();
+        themeService.ThemeChanged += (t) =>
+        {
+            CurrentTheme = t.ToString();
+            OnPropertyChanged(nameof(ConnectionStatusBrush));
+            OnPropertyChanged(nameof(StatusBarDarkBgConnectionBrush));
+        };
         CurrentTheme = themeService.CurrentTheme.ToString();
         
         _displayService.ScalingChanged += (s) => Scaling = s;
@@ -450,7 +560,7 @@ public partial class MainViewModel : ViewModelBase
         WeakReferenceMessenger.Default.Register<NavigationRequestMessage>(this, (r, m) => 
         {
             session.ResetActivity();
-            NavigateTo(m.Value, true);
+            NavigateTo(m.Value, false);
         });
 
         WeakReferenceMessenger.Default.Register<LogoutMessage>(this, (r, m) => 
@@ -473,23 +583,12 @@ public partial class MainViewModel : ViewModelBase
         });
 
         // Initialize Login ViewModel
-        var db = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.DatabaseService>();
-        var yearCtx = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.IYearContext>();
-        var dataProvider = _serviceProvider.GetRequiredService<ErmayMuhasebe.Repositories.DataProviders.IDataProvider>();
-
-        LoginViewModel = new LoginViewModel(db, (username) => 
+        LoginViewModel = new LoginViewModel(_supabaseClient, _settings, _uow, (username) => 
         {
             if (!string.IsNullOrEmpty(username))
             {
                 // Set CurrentUserName from LoginViewModel parameter
                 CurrentUserName = username;
-
-                if (db.IsTestMode)
-                {
-                    int selectedYear = DateTime.Now.Year;
-                    CompleteLoginWithYear(selectedYear, session);
-                    return;
-                }
 
                 // Transition to Year Selection view
                 ShowYearSelection(session);
@@ -498,95 +597,354 @@ public partial class MainViewModel : ViewModelBase
 
         ActiveAuthView = LoginViewModel;
 
-        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += async (s, e) => 
+        _supabaseClient.OnConnectivityChanged += (isOnline) =>
         {
-            await TriggerInternetCheckAsync();
+            IsOnline = isOnline;
+            IsOffline = !isOnline;
+            UpdateSyncBadge();
         };
+        _supabaseClient.OnTableChanged += HandleRealtimeTableChanged;
+        _dovizService.OnLiveRatesUpdated += () =>
+        {
+            Dispatcher.UIThread.Post(() => _ = UpdateExchangeRatesAsync());
+        };
+        if (!_supabaseClient.BaseUrl.Contains("fake.supabase.local", StringComparison.OrdinalIgnoreCase))
+        {
+            _dovizService.StartLiveWebSocketStream();
+            _ = CheckForUpdatesSilentlyAsync();
+        }
+        UpdateSyncBadge();
+    }
+
+    private void HandleRealtimeTableChanged(string tableName)
+    {
+        if (!IsAuthenticated || ErmayMuhasebe.Services.AppLifecycleState.IsResetting || string.IsNullOrWhiteSpace(tableName))
+            return;
+
+        string t = tableName.ToLowerInvariant();
+        Dispatcher.UIThread.Post(() =>
+        {
+            DispatchRealtimeRefresh(t);
+        });
+    }
+
+    private void DispatchRealtimeRefresh(string t)
+    {
+        if (CurrentPage != null)
+        {
+            RefreshViewModelForTable(CurrentPage, t);
+        }
+
+        if (global::Avalonia.Application.Current is App app)
+        {
+            foreach (var openVm in app.GetOpenWindowViewModels())
+            {
+                if (!ReferenceEquals(openVm, CurrentPage))
+                {
+                    RefreshViewModelForTable(openVm, t);
+                }
+            }
+        }
+    }
+
+    private void RefreshViewModelForTable(object? targetVm, string t)
+    {
+        if (targetVm == null) return;
+
+        try
+        {
+            switch (targetVm)
+            {
+                case SVM.FinansViewModel finansVm:
+                    RefreshViewModelForTable(finansVm.CurrentFinansPage, t);
+                    break;
+
+                case AVM.DashboardViewModel dash when t is "*" or "cariler" or "stoklar" or "faturalar" or "fatura_detaylar" or "fatura_kalemleri" or "kasalar" or "bankalar" or "cekler" or "senetler" or "cekler_senetler" or "cari_hareketler" or "kasa_hareketler" or "banka_hareketler" or "stok_hareketler" or "eft_islemler" or "eft_islemleri" or "kredi_karti_islemler" or "kredi_karti_islemleri" or "satis_hedefleri" or "haftalik_satis_hedefleri" or "yillik_satis_hedefleri" or "notlar" or "gorevler":
+                    _ = dash.LoadStatsAsync();
+                    break;
+
+                case SVM.PortfoyListViewModel portfoy when t is "*" or "portfoy_kartlar" or "cariler":
+                    if (!portfoy.IsAddDialogVisible && !portfoy.IsBulkDialogVisible)
+                    {
+                        _ = portfoy.LoadPortfoyAsync();
+                    }
+                    break;
+
+                case SVM.CariListViewModel cariList when t is "*" or "cariler" or "cari_hareketler" or "faturalar":
+                    _ = cariList.LoadCarilerAsync(true);
+                    break;
+
+                case SVM.StokListViewModel stokList when t is "*" or "stoklar" or "stok_hareketler" or "stok_gruplar" or "faturalar":
+                    _ = stokList.LoadStoklarAsync(null, true);
+                    break;
+
+                case SVM.FaturaListViewModel fatList when t is "*" or "faturalar" or "fatura_detaylar" or "fatura_kalemleri":
+                    _ = fatList.LoadFaturalarAsync();
+                    break;
+
+                case SVM.BankaListViewModel bnkList when t is "*" or "bankalar" or "banka_hareketler" or "kasalar" or "kasa_hareketler":
+                    _ = bnkList.LoadBankalarAsync();
+                    break;
+
+                case SVM.KasaListViewModel kasaList when t is "*" or "kasalar" or "kasa_hareketler" or "bankalar" or "banka_hareketler":
+                    _ = kasaList.LoadKasalarAsync();
+                    break;
+
+                case SVM.CekSenetListViewModel csList when t is "*" or "cekler" or "senetler" or "cekler_senetler" or "cek_hareketler":
+                    _ = csList.LoadDataAsync();
+                    break;
+
+                case SVM.EFTListViewModel eftList when t is "*" or "eft_islemler" or "eft_islemleri" or "bankalar" or "banka_hareketler":
+                    _ = eftList.LoadIslemlerAsync();
+                    break;
+
+                case SVM.KrediKartiListViewModel kkList when t is "*" or "kredi_karti_islemler" or "kredi_karti_islemleri" or "bankalar" or "banka_hareketler":
+                    _ = kkList.LoadIslemlerAsync();
+                    break;
+
+                case AVM.SiparisListViewModel sipList when t is "*" or "siparisler" or "siparis_detaylar":
+                    _ = sipList.LoadSiparislerAsync();
+                    break;
+
+                case SVM.SiparisListViewModel sSipList when t is "*" or "siparisler" or "siparis_detaylar":
+                    _ = sSipList.LoadSiparislerAsync();
+                    break;
+
+                case AVM.TeklifListViewModel tekList when t is "*" or "teklifler" or "teklif_detaylar":
+                    _ = tekList.LoadTekliflerAsync();
+                    break;
+
+                case SVM.TeklifListViewModel sTekList when t is "*" or "teklifler" or "teklif_detaylar":
+                    _ = sTekList.LoadTekliflerAsync();
+                    break;
+
+                case AVM.StokSayimViewModel sayim when t is "*" or "stok_sayim_fisileri" or "stok_sayim_detaylari" or "stok_sayim_detaylar" or "stoklar":
+                    _ = sayim.LoadFislerAsync();
+                    break;
+
+                case AVM.MusteriTakipViewModel mt when t is "*" or "musteri_takip" or "musteri_takip_klasorler" or "musteri_takip_detay" or "musteri_takip_detaylar" or "musteri_takipler":
+                    _ = mt.LoadKlasorlerAsync();
+                    break;
+
+                case AVM.MusteriTakipDetayViewModel mtd when t is "*" or "musteri_takip" or "musteri_takip_klasorler" or "musteri_takip_detay" or "musteri_takip_detaylar":
+                    _ = mtd.LoadDetaylarAsync();
+                    break;
+
+                case SVM.FinansDashboardViewModel fdash when t is "*" or "cariler" or "kasalar" or "bankalar" or "cekler" or "senetler" or "cekler_senetler" or "faturalar" or "kasa_hareketler" or "banka_hareketler" or "eft_islemler" or "kredi_karti_islemler":
+                    _ = fdash.LoadFinansStatsAsync();
+                    break;
+
+                case AVM.VadeTakipViewModel vade when t is "*" or "faturalar" or "cekler" or "senetler" or "cekler_senetler":
+                    _ = vade.LoadVadelerAsync(true);
+                    break;
+
+                case AVM.HedefTakipViewModel hedef when t is "*" or "satis_hedefleri" or "yillik_satis_hedefleri" or "haftalik_satis_hedefleri" or "hedefler" or "faturalar":
+                    _ = hedef.LoadDataAsync();
+                    break;
+
+                case AVM.HaftalikHedefTakipViewModel hhedef when t is "*" or "haftalik_satis_hedefleri" or "satis_hedefleri" or "hedefler" or "faturalar":
+                    _ = hhedef.LoadDataAsync();
+                    break;
+
+                case SVM.HaftalikHedefTakipViewModel shhedef when t is "*" or "haftalik_satis_hedefleri" or "satis_hedefleri" or "hedefler" or "faturalar":
+                    _ = shhedef.LoadDataAsync();
+                    break;
+
+                case SVM.CariDetayViewModel cariDetay when t is "*" or "cariler" or "cari_hareketler" or "faturalar" or "cekler" or "senetler" or "kasa_hareketler" or "banka_hareketler":
+                    _ = cariDetay.LoadHareketlerAsync();
+                    break;
+
+                case SVM.KasaDetayViewModel kasaDetay when t is "*" or "kasalar" or "kasa_hareketler":
+                    if (!kasaDetay.IsTransactionDialogVisible)
+                    {
+                        _ = kasaDetay.LoadHareketlerAsync();
+                    }
+                    break;
+
+                case SVM.BankaDetayViewModel bnkDetay when t is "*" or "bankalar" or "banka_hareketler":
+                    if (!bnkDetay.IsTransactionDialogVisible)
+                    {
+                        _ = bnkDetay.LoadHareketlerAsync();
+                    }
+                    break;
+
+                case AVM.BelgeArsivViewModel belgeArsiv when t is "*" or "belge_arsiv":
+                    _ = belgeArsiv.LoadDocumentsAsync();
+                    break;
+
+                case AVM.KanbanViewModel kanban when t is "gorevler" || (t == "*" && string.IsNullOrWhiteSpace(kanban.NewTaskTitle)):
+                    kanban.LoadData();
+                    break;
+
+                case SVM.DovizOtomasyonViewModel dovizOto when t is "*" or "doviz_kurlari":
+                    _ = dovizOto.LoadKurlarAsync();
+                    break;
+
+                case AVM.DovizDonusturucuViewModel dovizDon when t is "*" or "doviz_kurlari":
+                    _ = dovizDon.LoadDataAsync();
+                    break;
+
+                case AVM.CariBirlestirmeViewModel cariBirl when t is "cariler" or "cari_hareketler":
+                    _ = cariBirl.LoadDataAsync();
+                    break;
+
+                case SVM.CariBirlestirmeViewModel sCariBirl when t is "cariler" or "cari_hareketler":
+                    _ = sCariBirl.LoadDataAsync();
+                    break;
+
+                case AVM.UrunBirlestirmeViewModel urunBirl when t is "stoklar" or "stok_hareketler":
+                    _ = urunBirl.LoadDataAsync();
+                    break;
+
+                case AVM.TopluFiyatViewModel topluFiyat when t is "stoklar" or "stok_gruplar":
+                    _ = topluFiyat.LoadDataAsync();
+                    break;
+
+                case SVM.TopluFiyatViewModel sTopluFiyat when t is "stoklar" or "stok_gruplar":
+                    _ = sTopluFiyat.LoadDataAsync();
+                    break;
+
+                case SVM.MusteriLimitViewModel mustLimit when t is "*" or "cariler" or "cari_hareketler" or "faturalar":
+                    _ = mustLimit.LoadDataAsync();
+                    break;
+
+                case SVM.CekRiskAnalizViewModel cekRisk when t is "*" or "cariler" or "cekler" or "senetler" or "cekler_senetler":
+                    _ = cekRisk.LoadDataAsync();
+                    break;
+
+                case SVM.ButcePlanlamaViewModel butce when t is "*" or "satis_hedefleri" or "yillik_satis_hedefleri" or "haftalik_satis_hedefleri" or "faturalar":
+                    if (!butce.IsEditMode && !butce.IsBusy)
+                        _ = butce.LoadDataAsync();
+                    break;
+
+                case AVM.BarkodTasarimViewModel barkod when t is "stoklar":
+                    _ = barkod.LoadDataAsync();
+                    break;
+
+                case SVM.BarkodTasarimViewModel sBarkod when t is "stoklar":
+                    _ = sBarkod.LoadDataAsync();
+                    break;
+
+                case AVM.BorcHatirlaticiViewModel borcHat when t is "*" or "cariler" or "faturalar" or "cari_hareketler":
+                    _ = borcHat.LoadDataAsync();
+                    break;
+
+                case AVM.StokGrupDuzenleViewModel stokGrup when t is "stok_gruplar" or "stoklar":
+                    _ = stokGrup.LoadDataAsync();
+                    break;
+
+                case SVM.StokGrupDuzenleViewModel sStokGrup when t is "stok_gruplar" or "stoklar":
+                    _ = sStokGrup.LoadDataAsync();
+                    break;
+
+                case AVM.KarZararHaritasiViewModel karZarar when t is "*" or "faturalar" or "fatura_detaylar" or "fatura_kalemleri" or "stoklar":
+                    _ = karZarar.LoadStatsAsync();
+                    break;
+
+                case AVM.SettingsViewModel settingsVm when t is "kullanicilar" or "firma_profili":
+                    _ = settingsVm.LoadUsersAsync();
+                    break;
+            }
+        }
+        catch { }
     }
 
     [ObservableProperty]
     private bool _isOffline;
 
-    private async System.Threading.Tasks.Task StartAutoSync()
+    public void UpdateSyncBadge()
     {
-        bool isInitialSync = true;
-        while(true)
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (ErmayMuhasebe.Services.DatabaseService.IsResetting)
+            if (ErmayMuhasebe.Services.AppLifecycleState.IsResetting)
             {
                 SyncStatusText = "Fabrika Ayarlarına Dönülüyor...";
-                await System.Threading.Tasks.Task.Delay(2000);
-                continue;
+                SyncBadgeText = "Sıfırlanıyor...";
+                SyncBadgeColor = "#F59E0B";
+                SyncBadgeIcon = "ArrowSync";
+                return;
             }
 
-            if (!IsAuthenticated || _dbService == null || _dbService.IsClosed || !_dbService.IsCloudConnected)
+            if (!_supabaseClient.IsConfigured)
             {
-                SyncStatusText = !IsAuthenticated ? "" : "Bulut Devre Dışı";
-                IsOffline = false;
-                await System.Threading.Tasks.Task.Delay(5000);
-                continue;
+                SyncStatusText = "Bulut Yapılandırılmadı";
+                SyncBadgeText = "Yapılandır";
+                SyncBadgeColor = "#64748B";
+                SyncBadgeIcon = "CloudOff";
+                return;
             }
 
-            try
-            {
-                if (_lastInternetStatus)
-                {
-                    if (isInitialSync)
-                    {
-                        SyncStatusText = "Bulut Eşitleniyor...";
-                        await _uow.SyncFromCloudAsync();
-                        try
-                        {
-                            await _uow.SyncToCloudAsync();
-                        }
-                        catch (Exception ex)
-                        {
-                            System.Diagnostics.Debug.WriteLine($"[MainViewModel] Initial SyncToCloudAsync error: {ex.Message}");
-                        }
-                        SyncStatusText = "Bulut Eşitlendi";
-                        isInitialSync = false;
-                    }
-                    else
-                    {
-                        await _uow.SyncFromCloudAsync();
-                        SyncStatusText = "Bulut Eşitlendi";
-                        
-                        // Periyodik olarak masaüstündeki yerel verileri de buluta gönder (Mobilde anında görünmesi için)
-                        _ = Task.Run(async () =>
-                        {
-                            try
-                            {
-                                await _uow.SyncToCloudAsync();
-                            }
-                            catch (Exception ex)
-                            {
-                                System.Diagnostics.Debug.WriteLine($"[MainViewModel] Periodic SyncToCloudAsync error: {ex.Message}");
-                            }
-                        });
-                    }
+            bool online = _supabaseClient.IsOnline;
+            bool realtime = _supabaseClient.IsRealtimeConnected;
 
-                    if (IsOffline)
-                    {
-                        IsOffline = false;
-                    }
-                }
-                else
-                {
-                    SyncStatusText = "Bulut Eşitlenemedi";
-                    IsOffline = false;
-                }
-            }
-            catch (Exception ex)
+            PendingOutboxCount = 0;
+            IsOnline = online;
+            IsOffline = !online;
+
+            if (online)
             {
-                SyncStatusText = "Bulut Eşitlenemedi";
-                if (!IsOffline)
-                {
-                    IsOffline = true;
-                    System.Diagnostics.Debug.WriteLine("Sync Error (Offline Mode): " + ex.Message);
-                }
+                SyncStatusText = realtime ? "Canlı Bulut Modu Aktif (WebSocket)" : "Doğrudan Bulut Bağlantısı Aktif";
+                SyncBadgeText = realtime ? "Canlı (WebSocket)" : "Canlı (Bulut)";
+                SyncBadgeColor = "#10B981";
+                SyncBadgeIcon = "CloudCheckmark";
             }
-            
-            await System.Threading.Tasks.Task.Delay(25000); // 25 saniye aralıkla sakin arka plan senkronizasyonu
+            else
+            {
+                SyncStatusText = "Sunucu bağlantısı kesildi — Salt okunur mod";
+                SyncBadgeText = "Bağlantı Yok";
+                SyncBadgeColor = "#EF4444";
+                SyncBadgeIcon = "CloudOff";
+            }
+        });
+    }
+
+    private bool _isAutoSyncRunning;
+
+    private async System.Threading.Tasks.Task StartAutoSync()
+    {
+        if (_isAutoSyncRunning) return;
+        _isAutoSyncRunning = true;
+        try
+        {
+            while (true)
+            {
+                if (ErmayMuhasebe.Services.AppLifecycleState.IsResetting)
+                {
+                    UpdateSyncBadge();
+                    await System.Threading.Tasks.Task.Delay(2000);
+                    continue;
+                }
+
+                if (!IsAuthenticated || !_supabaseClient.IsConfigured)
+                {
+                    UpdateSyncBadge();
+                    await System.Threading.Tasks.Task.Delay(5000);
+                    continue;
+                }
+
+                try
+                {
+                    await _supabaseClient.PingAsync();
+                    if (_supabaseClient.IsOnline && !_supabaseClient.IsRealtimeConnected)
+                    {
+                        _ = _supabaseClient.StartRealtimeAsync();
+                    }
+                    IsOffline = !_supabaseClient.IsOnline;
+                    UpdateSyncBadge();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[MainViewModel] Health monitor error: {ex.Message}");
+                    IsOffline = !_supabaseClient.IsOnline;
+                    UpdateSyncBadge();
+                }
+
+                await System.Threading.Tasks.Task.Delay(30000);
+            }
+        }
+        finally
+        {
+            _isAutoSyncRunning = false;
         }
     }
 
@@ -752,25 +1110,79 @@ public partial class MainViewModel : ViewModelBase
 
     private System.Collections.Generic.Stack<ErmayMuhasebe.Shared.ViewModels.ViewModelBase> _history = new();
     private bool _isNavigatingBack;
+    private bool _suppressMenuSelectionNavigation;
+
+    public bool CanGoBack => _history.Count > 0 || (CurrentPage != null && CurrentPage.GetType() != typeof(DashboardViewModel));
+    public bool IsNotOnDashboard => CurrentPage != null && CurrentPage.GetType() != typeof(DashboardViewModel);
+    public string CurrentPageTitle => ResolvePageTitle(CurrentPage);
+
+    private string ResolvePageTitle(ErmayMuhasebe.Shared.ViewModels.ViewModelBase? page)
+    {
+        if (page == null) return "Ana Menü";
+        var type = page.GetType();
+        var menu = MenuItems.FirstOrDefault(m => m.ModelType == type);
+        if (menu != null) return menu.Name;
+        if (type == typeof(SVM.PortfoyListViewModel)) return "Portföy Listesi";
+        return SelectedMenuItem?.Name ?? "Ana Menü";
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    public void GoHome()
+    {
+        NavigateTo(typeof(DashboardViewModel), isRoot: true);
+        if (CurrentPage is DashboardViewModel dash)
+        {
+            _ = dash.LoadStatsAsync();
+        }
+    }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     public void GoBack()
     {
+        if (IsQuickSearchOpen)
+        {
+            IsQuickSearchOpen = false;
+            return;
+        }
+
         if (CurrentPage is IHandleBack handler && handler.HandleBack())
         {
             return;
         }
 
-        if (_history.Count > 0)
+        if (CurrentPage is SVM.FinansViewModel finansVm && finansVm.HandleBack())
         {
-            _isNavigatingBack = true;
-            CurrentPage = _history.Pop();
-            _isNavigatingBack = false;
+            return;
         }
-        else if (CurrentPage != null && CurrentPage.GetType() != typeof(DashboardViewModel))
+
+        while (_history.Count > 0)
         {
-            // Modül kökündeysek ESC ile Dashboard'a dön
-            NavigateTo(typeof(DashboardViewModel), true);
+            var prev = _history.Pop();
+            if (prev != null && prev.GetType() != CurrentPage?.GetType())
+            {
+                _isNavigatingBack = true;
+                CurrentPage = prev;
+                _isNavigatingBack = false;
+
+                var matchingMenu = MenuItems.FirstOrDefault(m => m.ModelType == prev.GetType());
+                if (matchingMenu != null && SelectedMenuItem != matchingMenu)
+                {
+                    _suppressMenuSelectionNavigation = true;
+                    SelectedMenuItem = matchingMenu;
+                    _suppressMenuSelectionNavigation = false;
+                }
+
+                OnPropertyChanged(nameof(CanGoBack));
+                OnPropertyChanged(nameof(IsNotOnDashboard));
+                OnPropertyChanged(nameof(CurrentPageTitle));
+                return;
+            }
+        }
+
+        if (CurrentPage != null && CurrentPage.GetType() != typeof(DashboardViewModel))
+        {
+            // Geçmiş yığını boşsa doğrudan Ana Menü (Dashboard) ekranına dön
+            GoHome();
         }
     }
 
@@ -794,14 +1206,48 @@ public partial class MainViewModel : ViewModelBase
 
     partial void OnCurrentPageChanged(ErmayMuhasebe.Shared.ViewModels.ViewModelBase? value)
     {
+        if (value != null)
+        {
+            var matchingMenu = MenuItems.FirstOrDefault(m => m.ModelType == value.GetType());
+            if (matchingMenu != null && SelectedMenuItem != matchingMenu)
+            {
+                _suppressMenuSelectionNavigation = true;
+                SelectedMenuItem = matchingMenu;
+                _suppressMenuSelectionNavigation = false;
+            }
+        }
+
+        OnPropertyChanged(nameof(CanGoBack));
+        OnPropertyChanged(nameof(IsNotOnDashboard));
+        OnPropertyChanged(nameof(CurrentPageTitle));
         value?.OnNavigatedTo();
     }
 
     partial void OnSelectedMenuItemChanged(MenuItemViewModel? value)
     {
-        if (value == null || value.IsHeader) return;
+        if (_suppressMenuSelectionNavigation || value == null || value.IsHeader) return;
         
-        NavigateTo(value.ModelType, true); // Menüden tıklandığında geçmişi temizle
+        // Ana Menü'ye tıklandığında geçmişi sıfırla; diğer menüler arası geçişte geçmişi koru ki Geri butonu bir önceki menüye dönebilsin
+        bool isHome = value.ModelType == typeof(DashboardViewModel);
+        NavigateTo(value.ModelType, isRoot: isHome);
+    }
+
+    public void HandleMenuItemClicked(MenuItemViewModel? item)
+    {
+        if (item == null || item.IsHeader || item.ModelType == null) return;
+        bool isHome = item.ModelType == typeof(DashboardViewModel);
+        if (SelectedMenuItem != item)
+        {
+            SelectedMenuItem = item;
+        }
+        else if (CurrentPage == null || CurrentPage.GetType() != item.ModelType)
+        {
+            NavigateTo(item.ModelType, isRoot: isHome);
+        }
+        else if (isHome && CurrentPage is DashboardViewModel dash)
+        {
+            _ = dash.LoadStatsAsync();
+        }
     }
 
     public void NavigateTo(System.Type? viewModelType, bool isRoot = false)
@@ -826,37 +1272,59 @@ public partial class MainViewModel : ViewModelBase
                 // Masaüstünde ve root olmayan (alt sayfa/detay) modülleri pencere olarak aç
                 WeakReferenceMessenger.Default.Send(new NavigateViewModelMessage(vm));
             }
+
+            var matchingMenu = MenuItems.FirstOrDefault(m => m.ModelType == vm.GetType());
+            if (matchingMenu != null && SelectedMenuItem != matchingMenu)
+            {
+                _suppressMenuSelectionNavigation = true;
+                SelectedMenuItem = matchingMenu;
+                _suppressMenuSelectionNavigation = false;
+            }
         }
 
         if (isRoot)
         {
             _isNavigatingBack = false;
         }
+
+        OnPropertyChanged(nameof(CanGoBack));
+        OnPropertyChanged(nameof(IsNotOnDashboard));
+        OnPropertyChanged(nameof(CurrentPageTitle));
     }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     private void Logout()
     {
-        _securitySyncService.StopListeners();
-        _dbService?.StopRealtimeSync();
-        _ = _dbService?.CloseConnectionAsync();
+        _ = _supabaseClient.StopRealtimeAsync();
+        try { _cronTimer?.Stop(); } catch { }
+        try
+        {
+            if (global::Avalonia.Application.Current is App app)
+            {
+                app.CloseAllModuleWindows();
+            }
+        }
+        catch { }
+
         _yearContext.CurrentYear = 0;
         IsAuthenticated = false;
+        CurrentPage = null;
+        _history.Clear();
+        Notifications.Clear();
+        _dismissedAlertKeys.Clear();
         ActiveAuthView = LoginViewModel;
-        
-        // Reset CurrentUserName
+
         CurrentUserName = "Admin";
-        
-        // Reset CurrentTenantId back to default on logout
-        var db = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.DatabaseService>();
-        if (db != null)
-        {
-            db.CurrentTenantId = "default";
-        }
-        
+
+        _supabaseClient.SessionToken = string.Empty;
+        _supabaseClient.CurrentTenantId = ErmayMuhasebe.Data.Constants.DefaultEnterpriseTenant;
+        _supabaseClient.InvalidateAllCache();
+        _supabaseClient.ClearDiskCache();
+        _settings.SaveTenantId(ErmayMuhasebe.Data.Constants.DefaultEnterpriseTenant);
+
         if (LoginViewModel != null)
         {
-            if (LoginViewModel.RememberMe)
+            if (LoginViewModel.RememberMe && !ErmayMuhasebe.Services.AppLifecycleState.IsResetting)
             {
                 LoginViewModel.LoadSavedCredentials();
             }
@@ -869,15 +1337,30 @@ public partial class MainViewModel : ViewModelBase
 
     public void ShowYearSelection(ErmayMuhasebe.Services.SessionService? session = null)
     {
+        try
+        {
+            ShowYearSelectionInternal(session);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MainVM] ShowYearSelection error: {ex.Message}");
+        }
+    }
+
+    private void ShowYearSelectionInternal(ErmayMuhasebe.Services.SessionService? session = null)
+    {
         var sess = session ?? _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.SessionService>();
         var yearCtx = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.IYearContext>();
         var dataProvider = _serviceProvider.GetRequiredService<ErmayMuhasebe.Repositories.DataProviders.IDataProvider>();
-        var db = _serviceProvider.GetRequiredService<ErmayMuhasebe.Services.DatabaseService>();
 
+        // Kullanıcı adı ve şifre girildikten sonra (mali yıl daha önce belirlenmiş olsa bile)
+        // her zaman Mali Yıl Seçimi ekranı gösterilir; otomatik geçiş yapılmaz.
         YearSelectionViewModel = new YearSelectionViewModel(
             yearCtx,
             dataProvider,
-            db,
+            _supabaseClient,
+            _settings,
+            _rolloverService,
             onYearSelected: (selectedYear) =>
             {
                 CompleteLoginWithYear(selectedYear, sess);
@@ -890,7 +1373,8 @@ public partial class MainViewModel : ViewModelBase
                 }
                 else
                 {
-                    db.CurrentTenantId = "default";
+                    _supabaseClient.CurrentTenantId = ErmayMuhasebe.Data.Constants.DefaultEnterpriseTenant;
+                    _settings.SaveTenantId(ErmayMuhasebe.Data.Constants.DefaultEnterpriseTenant);
                     ActiveAuthView = LoginViewModel;
                 }
             },
@@ -918,35 +1402,43 @@ public partial class MainViewModel : ViewModelBase
 
         IsAuthenticated = true;
         ActiveAuthView = this;
+        _history.Clear();
+
+        try
+        {
+            var newDbVm = _serviceProvider.GetRequiredService<DashboardViewModel>();
+            _isNavigatingBack = true;
+            CurrentPage = newDbVm;
+            _isNavigatingBack = false;
+            _ = newDbVm.LoadStatsAsync();
+        }
+        catch { }
+
+        _suppressMenuSelectionNavigation = true;
         SelectedMenuItem = MenuItems.First();
+        _suppressMenuSelectionNavigation = false;
+
         OnPropertyChanged(nameof(ActiveFiscalYear));
         OnPropertyChanged(nameof(DatabaseModeText));
+        OnPropertyChanged(nameof(CanGoBack));
+        OnPropertyChanged(nameof(IsNotOnDashboard));
+        OnPropertyChanged(nameof(CurrentPageTitle));
         RefreshStatusBarItems();
-
-        if (CurrentPage is ErmayMuhasebe.Avalonia.ViewModels.DashboardViewModel dbVm)
-        {
-            _ = dbVm.LoadStatsAsync();
-        }
-        else
-        {
-            try
-            {
-                var newDbVm = _serviceProvider.GetRequiredService<DashboardViewModel>();
-                CurrentPage = newDbVm;
-                _ = newDbVm.LoadStatsAsync();
-            }
-            catch { }
-        }
 
         // Kullanıcının kayıtlı ve okunmuş/silinmiş bildirim durumunu diskten yükle
         LoadSavedNotifications();
         AddNotification("Giriş Yapıldı", $"{CurrentUserName} kullanıcısı {selectedYear} yılına başarıyla giriş yaptı.", "Person", typeof(DashboardViewModel));
         
-        // Start Background Services smoothly after UI and Dashboard have fully rendered
+        // Start Direct Supabase Realtime & Health Monitor cleanly after UI renders
         _ = Task.Run(async () =>
         {
-            try { await _dbService.SyncFromCloudAsync(); } catch { }
-            try { _dbService.StartRealtimeSync(); } catch { }
+            try
+            {
+                await _supabaseClient.PingAsync();
+                await _supabaseClient.StartRealtimeAsync();
+                UpdateSyncBadge();
+            }
+            catch { }
             try { _ = StartAutoSync(); } catch { }
             try { _ = RunAutoBackupWithNotificationAsync(); } catch { }
             try { _ = RunAlertChecksAsync(); } catch { }
@@ -986,29 +1478,28 @@ public partial class MainViewModel : ViewModelBase
         
         // Start Session Monitor (30 min)
         session.Start(30);
-
-        // Start Session Status Listener
-        _securitySyncService.StopListeners();
-        _securitySyncService.OnSessionRevoked += () =>
-        {
-            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                Logout();
-                AddNotification("Güvenlik Bildirimi", "Şifreniz başka bir cihazdan değiştirildiği için bu cihazdaki oturumunuz güvenlik nedeniyle sonlandırıldı.", "ShieldLock", typeof(DashboardViewModel));
-            });
-        };
-        _securitySyncService.ListenToSessionStatus(CurrentUserName, DateTime.UtcNow);
     }
 
     private bool IsMainModule(object vm)
     {
         if (vm == null) return false;
         var type = vm.GetType();
-        // MenuItems içindeki tipler veya List ile bitenler ana modüldür
-        return MenuItems.Any(m => m.ModelType == type) || type.Name.EndsWith("ListViewModel") || type.Name == "DashboardViewModel";
+        var name = type.Name;
+        return MenuItems.Any(m => m.ModelType == type) ||
+               name.EndsWith("ListViewModel") ||
+               name == "DashboardViewModel" ||
+               name == "SettingsViewModel" ||
+               name == "ToolsViewModel" ||
+               name == "FinansViewModel" ||
+               name == "KanbanViewModel" ||
+               name == "VadeTakipViewModel" ||
+               name == "MusteriTakipViewModel" ||
+               name == "MaliyetHesaplamaViewModel" ||
+               name == "PortfoyListViewModel";
     }
 
     private int _internetCheckCounter = 0;
+    private int _liveModuleSyncCounter = 0;
     private bool _lastInternetStatus = true;
     private bool _isCheckingInternet = false;
 
@@ -1072,10 +1563,26 @@ public partial class MainViewModel : ViewModelBase
                 catch { }
             }
 
-            // Update exchange rates every 60 seconds (or if empty / placeholder)
-            if (CurrentSettings.ShowExchangeRates && (DateTime.Now.Second == 0 || string.IsNullOrEmpty(LiveExchangeRates) || LiveExchangeRates.Contains("Yükleniyor")))
+            // Update exchange rates every 15 seconds (or immediately via wss://socket.doviz.com event)
+            if (CurrentSettings.ShowExchangeRates && (DateTime.Now.Second % 15 == 0 || string.IsNullOrEmpty(LiveExchangeRates) || LiveExchangeRates.Contains("Yükleniyor")))
             {
                 _ = UpdateExchangeRatesAsync();
+            }
+
+            // Akıllı arka plan canlı senkronizasyon nabzı:
+            // WebSocket bağlıyken anlık olaylar zaten OnTableChanged ile gelir (gereksiz 4 sn cache silme fırtınası yapılmaz);
+            // WebSocket geçici koptuğunda 15 saniyede bir güvenli yedek yenileme çalışır.
+            _liveModuleSyncCounter++;
+            if (_liveModuleSyncCounter >= 15)
+            {
+                _liveModuleSyncCounter = 0;
+                if (IsAuthenticated && _supabaseClient.IsOnline && !_supabaseClient.IsRealtimeConnected &&
+                    !ErmayMuhasebe.Services.AppLifecycleState.IsResetting &&
+                    !_supabaseClient.BaseUrl.Contains("fake.supabase.local", StringComparison.OrdinalIgnoreCase))
+                {
+                    _supabaseClient.InvalidateAllCache();
+                    DispatchRealtimeRefresh("*");
+                }
             }
 
             // Internet Status Check (every 5 seconds or first tick) without blocking UI timer
@@ -1111,19 +1618,27 @@ public partial class MainViewModel : ViewModelBase
             }
 
             var usd = await _dovizService.GetLiveRateAsync("USD");
-            var eur = await _dovizService.GetLiveRateAsync("EUR");
+            var brent = await _dovizService.GetLiveRateAsync("BRENT");
 
-            if (usd > 0 && eur > 0)
+            var parts = new List<string>();
+            if (usd > 0) parts.Add($"USD: {usd:N4} ₺");
+            if (brent > 0)
             {
-                LiveExchangeRates = $"USD: {usd:N2} ₺ | EUR: {eur:N2} ₺";
+                // doviz.com Brent Petrol (USD) -> TRY ve USD gösterimi
+                decimal brentTry = (usd > 0) ? Math.Round(brent * usd, 2) : 0;
+                if (brentTry > 0)
+                {
+                    parts.Add($"BRENT: {brentTry:N2} ₺ (${brent:N2})");
+                }
+                else
+                {
+                    parts.Add($"BRENT: ${brent:N2}");
+                }
             }
-            else if (usd > 0)
+
+            if (parts.Count > 0)
             {
-                LiveExchangeRates = $"USD: {usd:N2} ₺";
-            }
-            else if (eur > 0)
-            {
-                LiveExchangeRates = $"EUR: {eur:N2} ₺";
+                LiveExchangeRates = string.Join(" | ", parts);
             }
 
             RefreshStatusBarItems();
@@ -1326,7 +1841,313 @@ public partial class MainViewModel : ViewModelBase
         _pendingItemsOrder = null;
         RefreshStatusBarItems();
     }
+
+    // ==================== HIZLI ARAMA (Ctrl+K) ====================
+    [ObservableProperty] private bool _isQuickSearchOpen;
+    [ObservableProperty] private string _quickSearchQuery = "";
+    [ObservableProperty] private ObservableCollection<QuickSearchResultItem> _quickSearchResults = new();
+
+    private System.Threading.CancellationTokenSource? _quickSearchCts;
+
+    partial void OnQuickSearchQueryChanged(string value)
+    {
+        _quickSearchCts?.Cancel();
+        _quickSearchCts = new System.Threading.CancellationTokenSource();
+        var token = _quickSearchCts.Token;
+        _ = System.Threading.Tasks.Task.Delay(120, token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+            {
+                _ = PerformQuickSearchAsync(value);
+            }
+        }, token);
+    }
+
+    [RelayCommand]
+    public async System.Threading.Tasks.Task OpenQuickSearchAsync()
+    {
+        IsQuickSearchOpen = true;
+        QuickSearchQuery = "";
+        await PerformQuickSearchAsync("");
+    }
+
+    [RelayCommand]
+    public void CloseQuickSearch()
+    {
+        IsQuickSearchOpen = false;
+    }
+
+    private async System.Threading.Tasks.Task PerformQuickSearchAsync(string query)
+    {
+        try
+        {
+            var results = new System.Collections.Generic.List<QuickSearchResultItem>();
+            var trimmed = (query ?? "").Trim();
+
+            // 1. Modül / Menü sonuçları
+            foreach (var m in MenuItems.Where(x => !x.IsHeader && x.ModelType != null))
+            {
+                if (string.IsNullOrEmpty(trimmed) ||
+                    ErmayMuhasebe.Shared.Helpers.TurkishSearchHelper.MatchSearch(m.Name, trimmed))
+                {
+                    results.Add(new QuickSearchResultItem(
+                        Category: "Modül",
+                        Title: m.Name,
+                        Subtitle: "Sayfaya git",
+                        IconKey: m.IconKey,
+                        TargetType: m.ModelType,
+                        SearchText: null));
+                }
+            }
+
+            // 2. Canlı Cari ve Stok arama (kullanıcı yazmaya başladığında)
+            if (!string.IsNullOrEmpty(trimmed))
+            {
+                try
+                {
+                    var cariler = await _uow.Cariler.GetAllAsync();
+                    foreach (var c in cariler
+                        .Where(c => !c.IsDeleted &&
+                                    ErmayMuhasebe.Shared.Helpers.TurkishSearchHelper.MatchSearch($"{c.Unvan} {c.CariKod}", trimmed))
+                        .Take(5))
+                    {
+                        results.Add(new QuickSearchResultItem(
+                            Category: "Cari Hesap",
+                            Title: c.Unvan ?? "",
+                            Subtitle: $"{c.Grup ?? "Cari"} • Bakiye: {c.Bakiye:N2} ₺",
+                            IconKey: "People",
+                            TargetType: typeof(CariListViewModel),
+                            SearchText: c.Unvan ?? ""));
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    var stoklar = await _uow.Stoklar.GetAllAsync();
+                    foreach (var s in stoklar
+                        .Where(s => !s.IsDeleted &&
+                                    ErmayMuhasebe.Shared.Helpers.TurkishSearchHelper.MatchSearch($"{s.StokAdi} {s.StokKodu}", trimmed))
+                        .Take(5))
+                    {
+                        results.Add(new QuickSearchResultItem(
+                            Category: "Stok Kartı",
+                            Title: s.StokAdi ?? "",
+                            Subtitle: $"Kod: {s.StokKodu} • Miktar: {s.Miktar:N2} {s.Birim}",
+                            IconKey: "Box",
+                            TargetType: typeof(StokListViewModel),
+                            SearchText: s.StokAdi ?? ""));
+                    }
+                }
+                catch { }
+            }
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                QuickSearchResults = new ObservableCollection<QuickSearchResultItem>(results.Take(12));
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[QuickSearch] Error: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public void SelectQuickSearchItem(QuickSearchResultItem? item)
+    {
+        if (item == null) return;
+        IsQuickSearchOpen = false;
+        if (item.TargetType != null)
+        {
+            bool isHome = item.TargetType == typeof(DashboardViewModel);
+            NavigateTo(item.TargetType, isRoot: isHome);
+
+            if (!string.IsNullOrEmpty(item.SearchText))
+            {
+                if (CurrentPage is CariListViewModel cariVm)
+                {
+                    cariVm.SearchString = item.SearchText;
+                }
+                else if (CurrentPage is StokListViewModel stokVm)
+                {
+                    stokVm.FilterStokAdi = item.SearchText;
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SUPABASE NATIVE OTOMATİK GÜNCELLEME (EV PC & İŞ PC TEK TIKLA GÜNCELLEME)
+    // =========================================================================
+    private async Task CheckForUpdatesSilentlyAsync()
+    {
+        if (_appUpdateService == null) return;
+        try
+        {
+            await Task.Delay(3500).ConfigureAwait(false);
+            var result = await _appUpdateService.CheckForUpdatesAsync().ConfigureAwait(false);
+            if (result.IsUpdateAvailable && result.LatestRelease != null)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    ApplyUpdateCheckResult(result);
+                    AddNotification(
+                        $"Yeni Sürüm Hazır (v{result.LatestRelease.Version})",
+                        string.IsNullOrWhiteSpace(result.LatestRelease.ReleaseNotes)
+                            ? "Yeni güncelleme mevcut. Üst bardaki Güncelleme butonuna tıklayarak tek tıkla güncelleyebilirsiniz."
+                            : result.LatestRelease.ReleaseNotes,
+                        "ArrowDownload",
+                        typeof(SettingsViewModel));
+
+                    if (result.LatestRelease.IsMandatory)
+                    {
+                        IsUpdateDialogOpen = true;
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MainViewModel] Silent update check error: {ex.Message}");
+        }
+    }
+
+    private void ApplyUpdateCheckResult(ErmayMuhasebe.Models.AppUpdateCheckResult result)
+    {
+        if (result.IsUpdateAvailable && result.LatestRelease != null)
+        {
+            AvailableUpdate = result.LatestRelease;
+            IsUpdateAvailable = true;
+            RequiresFullInstallerUpdate = result.RequiresFullInstaller;
+            UpdateBannerText = $"Güncelleme v{result.LatestRelease.Version}";
+            UpdateErrorText = string.Empty;
+
+            if (result.RequiresFullInstaller)
+            {
+                UpdateWarningText = $"Bu sürüm (v{result.LatestRelease.Version}), mevcut sürümünüzden doğrudan yama ile kurulamaz. Lütfen tam kurulum paketini (VK_On_Muhasebe_Kurulum.exe) çalıştırın.";
+            }
+            else if (result.RequiresSchemaMigration)
+            {
+                UpdateWarningText = $"Uyarı: Bu sürüm Supabase veritabanı şeması v{result.LatestRelease.MinSchemaVersion} gerektirir. Güncellemeden önce ilgili SQL migration dosyasını Supabase'de çalıştırdığınızdan emin olun.";
+            }
+            else
+            {
+                UpdateWarningText = string.Empty;
+            }
+        }
+        else
+        {
+            AvailableUpdate = null;
+            IsUpdateAvailable = false;
+            RequiresFullInstallerUpdate = false;
+            UpdateBannerText = string.Empty;
+            UpdateWarningText = string.Empty;
+        }
+    }
+
+    [RelayCommand]
+    private async Task CheckForUpdatesAsync()
+    {
+        if (_appUpdateService == null || IsUpdatingApp) return;
+        UpdateErrorText = string.Empty;
+        try
+        {
+            var result = await _appUpdateService.CheckForUpdatesAsync();
+            ApplyUpdateCheckResult(result);
+            if (result.IsUpdateAvailable && result.LatestRelease != null)
+            {
+                IsUpdateDialogOpen = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateErrorText = $"Güncelleme kontrolü başarısız: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void OpenUpdateDialog()
+    {
+        if (AvailableUpdate == null) return;
+        UpdateErrorText = string.Empty;
+        IsUpdateDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseUpdateDialog()
+    {
+        if (!CanDismissUpdateDialog) return;
+        IsUpdateDialogOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task InstallUpdateAsync()
+    {
+        if (_appUpdateService == null || AvailableUpdate == null || IsUpdatingApp) return;
+        if (RequiresFullInstallerUpdate)
+        {
+            UpdateErrorText = "Bu güncelleme için tam kurulum paketi (VK_On_Muhasebe_Kurulum.exe) gereklidir.";
+            return;
+        }
+
+        IsUpdatingApp = true;
+        UpdateErrorText = string.Empty;
+        UpdateProgressPercent = 0;
+        UpdateProgressText = $"v{AvailableUpdate.Version} indiriliyor...";
+
+        try
+        {
+            var progress = new Progress<ErmayMuhasebe.Models.AppUpdateDownloadProgress>(p =>
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    UpdateProgressPercent = p.Percentage;
+                    UpdateProgressText = p.StatusText;
+                });
+            });
+
+            string verifiedZip = await _appUpdateService.DownloadAndVerifyUpdateAsync(AvailableUpdate, progress);
+
+            UpdateProgressPercent = 100;
+            UpdateProgressText = "Dosyalar hazırlanıyor ve uygulama yeniden başlatılıyor...";
+
+            var applyResult = await _appUpdateService.StageAndLaunchUpdateAsync(verifiedZip, AvailableUpdate);
+            if (!applyResult.Success)
+            {
+                UpdateErrorText = applyResult.Message;
+                IsUpdatingApp = false;
+                return;
+            }
+
+            if (applyResult.ShouldExitApplication)
+            {
+                try { await _supabaseClient.StopRealtimeAsync(); } catch { }
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+                    {
+                        desktop.Shutdown(0);
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateErrorText = $"Güncelleme başarısız: {ex.Message}";
+            UpdateProgressText = string.Empty;
+            IsUpdatingApp = false;
+        }
+    }
 }
+
+public record QuickSearchResultItem(
+    string Category,
+    string Title,
+    string Subtitle,
+    string IconKey,
+    System.Type? TargetType,
+    string? SearchText);
 
 public partial class StatusBarItemViewModel : ObservableObject
 {
@@ -1350,11 +2171,44 @@ public class MenuItemViewModel
     public string IconKey { get; }
     public System.Type? ModelType { get; }
     public bool IsHeader => ModelType == null;
+    public IBrush DockBadgeBrush { get; }
 
     public MenuItemViewModel(System.Type? modelType, string name, string iconKey)
     {
         ModelType = modelType!;
         Name = name;
         IconKey = iconKey;
+        DockBadgeBrush = CreateDockSquircleBrush(iconKey);
+    }
+
+    private static IBrush CreateDockSquircleBrush(string iconKey)
+    {
+        (string start, string end) = iconKey switch
+        {
+            "Home" => ("#2563EB", "#5E5CE6"),
+            "People" => ("#38BDF8", "#0284C7"),
+            "Box" => ("#FB923C", "#EA580C"),
+            "Document" => ("#FF5F57", "#DC2626"),
+            "Money" => ("#34D399", "#059669"),
+            "CalendarClock" => ("#A78BFA", "#7C3AED"),
+            "ChartMultiple" => ("#60A5FA", "#2563EB"),
+            "ClipboardText" => ("#FBBF24", "#D97706"),
+            "Tag" => ("#2DD4BF", "#0D9488"),
+            "Board" => ("#818CF8", "#4F46E5"),
+            "Calculator" => ("#22D3EE", "#0891B2"),
+            "PeopleSearch" => ("#F472B6", "#DB2777"),
+            "Wrench" => ("#94A3B8", "#475569"),
+            "Settings" => ("#64748B", "#334155"),
+            _ => ("#3B82F6", "#2563EB")
+        };
+
+        return new ImmutableLinearGradientBrush(
+            new[]
+            {
+                new ImmutableGradientStop(0, Color.Parse(start)),
+                new ImmutableGradientStop(1, Color.Parse(end))
+            },
+            startPoint: new global::Avalonia.RelativePoint(0, 0, global::Avalonia.RelativeUnit.Relative),
+            endPoint: new global::Avalonia.RelativePoint(1, 1, global::Avalonia.RelativeUnit.Relative));
     }
 }

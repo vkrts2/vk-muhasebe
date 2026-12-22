@@ -17,7 +17,7 @@ public partial class SiparisItemViewModel : ObservableObject
 {
     private decimal? _miktar = 1;
     private decimal? _birimFiyat;
-    private decimal? _kdvOrani = 10;
+    private decimal? _kdvOrani = 20;
 
     private string _birim = "Adet";
 
@@ -27,7 +27,7 @@ public partial class SiparisItemViewModel : ObservableObject
     {
         Stok = stok;
         BirimFiyat = stok.SatisFiyati;
-        KdvOrani = 10;
+        KdvOrani = stok != null && stok.KDV > 0 ? (decimal)stok.KDV : 20m;
         _birim = string.IsNullOrWhiteSpace(stok?.Birim) ? "Adet" : stok.Birim;
     }
 
@@ -157,6 +157,8 @@ public partial class SiparisDetayViewModel : ViewModelBase, IHandleBack
     [ObservableProperty] private string _aciklama = "";
     [ObservableProperty] private string _pdfNotlar = "";
     [ObservableProperty] private string _odemeBilgisi = "";
+    [ObservableProperty] private string _durum = "Bekliyor";
+    [ObservableProperty] private DateTime? _vadeTarihi;
 
     [ObservableProperty] private decimal _araToplam;
     [ObservableProperty] private decimal _kdvToplam;
@@ -187,12 +189,12 @@ public partial class SiparisDetayViewModel : ViewModelBase, IHandleBack
     {
         _uow = uow;
         Cari = cari ?? new CariKart();
-        SiparisNo = $"SIP-{DateTime.Now:yyyyMMddHHmmss}";
+        SiparisNo = ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.GenerateSiparisNo();
         TarihStr = DateTime.Now.ToString("dd.MM.yyyy");
         TeslimatTarihiStr = DateTime.Now.AddDays(7).ToString("dd.MM.yyyy");
     }
 
-    public async Task LoadFromExistingAsync(Siparis siparis, List<SiparisDetay> detaylar)
+    public async Task LoadFromExistingAsync(Siparis siparis, List<SiparisDetay> detaylar, CariKart? existingCari = null)
     {
         SiparisId = siparis.Id;
         SiparisNo = siparis.SiparisNo ?? "";
@@ -205,10 +207,31 @@ public partial class SiparisDetayViewModel : ViewModelBase, IHandleBack
             TeslimatTarihiStr = siparis.TeslimatTarihi.Value.ToString("dd.MM.yyyy");
         }
         
+        VadeTarihi = siparis.VadeTarihi;
+        Durum = !string.IsNullOrWhiteSpace(siparis.Durum) ? siparis.Durum : "Bekliyor";
         Aciklama = siparis.Aciklama ?? "";
         PdfNotlar = siparis.PdfNotlar ?? "";
         OdemeBilgisi = siparis.OdemeBilgisi ?? "";
-        Cari = new CariKart { Id = siparis.CariId, Unvan = siparis.CariUnvan };
+        
+        if (existingCari != null && (existingCari.Id == siparis.CariId || (!string.IsNullOrEmpty(siparis.CariUuid) && existingCari.Uuid == siparis.CariUuid)))
+        {
+            Cari = existingCari;
+        }
+        else
+        {
+            CariKart? loaded = null;
+            if (siparis.CariId > 0)
+                loaded = await _uow.Cariler.GetByIdAsync(siparis.CariId);
+            if (loaded == null && !string.IsNullOrEmpty(siparis.CariUuid))
+                loaded = await _uow.Cariler.GetByUuidAsync(siparis.CariUuid);
+
+            Cari = loaded ?? new CariKart 
+            { 
+                Id = siparis.CariId, 
+                Uuid = siparis.CariUuid ?? Guid.NewGuid().ToString("D"),
+                Unvan = siparis.CariUnvan ?? "" 
+            };
+        }
         
         Items.Clear();
         foreach(var d in detaylar)
@@ -224,6 +247,7 @@ public partial class SiparisDetayViewModel : ViewModelBase, IHandleBack
             item.Miktar = (decimal)d.Miktar;
             if (!string.IsNullOrWhiteSpace(d.Birim)) item.Birim = d.Birim;
             item.BirimFiyat = d.BirimFiyat;
+            if (d.KdvOrani >= 0) item.KdvOrani = (decimal)d.KdvOrani;
             item.Aciklama = d.Aciklama; // Map Aciklama
             item.MiktarAciklama = d.MiktarAciklama; // Map MiktarAciklama
             item.AmountChanged += CalculateTotals;
@@ -242,11 +266,32 @@ public partial class SiparisDetayViewModel : ViewModelBase, IHandleBack
     [RelayCommand]
     public void CloseStokSecim() => IsStokSecimVisible = false;
 
+    private System.Threading.CancellationTokenSource? _stokSearchCts;
+
+    partial void OnStokSearchTextChanged(string value)
+    {
+        _stokSearchCts?.Cancel();
+        _stokSearchCts = new System.Threading.CancellationTokenSource();
+        var token = _stokSearchCts.Token;
+
+        Task.Delay(50, token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+            {
+                _ = LoadStoklarAsync();
+            }
+        }, token);
+    }
+
     private async Task LoadStoklarAsync()
     {
         var list = await _uow.Stoklar.GetAllAsync();
-        if(!string.IsNullOrEmpty(StokSearchText))
-            list = list.Where(s => (s.StokAdi ?? "").Contains(StokSearchText, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!string.IsNullOrWhiteSpace(StokSearchText))
+        {
+            list = list.Where(s => 
+                ErmayMuhasebe.Shared.Helpers.TurkishSearchHelper.MatchSearch($"{s.StokAdi} {s.StokKodu} {s.Barkod} {s.Kategori}", StokSearchText)
+            ).ToList();
+        }
         
         StokListesi = new ObservableCollection<StokKart>(list);
     }
@@ -349,11 +394,13 @@ public partial class SiparisDetayViewModel : ViewModelBase, IHandleBack
             {
                 Id = SiparisId,
                 CariId = Cari.Id,
+                CariUuid = Cari.Uuid,
                 CariUnvan = Cari.Unvan,
                 SiparisNo = SiparisNo,
                 Tarih = GetParsedDate(TarihStr),
                 TeslimatTarihi = GetParsedDate(TeslimatTarihiStr),
-                Durum = "Bekliyor",
+                VadeTarihi = VadeTarihi,
+                Durum = !string.IsNullOrWhiteSpace(Durum) ? Durum : "Bekliyor",
                 Aciklama = Aciklama,
                 PdfNotlar = PdfNotlar,
                 OdemeBilgisi = OdemeBilgisi,
@@ -363,6 +410,7 @@ public partial class SiparisDetayViewModel : ViewModelBase, IHandleBack
             var detaylar = Items.Select(i => new SiparisDetay
             {
                 StokId = i.Stok.Id,
+                StokKodu = i.Kod,
                 StokAdi = i.Ad,
                 Miktar = (decimal)(i.Miktar ?? 0),
                 Birim = i.Birim,
@@ -381,6 +429,7 @@ public partial class SiparisDetayViewModel : ViewModelBase, IHandleBack
             }
 
             await _uow.Siparisler.SaveWithDetailsAsync(siparis, detaylar);
+            WeakReferenceMessenger.Default.Send(new FinancialDataChangedMessage(this));
             StatusMessage = "Başarıyla kaydedildi.";
             
             // Wait a moment for UX so user sees "Saved" then go back

@@ -17,6 +17,17 @@ public partial class SiparisListViewModel : ViewModelBase
     private readonly IUnitOfWork _uow;
     private readonly IPdfService _pdfService;
     private readonly IFileService _fileService;
+    private readonly IYearContext? _yearContext;
+
+    private int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
+
+    private DateTime AlignDateToActiveYear(DateTime source)
+    {
+        int targetYear = ActiveYear;
+        if (source.Year == targetYear) return source;
+        int day = Math.Min(source.Day, DateTime.DaysInMonth(targetYear, source.Month));
+        return new DateTime(targetYear, source.Month, day, source.Hour, source.Minute, source.Second, source.Millisecond, source.Kind);
+    }
 
     [ObservableProperty]
     private ObservableCollection<Siparis> _siparisler = new();
@@ -26,11 +37,18 @@ public partial class SiparisListViewModel : ViewModelBase
 
     partial void OnSearchStringChanged(string value) => _ = LoadSiparislerAsync();
 
-    public SiparisListViewModel(IUnitOfWork uow, IPdfService pdfService, IFileService fileService)
+    public SiparisListViewModel(IUnitOfWork uow, IPdfService pdfService, IFileService fileService, IYearContext? yearContext = null)
     {
         _uow = uow;
         _pdfService = pdfService;
         _fileService = fileService;
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
+
+        WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(async () => await LoadSiparislerAsync());
+        });
+
         _ = LoadSiparislerAsync();
     }
 
@@ -71,9 +89,19 @@ public partial class SiparisListViewModel : ViewModelBase
     public async Task EditSiparisAsync(Siparis siparis)
     {
         if (siparis == null) return;
+        CariKart? cari = null;
+        if (siparis.CariId > 0)
+        {
+            cari = await _uow.Cariler.GetByIdAsync(siparis.CariId);
+        }
+        if (cari == null && !string.IsNullOrEmpty(siparis.CariUuid))
+        {
+            cari = await _uow.Cariler.GetByUuidAsync(siparis.CariUuid);
+        }
+
         var details = await _uow.Siparisler.GetDetaylarAsync(siparis.Id);
-        var vm = new SiparisDetayViewModel(_uow, null);
-        await vm.LoadFromExistingAsync(siparis, details);
+        var vm = new SiparisDetayViewModel(_uow, cari);
+        await vm.LoadFromExistingAsync(siparis, details, cari);
         
         vm.RequestClose += () => {
              _ = LoadSiparislerAsync();
@@ -179,12 +207,14 @@ public partial class SiparisListViewModel : ViewModelBase
 
         var details = await _uow.Siparisler.GetDetaylarAsync(SelectedSiparis.Id);
         
+        var invoiceDate = AlignDateToActiveYear(System.DateTime.Now);
         var fatura = new Fatura
         {
             CariId = cariId,
             CariUnvan = SelectedSiparis.CariUnvan,
-            Tarih = System.DateTime.Now,
-            VadeTarihi = System.DateTime.Now.AddDays(30),
+            Tarih = invoiceDate,
+            MaliYil = ActiveYear,
+            VadeTarihi = invoiceDate.AddDays(30),
             Tur = "Satış", // Explicitly using Turkish characters "Satış" to match generic logic
             Aciklama = $"Sipariş Ref: {SelectedSiparis.SiparisNo}. {SelectedSiparis.Aciklama}",
             BaglantiEvrakNo = SelectedSiparis.SiparisNo,

@@ -31,6 +31,12 @@ public partial class TeklifListViewModel : ViewModelBase
         _uow = uow;
         _pdfService = pdfService;
         _fileService = fileService;
+
+        WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(async () => await LoadTekliflerAsync());
+        });
+
         _ = LoadTekliflerAsync();
     }
 
@@ -71,9 +77,19 @@ public partial class TeklifListViewModel : ViewModelBase
     public async Task EditTeklifAsync(Teklif teklif)
     {
         if (teklif == null) return;
+        CariKart? cari = null;
+        if (teklif.CariId > 0)
+        {
+            cari = await _uow.Cariler.GetByIdAsync(teklif.CariId);
+        }
+        if (cari == null && !string.IsNullOrEmpty(teklif.CariUuid))
+        {
+            cari = await _uow.Cariler.GetByUuidAsync(teklif.CariUuid);
+        }
+
         var details = await _uow.Teklifler.GetDetaylarAsync(teklif.Id);
-        var vm = new TeklifDetayViewModel(_uow, null);
-        await vm.LoadFromExistingAsync(teklif, details);
+        var vm = new TeklifDetayViewModel(_uow, cari);
+        await vm.LoadFromExistingAsync(teklif, details, cari);
         
         vm.RequestClose += () => {
              _ = LoadTekliflerAsync();

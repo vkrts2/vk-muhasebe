@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System;
 using CommunityToolkit.Mvvm.Messaging;
 using ErmayMuhasebe.Helpers;
+using ErmayMuhasebe.Shared.Helpers;
 
 namespace ErmayMuhasebe.Shared.ViewModels;
 
@@ -17,6 +18,19 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
 {
     protected readonly IUnitOfWork _uow;
     protected readonly IPdfService _pdfService;
+    protected readonly IYearContext? _yearContext;
+    private int _lastAppliedYear;
+    private bool _hasUserModifiedDateFilter;
+
+    protected int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
+
+    protected DateTime AlignDateToActiveYear(DateTime source)
+    {
+        int targetYear = ActiveYear;
+        if (source.Year == targetYear) return source;
+        int day = Math.Min(source.Day, DateTime.DaysInMonth(targetYear, source.Month));
+        return new DateTime(targetYear, source.Month, day, source.Hour, source.Minute, source.Second, source.Millisecond, source.Kind);
+    }
 
     [ObservableProperty]
     private ObservableCollection<Cek> _cekler = new();
@@ -54,8 +68,22 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
     [ObservableProperty] private string _filterText = "";
     [ObservableProperty] private string _filterDurum = "Hepsi";
 
-    partial void OnFilterBaslangicTarihiChanged(DateTime value) => _ = LoadDataAsync();
-    partial void OnFilterBitisTarihiChanged(DateTime value) => _ = LoadDataAsync();
+    private bool _isSyncingDates;
+
+    partial void OnFilterBaslangicTarihiChanged(DateTime value)
+    {
+        if (_isSyncingDates) return;
+        _hasUserModifiedDateFilter = true;
+        _ = LoadDataAsync();
+    }
+
+    partial void OnFilterBitisTarihiChanged(DateTime value)
+    {
+        if (_isSyncingDates) return;
+        _hasUserModifiedDateFilter = true;
+        _ = LoadDataAsync();
+    }
+
     partial void OnFilterTextChanged(string value) => _ = LoadDataAsync();
     partial void OnFilterDurumChanged(string value) => _ = LoadDataAsync();
 
@@ -83,12 +111,45 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
     [ObservableProperty] private ObservableCollection<CariKart> _cariListesi = new();
     [ObservableProperty] private CariKart? _selectedCariForAdd;
 
-    public CekSenetListViewModel(IUnitOfWork uow, IPdfService pdfService)
+    public CekSenetListViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null)
     {
         _uow = uow;
         _pdfService = pdfService;
-        
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
+
+        ApplyDefaultDateRangeForActiveYear();
+        if (_yearContext != null)
+        {
+            _yearContext.YearChanged += newYear =>
+            {
+                if (!_hasUserModifiedDateFilter)
+                {
+                    ApplyDefaultDateRangeForActiveYear();
+                    _ = LoadDataAsync();
+                }
+            };
+        }
+
         _ = LoadDataAsync();
+    }
+
+    private void ApplyDefaultDateRangeForActiveYear()
+    {
+        int activeYear = ActiveYear;
+        int nowYear = DateTime.Now.Year;
+        _lastAppliedYear = activeYear;
+        _isSyncingDates = true;
+        if (activeYear != nowYear)
+        {
+            FilterBaslangicTarihi = new DateTime(Math.Min(nowYear, activeYear), 1, 1);
+            FilterBitisTarihi = new DateTime(Math.Max(nowYear, activeYear), 12, 31);
+        }
+        else
+        {
+            FilterBaslangicTarihi = DateTime.Now.AddMonths(-3);
+            FilterBitisTarihi = DateTime.Now.AddMonths(3);
+        }
+        _isSyncingDates = false;
     }
 
     public override void OnNavigatedTo()
@@ -99,6 +160,11 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
     [RelayCommand]
     public async Task LoadDataAsync()
     {
+        if (!_hasUserModifiedDateFilter && _lastAppliedYear != ActiveYear)
+        {
+            ApplyDefaultDateRangeForActiveYear();
+        }
+
         var cekList = await _uow.Cekler.GetAllAsync();
         
         await InvokeOnUIThreadAsync(() => 
@@ -112,9 +178,10 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
 
             if (!string.IsNullOrWhiteSpace(FilterText))
             {
-                filtered = filtered.Where(x => (x.AsilBorclu ?? "").Contains(FilterText, StringComparison.OrdinalIgnoreCase) || 
+                filtered = filtered.Where(x => (x.AsilBorclu ?? "").Contains(FilterText, StringComparison.OrdinalIgnoreCase) ||
                                              (x.PortfoyNo ?? "").Contains(FilterText, StringComparison.OrdinalIgnoreCase) ||
                                              (x.SeriNo ?? "").Contains(FilterText, StringComparison.OrdinalIgnoreCase) ||
+                                             (x.YonlendirilenCariUnvan ?? "").Contains(FilterText, StringComparison.OrdinalIgnoreCase) ||
                                              (x.Banka ?? "").Contains(FilterText, StringComparison.OrdinalIgnoreCase));
             }
 
@@ -137,6 +204,7 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
                 if (target.CariId != src.CariId) target.CariId = src.CariId;
                 if (target.CariUnvan != src.CariUnvan) target.CariUnvan = src.CariUnvan;
                 if (target.YonlendirilenCariId != src.YonlendirilenCariId) target.YonlendirilenCariId = src.YonlendirilenCariId;
+                if (target.YonlendirilenCariUnvan != src.YonlendirilenCariUnvan) target.YonlendirilenCariUnvan = src.YonlendirilenCariUnvan;
             });
 
             if (selectedId.HasValue)
@@ -155,11 +223,14 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
     [RelayCommand]
     public void OpenNewCekForm()
     {
+        var alignedNow = AlignDateToActiveYear(DateTime.Now);
         ClearEditForm();
         EditingCekId = null;
         EditTitle = "Yeni Çek Kaydı";
-        EditVadeTarihiStr = DateTime.Now.ToString("dd.MM.yyyy");
-        EditIslemTarihiStr = DateTime.Now.ToString("dd.MM.yyyy");
+        EditVadeTarihi = alignedNow;
+        EditVadeTarihiStr = alignedNow.ToString("dd.MM.yyyy");
+        EditIslemTarihi = alignedNow;
+        EditIslemTarihiStr = alignedNow.ToString("dd.MM.yyyy");
         IsEditFormVisible = true;
     }
 
@@ -187,6 +258,8 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
         EditGorselYoluOn = cek.GorselYoluOn ?? cek.GorselYolu; 
         EditGorselYoluArka = cek.GorselYoluArka;
         EditIslemTuru = cek.IslemTuru;
+        EditTransactionMethod = "Çek";
+        SelectedCariGrup = null;
         EditYonlendirilenCariId = cek.YonlendirilenCariId;
         EditYonlendirilenCariUnvan = cek.YonlendirilenCariUnvan;
         
@@ -198,11 +271,12 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
 
     private void ClearEditForm()
     {
+        var alignedNow = AlignDateToActiveYear(DateTime.Now);
         EditPortfoyNo = Guid.NewGuid().ToString().Substring(0, 8).ToUpper();
         EditAsilBorclu = "";
-        EditVadeTarihi = DateTime.Now;
-        EditIslemTarihi = DateTime.Now;
-        EditIslemTarihiStr = DateTime.Now.ToString("dd.MM.yyyy");
+        EditVadeTarihi = alignedNow;
+        EditIslemTarihi = alignedNow;
+        EditIslemTarihiStr = alignedNow.ToString("dd.MM.yyyy");
         EditTutar = 0;
         EditBanka = "";
         EditSube = "";
@@ -227,6 +301,8 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
 
         var currentDurum = "Portföyde";
         int? oldSupplierId = null;
+        string? existingUuid = null;
+        long nextVersion = 1;
         if (EditingCekId.HasValue)
         {
             var existing = await _uow.Cekler.GetByIdAsync(EditingCekId.Value);
@@ -234,18 +310,42 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
             {
                 currentDurum = existing.Durum;
                 oldSupplierId = existing.YonlendirilenCariId;
+                existingUuid = existing.Uuid;
+                nextVersion = existing.Version + 1;
             }
+        }
+
+        bool hasDirectedSupplier = EditYonlendirilenCariId.HasValue && EditYonlendirilenCariId.Value > 0 && EditYonlendirilenCariId != EditCariId;
+        string effectiveDurum;
+        if (hasDirectedSupplier)
+        {
+            effectiveDurum = "Tedarikçide";
+        }
+        else if (string.Equals(currentDurum, "Tedarikçide", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(currentDurum, "Ciro Edildi", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(currentDurum, "Tedarikçiye Verildi", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(currentDurum, "Tedarikçiye Yönlendirildi", StringComparison.OrdinalIgnoreCase) ||
+                 string.IsNullOrWhiteSpace(currentDurum))
+        {
+            effectiveDurum = "Portföyde";
+        }
+        else
+        {
+            effectiveDurum = currentDurum;
         }
 
         var cek = new Cek
         {
             Id = EditingCekId ?? 0,
+            Uuid = !string.IsNullOrEmpty(existingUuid) ? existingUuid : Guid.NewGuid().ToString("D"),
+            Version = nextVersion,
+            UpdatedAt = DateTime.UtcNow,
             PortfoyNo = EditPortfoyNo,
             AsilBorclu = string.IsNullOrWhiteSpace(EditAsilBorclu) ? EditCariUnvan : EditAsilBorclu,
             VadeTarihi = GetParsedVadeTarihi(),
             IslemTarihi = GetParsedIslemTarihi(),
             Tutar = EditTutar ?? 0,
-            Durum = EditYonlendirilenCariId.HasValue ? "Ciro Edildi" : currentDurum,
+            Durum = effectiveDurum,
             Banka = EditBanka,
             Sube = EditSube,
             CekTuru = EditCekTuru,
@@ -256,9 +356,10 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
             GorselYoluOn = EditGorselYoluOn,
             GorselYoluArka = EditGorselYoluArka,
             GorselYolu = EditGorselYoluOn,
-            IslemTuru = EditIslemTuru,
-            YonlendirilenCariId = EditYonlendirilenCariId,
-            YonlendirilenCariUnvan = EditYonlendirilenCariUnvan
+            IslemTuru = hasDirectedSupplier ? "Ciro" : EditIslemTuru,
+            YonlendirilenCariId = hasDirectedSupplier ? EditYonlendirilenCariId : null,
+            YonlendirilenCariUnvan = hasDirectedSupplier ? EditYonlendirilenCariUnvan : null,
+            YonlendirmeTarihi = hasDirectedSupplier ? GetParsedIslemTarihi() : null
         };
 
         await _uow.Cekler.SaveWithTransactionAsync(cek);
@@ -298,16 +399,47 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
 
         int? oldSupplierId = cek.YonlendirilenCariId;
         
-        // Sync with Cari
-        if (!string.IsNullOrEmpty(cek.PortfoyNo))
+        // Sync with Cari (CekNo / PortfoyNo / SeriNo / cek-{Uuid} ve -SUP çifti)
+        var candidateNos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(cek.PortfoyNo)) candidateNos.Add(cek.PortfoyNo.Trim());
+        if (!string.IsNullOrWhiteSpace(cek.CekNo)) candidateNos.Add(cek.CekNo.Trim());
+        if (!string.IsNullOrWhiteSpace(cek.SeriNo)) candidateNos.Add(cek.SeriNo.Trim());
+
+        var candidateEvraks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var no in candidateNos)
         {
-            await _uow.Cariler.DeleteHareketByEvrakNoAsync(cek.PortfoyNo);
-            await _uow.Cariler.DeleteHareketByEvrakNoAsync("Cek-SUP-" + cek.PortfoyNo);
+            string baseNo = no.EndsWith("-SUP", StringComparison.OrdinalIgnoreCase) ? no[..^4] : no;
+            candidateEvraks.Add(baseNo);
+            candidateEvraks.Add(baseNo + "-SUP");
+            candidateEvraks.Add("Cek-SUP-" + baseNo);
         }
-        else if (!string.IsNullOrEmpty(cek.SeriNo))
+
+        string? cekRefId = !string.IsNullOrWhiteSpace(cek.Uuid) ? $"cek-{cek.Uuid}" : null;
+        var candidateRefs = new HashSet<string>(candidateEvraks, StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(cekRefId))
         {
-            await _uow.Cariler.DeleteHareketByEvrakNoAsync(cek.SeriNo);
-            await _uow.Cariler.DeleteHareketByEvrakNoAsync("Cek-SUP-" + cek.SeriNo);
+            candidateRefs.Add(cekRefId);
+            candidateRefs.Add(cekRefId + "-SUP");
+        }
+
+        var candidateMoves = new List<CariHareket>();
+        if (cek.CariId.HasValue && cek.CariId.Value > 0)
+            candidateMoves.AddRange(await _uow.Cariler.GetHareketlerAsync(cek.CariId.Value));
+        if (oldSupplierId.HasValue && oldSupplierId.Value > 0)
+            candidateMoves.AddRange(await _uow.Cariler.GetHareketlerAsync(oldSupplierId.Value));
+        if (candidateMoves.Count == 0)
+            candidateMoves.AddRange(await _uow.Cariler.GetAllHareketlerAsync());
+
+        foreach (var h in candidateMoves.Where(h => !h.IsDeleted &&
+            ((!string.IsNullOrWhiteSpace(h.RefId) && candidateRefs.Contains(h.RefId)) ||
+             (!string.IsNullOrWhiteSpace(h.EvrakNo) && candidateEvraks.Contains(h.EvrakNo)))).GroupBy(h => h.Id).Select(g => g.First()))
+        {
+            await _uow.Cariler.DeleteHareketAsync(h);
+        }
+
+        foreach (var evrak in candidateEvraks)
+        {
+            await _uow.Cariler.DeleteHareketByEvrakNoAsync(evrak);
         }
 
         await _uow.Cekler.DeleteAsync(cek.Id);
@@ -366,13 +498,23 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
         SelectedCek.Durum = durum == "Tahsil" ? "Tahsil Edildi" : (durum == "Karsiliksiz" ? "Karşılıksız" : durum);
         await _uow.Cekler.SaveAsync(SelectedCek);
         await LoadDataAsync();
+        NotifyFinancialDataChanged(SelectedCek);
     }
 
     // --- Cari Search Methods ---
     [RelayCommand]
+    public void ClearSelectedTedarikci()
+    {
+        EditYonlendirilenCariId = null;
+        EditYonlendirilenCariUnvan = null;
+    }
+
+    [RelayCommand]
     public void OpenCariSecim()
     {
         SelectingForSupplier = false;
+        CariSearchText = "";
+        SelectedCariForAdd = null;
         IsCariSecimVisible = true;
         _ = SearchCariAsync();
     }
@@ -381,6 +523,8 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
     public void OpenTedarikciSecim()
     {
         SelectingForSupplier = true;
+        CariSearchText = "";
+        SelectedCariForAdd = null;
         IsCariSecimVisible = true;
         _ = SearchCariAsync();
     }
@@ -391,18 +535,37 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
     [RelayCommand]
     public async Task SearchCariAsync()
     {
-        var cariler = await _uow.Cariler.GetAllAsync();
-        if (!string.IsNullOrWhiteSpace(CariSearchText))
-        {
-            cariler = cariler.Where(c => c.Unvan?.Contains(CariSearchText, StringComparison.OrdinalIgnoreCase) == true).ToList();
-        }
+        var all = await _uow.Cariler.GetAllAsync();
+        var cariler = all.Where(c => !c.IsDeleted).ToList();
         
         if (SelectingForSupplier)
         {
-            cariler = cariler.Where(c => c.Grup == "Tedarikçi").ToList();
+            if (EditCariId.HasValue && EditCariId.Value > 0)
+            {
+                cariler = cariler.Where(c => c.Id != EditCariId.Value).ToList();
+            }
+
+            var suppliers = cariler.Where(c => 
+                (c.Grup?.IndexOf("tedar", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Grup?.IndexOf("sat", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("tedar", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                (c.Tur?.IndexOf("sat", StringComparison.OrdinalIgnoreCase) >= 0)
+            ).ToList();
+            if (suppliers.Any()) cariler = suppliers;
         }
 
-        CariListesi = new ObservableCollection<CariKart>(cariler);
+        if (!string.IsNullOrWhiteSpace(CariSearchText))
+        {
+            cariler = cariler.Where(c => 
+                TurkishSearchHelper.MatchSearch(c.Unvan, CariSearchText) || 
+                TurkishSearchHelper.MatchSearch(c.CariKod, CariSearchText)
+            ).ToList();
+        }
+
+        await InvokeOnUIThreadAsync(() =>
+        {
+            CariListesi = new ObservableCollection<CariKart>(cariler);
+        });
     }
 
     [RelayCommand]
@@ -444,14 +607,14 @@ public abstract partial class CekSenetListViewModel : ViewModelBase
     {
         if (DateTime.TryParseExact(EditVadeTarihiStr, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var dt))
             return dt;
-        return DateTime.Now;
+        return AlignDateToActiveYear(DateTime.Now);
     }
 
     protected DateTime GetParsedIslemTarihi()
     {
         if (DateTime.TryParseExact(EditIslemTarihiStr, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var dt))
             return dt;
-        return DateTime.Now;
+        return AlignDateToActiveYear(DateTime.Now);
     }
 
     partial void OnEditTransactionMethodChanged(string? value)

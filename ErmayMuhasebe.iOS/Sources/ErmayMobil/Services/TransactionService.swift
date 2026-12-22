@@ -417,14 +417,24 @@ public final class TransactionService: @unchecked Sendable {
     private init() {}
     
     private func getEvrakNoPrefix(transactionType: String, method: String) -> String {
-        if method.localizedCaseInsensitiveContains("kredi") { return "MB-KK-" }
-        if method.localizedCaseInsensitiveContains("eft") || method.localizedCaseInsensitiveContains("havale") { return "MB-EFT-" }
-        if method.localizedCaseInsensitiveContains("çek") || method.localizedCaseInsensitiveContains("cek") { return "MB-CK-" }
-        if method.localizedCaseInsensitiveContains("dekont") || transactionType.localizedCaseInsensitiveContains("dekont") { return "MB-DKT-" }
-        if transactionType.localizedCaseInsensitiveContains("ödeme") || transactionType.localizedCaseInsensitiveContains("odeme") || transactionType.localizedCaseInsensitiveContains("tediye") {
-            return "MB-TED-"
+        if method.localizedCaseInsensitiveContains("kredi") || method.localizedCaseInsensitiveContains("pos") { return "MBL-KK-" }
+        if method.localizedCaseInsensitiveContains("eft") || method.localizedCaseInsensitiveContains("havale") { return "MBL-HVL-" }
+        if method.localizedCaseInsensitiveContains("çek") || method.localizedCaseInsensitiveContains("cek") { return "MBL-CEK-" }
+        if transactionType.localizedCaseInsensitiveContains("alacaklandır") || transactionType.localizedCaseInsensitiveContains("alacaklandir") || transactionType.localizedCaseInsensitiveContains("alacak") {
+            return "MBL-ALCK-"
         }
-        return "MB-THS-"
+        if transactionType.localizedCaseInsensitiveContains("borçlandır") || transactionType.localizedCaseInsensitiveContains("borclandir") || transactionType.localizedCaseInsensitiveContains("borç") || transactionType.localizedCaseInsensitiveContains("borc") {
+            return "MBL-BRÇ-"
+        }
+        if transactionType.localizedCaseInsensitiveContains("tahsilat") {
+            return "MBL-THST-"
+        }
+        if transactionType.localizedCaseInsensitiveContains("ödeme") || transactionType.localizedCaseInsensitiveContains("odeme") || transactionType.localizedCaseInsensitiveContains("tediye") {
+            return "MBL-ÖDM-"
+        }
+        if method.localizedCaseInsensitiveContains("nakit") { return "MBL-NKT-" }
+        if method.localizedCaseInsensitiveContains("dekont") || transactionType.localizedCaseInsensitiveContains("dekont") { return "MBL-DKT-" }
+        return "MBL-THST-"
     }
     
     // MARK: - Save Financial Transaction (Atomic PostgreSQL RPC: api_save_financial_transaction)
@@ -442,10 +452,10 @@ public final class TransactionService: @unchecked Sendable {
         let evrakNo: String
         if rawDocNo.isEmpty {
             evrakNo = defaultEvrakNo
-        } else if req.preserveDocumentNo || rawDocNo.hasPrefix("MB-") {
+        } else if req.preserveDocumentNo || rawDocNo.hasPrefix("MBL-") || rawDocNo.hasPrefix("MB-") {
             evrakNo = rawDocNo
         } else {
-            evrakNo = "MB-\(rawDocNo)"
+            evrakNo = "MBL-\(rawDocNo)"
         }
         let isAcilis = req.isAcilisFisi
         let islemTuru = isAcilis ? "\(req.transactionType) (Açılış Fişi)" : "\(req.transactionType) (\(req.method))"
@@ -736,7 +746,7 @@ public final class TransactionService: @unchecked Sendable {
 
         let fatura = Fatura(
             id: currentId.map(String.init) ?? invoiceUuid,
-            faturaNo: req.faturaNo.hasPrefix("MB-") ? req.faturaNo : "MB-\(req.faturaNo)",
+            faturaNo: (req.faturaNo.hasPrefix("MBL-") || req.faturaNo.hasPrefix("MB-")) ? req.faturaNo : "MBL-\(req.faturaNo)",
             faturaTuru: resolvedFaturaTuru,
             cariId: req.cari.id,
             cariUnvan: req.cari.unvan,

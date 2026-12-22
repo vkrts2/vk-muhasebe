@@ -92,6 +92,18 @@ public abstract partial class StokListViewModel : ViewModelBase
     [ObservableProperty] private string _editBarkod = "";
     [ObservableProperty] private string _editStokKodu = "";
     [ObservableProperty] private string _editStokAdi = "";
+    [ObservableProperty] private bool _isStokKoduInvalid;
+    [ObservableProperty] private bool _isStokAdiInvalid;
+
+    partial void OnEditStokKoduChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value)) IsStokKoduInvalid = false;
+    }
+
+    partial void OnEditStokAdiChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value)) IsStokAdiInvalid = false;
+    }
     [ObservableProperty] private string _editKategori = "";
     [ObservableProperty] private string _editBirim = "Kg";
     [ObservableProperty] private ObservableCollection<string> _birimler = new() { "Kg", "Adet", "Mt", "Top" };
@@ -183,29 +195,23 @@ public abstract partial class StokListViewModel : ViewModelBase
                 filter = s => !s.IsDeleted;
             }
 
-            List<StokKart> pagedList;
             string searchPattern = $"{FilterKod} {FilterStokAdi}".Trim();
 
-            if (!string.IsNullOrWhiteSpace(searchPattern))
-            {
-                // Cari hesaplardaki gibi Türkçe büyük/küçük harf duyarsız ve tüm alanlarda arama (TurkishSearchHelper.MatchSearch)
-                var candidateList = await _uow.Stoklar.GetPagedAsync(0, 100000, filter);
-                var filteredList = candidateList.Where(s => 
-                    TurkishSearchHelper.MatchSearch($"{s.StokAdi} {s.StokKodu} {s.Barkod} {s.Kategori}", searchPattern)
-                ).ToList();
+            TotalCount = await _uow.Stoklar.GetSearchCountAsync(
+                search: searchPattern,
+                aktifOnly: true,
+                filterGrup: FilterGrup,
+                onlyWithBalance: OnlyWithBalance
+            );
 
-                TotalCount = filteredList.Count;
-                pagedList = filteredList
-                    .OrderBy(s => s.StokAdi ?? "")
-                    .Skip(CurrentPageIndex * PageSize)
-                    .Take(PageSize)
-                    .ToList();
-            }
-            else
-            {
-                TotalCount = await _uow.Stoklar.GetCountAsync(filter);
-                pagedList = await _uow.Stoklar.GetPagedAsync(CurrentPageIndex * PageSize, PageSize, filter, s => s.StokAdi!);
-            }
+            var pagedList = await _uow.Stoklar.SearchPagedAsync(
+                search: searchPattern,
+                skip: CurrentPageIndex * PageSize,
+                take: PageSize,
+                aktifOnly: true,
+                filterGrup: FilterGrup,
+                onlyWithBalance: OnlyWithBalance
+            );
             
             var distinctGroups = await _uow.Stoklar.GetGruplarAsync();
 
@@ -283,6 +289,8 @@ public abstract partial class StokListViewModel : ViewModelBase
 
     private void FillEditForm(StokKart stok)
     {
+        IsStokKoduInvalid = false;
+        IsStokAdiInvalid = false;
         EditBarkod = stok.Barkod ?? "";
         EditStokKodu = stok.StokKodu ?? "";
         EditStokAdi = stok.StokAdi ?? "";
@@ -298,6 +306,8 @@ public abstract partial class StokListViewModel : ViewModelBase
 
     private void ClearEditForm()
     {
+        IsStokKoduInvalid = false;
+        IsStokAdiInvalid = false;
         EditBarkod = "";
         EditStokKodu = "";
         EditStokAdi = "";
@@ -333,23 +343,6 @@ public abstract partial class StokListViewModel : ViewModelBase
         try 
         {
             var hareketler = await _uow.Stoklar.GetHareketlerAsync(stokId);
-            if (!hareketler.Any())
-            {
-                if (SelectedStok != null && (SelectedStok.OrtalamaAlisFiyati != 0 || SelectedStok.OrtalamaSatisFiyati != 0 || SelectedStok.Miktar != 0 || SelectedStok.AlisFiyati != 0 || SelectedStok.SatisFiyati != 0))
-                {
-                    SelectedStok.OrtalamaAlisFiyati = 0;
-                    SelectedStok.OrtalamaSatisFiyati = 0;
-                    SelectedStok.Miktar = 0;
-                    SelectedStok.AlisFiyati = 0;
-                    SelectedStok.SatisFiyati = 0;
-                    EditOrtalamaAlisFiyati = 0;
-                    EditOrtalamaSatisFiyati = 0;
-                    EditAlisFiyati = 0;
-                    EditSatisFiyati = 0;
-                    EditAcilisBakiye = 0;
-                    await _uow.Stoklar.SaveAsync(SelectedStok);
-                }
-            }
             var chronological = hareketler.OrderBy(h => h.Tarih).ThenBy(h => h.Id).ToList();
             decimal runningBalance = 0;
             foreach (var h in chronological)
@@ -400,13 +393,18 @@ public abstract partial class StokListViewModel : ViewModelBase
             SuccessMessage = null;
             StatusMessage = "Stok kartı kaydediliyor...";
             
-            if (string.IsNullOrWhiteSpace(EditStokKodu)) 
+            IsStokKoduInvalid = string.IsNullOrWhiteSpace(EditStokKodu);
+            IsStokAdiInvalid = string.IsNullOrWhiteSpace(EditStokAdi);
+
+            if (IsStokKoduInvalid) 
             { 
-                ErrorMessage = "Stok kodu boş olamaz."; 
-                StatusMessage = "Hata: Stok kodu boş olamaz.";
+                ErrorMessage = IsStokAdiInvalid
+                    ? "Stok kodu ve stok adı boş olamaz."
+                    : "Stok kodu boş olamaz.";
+                StatusMessage = $"Hata: {ErrorMessage}";
                 return; 
             }
-            if (string.IsNullOrWhiteSpace(EditStokAdi)) 
+            if (IsStokAdiInvalid) 
             { 
                 ErrorMessage = "Stok adı boş olamaz."; 
                 StatusMessage = "Hata: Stok adı boş olamaz.";
@@ -900,6 +898,7 @@ public abstract partial class StokListViewModel : ViewModelBase
                  
                  SuccessMessage = $"{addedCount} yeni stok eklendi, {updatedCount} stok güncellendi.";
                  StatusMessage = SuccessMessage;
+                 try { await _uow.SyncToCloudAsync(); } catch { }
              }
              await LoadStoklarAsync();
         }

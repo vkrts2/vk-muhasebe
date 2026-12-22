@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ErmayMuhasebe.Models;
 using ErmayMuhasebe.Repositories;
+using ErmayMuhasebe.Services;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -43,6 +44,9 @@ public partial class HaftalikHedefWrapper : ObservableObject
 public partial class HaftalikHedefTakipViewModel : ViewModelBase
 {
     private readonly IUnitOfWork _uow;
+    private readonly IYearContext? _yearContext;
+
+    private int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
 
     [ObservableProperty] private ObservableCollection<HaftalikHedefWrapper> _hedefler = new();
     [ObservableProperty] private HaftalikHedefWrapper? _selectedHedef;
@@ -61,9 +65,23 @@ public partial class HaftalikHedefTakipViewModel : ViewModelBase
     [ObservableProperty] private decimal _editHedefTutar;
     [ObservableProperty] private string _editTitle = "Yeni Hedef Kaydı";
 
-    public HaftalikHedefTakipViewModel(IUnitOfWork uow)
+    public HaftalikHedefTakipViewModel(IUnitOfWork uow, IYearContext? yearContext = null)
     {
         _uow = uow;
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
+
+        _selectedFilterYil = ActiveYear;
+        _editYil = ActiveYear;
+        if (_yearContext != null)
+        {
+            _yearContext.YearChanged += newYear =>
+            {
+                SelectedFilterYil = ActiveYear;
+                EditYil = ActiveYear;
+                _ = LoadDataAsync();
+            };
+        }
+
         _ = LoadDataAsync();
     }
 
@@ -72,9 +90,9 @@ public partial class HaftalikHedefTakipViewModel : ViewModelBase
     {
         var hedefler = await _uow.Hedefler.GetAllHaftalikHedeflerAsync();
         
-        // Populate available years from DB + Current Year + Next Year as default
+        // Populate available years from DB + Active Year as default
         var years = hedefler.Select(h => h.Yil).Distinct().ToList();
-        if(!years.Contains(DateTime.Now.Year)) years.Add(DateTime.Now.Year);
+        if (!years.Contains(ActiveYear)) years.Add(ActiveYear);
         
         AvailableYears = new ObservableCollection<int>(years.OrderByDescending(y => y));
         
@@ -88,20 +106,26 @@ public partial class HaftalikHedefTakipViewModel : ViewModelBase
     private async Task LoadWeeksForYear(int year)
     {
         var hedefler = await _uow.Hedefler.GetAllHaftalikHedeflerAsync();
-        var i1 = await _uow.Faturalar.GetByTurAsync("Satis");
-        var i2 = await _uow.Faturalar.GetByTurAsync("Satış");
-        var salesInvoices = i1.Concat(i2).ToList();
+        var salesInvoices = (await _uow.Faturalar.GetByTurAsync("Satış"))
+            .Where(f => !f.IsDeleted && !f.IptalMi)
+            .ToList();
+        var returnInvoices = (await _uow.Faturalar.GetByTurAsync("Satış İade"))
+            .Where(f => !f.IsDeleted && !f.IptalMi)
+            .ToList();
 
         var list = new List<HaftalikHedefWrapper>();
         var yearTargets = hedefler.Where(h => h.Yil == year).ToList();
 
         foreach (var h in yearTargets)
         {
-            var invTotal = salesInvoices
+            var salesTotal = salesInvoices
+                .Where(f => ISOWeek.GetYear(f.Tarih) == h.Yil && ISOWeek.GetWeekOfYear(f.Tarih) == h.Hafta)
+                .Sum(f => f.GenelToplam);
+            var returnTotal = returnInvoices
                 .Where(f => ISOWeek.GetYear(f.Tarih) == h.Yil && ISOWeek.GetWeekOfYear(f.Tarih) == h.Hafta)
                 .Sum(f => f.GenelToplam);
 
-            list.Add(new HaftalikHedefWrapper(h, invTotal));
+            list.Add(new HaftalikHedefWrapper(h, Math.Max(0, salesTotal - returnTotal)));
         }
 
         Hedefler = new ObservableCollection<HaftalikHedefWrapper>(list.OrderBy(x => x.Model.Hafta));

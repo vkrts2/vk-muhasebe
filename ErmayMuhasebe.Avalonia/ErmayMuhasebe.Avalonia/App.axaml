@@ -1,4 +1,4 @@
-<Application xmlns="https://github.com/avaloniaui"
+﻿<Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:ErmayMuhasebe.Avalonia"
              xmlns:ic="using:FluentIcons.Avalonia.Fluent"
@@ -54,17 +54,58 @@
             <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}"/>
             <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource PanelColor}"/>
             <SolidColorBrush x:Key="SolidPanelBrush" Color="{StaticResource SolidPanelColor}"/>
+            <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}"/>
             <SolidColorBrush x:Key="TextBrush" Color="White"/>
             <SolidColorBrush x:Key="SecondaryTextBrush" Color="#AAAAAA"/>
             <SolidColorBrush x:Key="WallpaperBrush" Color="{StaticResource BackgroundColor}"/>
             <Color x:Key="AccentColor">#0061FF</Color>
             <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}"/>
+
+            <!-- Semantic Surface & Contrast Tokens (Updated dynamically by ThemeService) -->
+            <SolidColorBrush x:Key="PrimaryBrush" Color="#007acc"/>
+            <SolidColorBrush x:Key="AccentContrastBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="StatusBarBgBrush" Color="#007acc"/>
+            <SolidColorBrush x:Key="StatusBarFgBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="ControlSurfaceBrush" Color="#141824"/>
+            <SolidColorBrush x:Key="ControlHoverBrush" Color="#18FFFFFF"/>
+            <SolidColorBrush x:Key="ControlPressedBrush" Color="#25FFFFFF"/>
+            <SolidColorBrush x:Key="ControlBorderBrush" Color="#26FFFFFF"/>
+            <SolidColorBrush x:Key="InputBgBrush" Color="#141822"/>
+            <SolidColorBrush x:Key="InputBorderBrush" Color="#26FFFFFF"/>
+            <SolidColorBrush x:Key="SectionHeaderBrush" Color="#14FFFFFF"/>
+            <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#0FFFFFFF"/>
+            <SolidColorBrush x:Key="GridHeaderBgBrush" Color="#080A0C"/>
+            <SolidColorBrush x:Key="GridHeaderFgBrush" Color="#94A3B8"/>
+            <SolidColorBrush x:Key="GridLineBrush" Color="#12FFFFFF"/>
+            <SolidColorBrush x:Key="GridRowHoverBrush" Color="#10FFFFFF"/>
+            <SolidColorBrush x:Key="ModalBgBrush" Color="#14161D"/>
+            <SolidColorBrush x:Key="ModalHeaderBgBrush" Color="#1A1D26"/>
+            <SolidColorBrush x:Key="ModalOverlayBrush" Color="#AA000000"/>
+            <SolidColorBrush x:Key="SecondaryBtnBgBrush" Color="#1F2937"/>
+            <SolidColorBrush x:Key="SecondaryBtnHoverBrush" Color="#374151"/>
+            <SolidColorBrush x:Key="CalendarBgBrush" Color="#0D1117"/>
+            <SolidColorBrush x:Key="CalendarHoverBrush" Color="#2C2C2E"/>
+            <SolidColorBrush x:Key="MutedTextBrush" Color="#94A3B8"/>
+            <SolidColorBrush x:Key="DisabledTextBrush" Color="#66FFFFFF"/>
+            <SolidColorBrush x:Key="WindowControlFgBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="WindowControlHoverBrush" Color="#1FFFFFFF"/>
+            <SolidColorBrush x:Key="PositiveTextBrush" Color="#34D399"/>
+            <SolidColorBrush x:Key="NegativeTextBrush" Color="#F87171"/>
+            <SolidColorBrush x:Key="WarningTextBrush" Color="#FBBF24"/>
+            <SolidColorBrush x:Key="InfoTextBrush" Color="#60A5FA"/>
+            <SolidColorBrush x:Key="ErrorBannerBgBrush" Color="#38EF4444"/>
+            <SolidColorBrush x:Key="ErrorBannerFgBrush" Color="#FEE2E2"/>
+            <SolidColorBrush x:Key="ErrorBannerBorderBrush" Color="#EF4444"/>
+            <SolidColorBrush x:Key="WarningBannerBgBrush" Color="#24F59E0B"/>
+            <SolidColorBrush x:Key="WarningBannerFgBrush" Color="#FDE68A"/>
+            <SolidColorBrush x:Key="RingTrackBrush" Color="#22FFFFFF"/>
             
             <!-- Global Converters -->
             <conv:SymbolIconConverter x:Key="SymbolIconConverter"/>
             <conv:MathMultiplyConverter x:Key="MathMultiplyConverter"/>
             <conv:StringEqualsConverter x:Key="StringEqualsConverter"/>
             <conv:CariTurToTextConverter x:Key="CariTurToTextConverter"/>
+            <conv:CariGrupToDisplayConverter x:Key="CariGrupToDisplayConverter"/>
             <conv:CariTurToBrushConverter x:Key="CariTurToBrushConverter"/>
             <conv:BakiyeToColorConverter x:Key="BakiyeToColorConverter"/>
             <conv:BakiyeToStatusBrushConverter x:Key="BakiyeToStatusBrushConverter"/>
@@ -78,6 +119,7 @@
             <conv:StatusToColorConverter x:Key="StatusToColorConverter"/>
             <conv:IslemTuruToBrushConverter x:Key="IslemTuruToBrushConverter"/>
             <conv:OrtalamaVadeColorConverter x:Key="OrtalamaVadeColorConverter"/>
+            <conv:TransactionTypeToBrushConverter x:Key="TransactionTypeToBrushConverter"/>
             <conv:BitmapAssetValueConverter x:Key="BitmapAssetValueConverter"/>
         </ResourceDictionary>
     </Application.Resources>
@@ -93,38 +135,59 @@
         <!-- DataGrid Web-Parity Styles -->
         <Style Selector="DataGrid">
             <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="HorizontalGridLinesBrush" Value="#10FFFFFF"/>
-            <Setter Property="VerticalGridLinesBrush" Value="#10FFFFFF"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource GridLineBrush}"/>
+            <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource GridLineBrush}"/>
         </Style>
         <Style Selector="DataGridColumnHeader">
-            <Setter Property="Background" Value="#080A0C"/>
-            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="Background" Value="{DynamicResource GridHeaderBgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource GridHeaderFgBrush}"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Padding" Value="12,8"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            <Setter Property="BorderBrush" Value="#20FFFFFF"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
         </Style>
         <Style Selector="DataGridRow:pointerover /template/ Rectangle#BackgroundRectangle">
-            <Setter Property="Fill" Value="#10FFFFFF"/>
+            <Setter Property="Fill" Value="{DynamicResource GridRowHoverBrush}"/>
         </Style>
         <Style Selector="DataGridRow:selected /template/ Rectangle#BackgroundRectangle">
-            <Setter Property="Fill" Value="#1A0061FF"/>
+            <Setter Property="Fill" Value="#220061FF"/>
+        </Style>
+
+        <!-- Global TabItem Theme Harmony -->
+        <Style Selector="TabItem">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="MinHeight" Value="30"/>
+        </Style>
+        <Style Selector="TabItem:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="TabItem:selected">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
         </Style>
 
         <!-- ==================================================================================
              UNIVERSAL PREMIUM DESKTOP BUTTON
              ================================================================================== -->
         <Style Selector="Button">
-            <Setter Property="Background" Value="#141824"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#22FFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource ControlSurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
             <Setter Property="Padding" Value="12,6"/>
             <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="ClipToBounds" Value="False"/>
             <Setter Property="RenderTransform" Value="none"/>
             <Setter Property="Transitions">
@@ -143,7 +206,7 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 ClipToBounds="True">
-                             <Border Name="GlowLayer" Background="#15FFFFFF" Opacity="0">
+                             <Border Name="GlowLayer" Background="{DynamicResource ControlHoverBrush}" Opacity="0">
                                  <Border.Transitions>
                                      <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.15"/></Transitions>
                                  </Border.Transitions>
@@ -166,35 +229,57 @@
             <Setter Property="Opacity" Value="1"/>
         </Style>
         <Style Selector="Button:pointerover">
-            <Setter Property="BorderBrush" Value="#3538BDF8"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
         </Style>
         <Style Selector="Button:pressed">
             <Setter Property="RenderTransform" Value="scale(0.98)"/>
         </Style>
 
         <!-- Semantic Buttons -->
-        <Style Selector="Button.Info"><Setter Property="BorderBrush" Value="#00D2FF"/><Setter Property="Background" Value="#2000D2FF"/></Style>
-        <Style Selector="Button.Success"><Setter Property="BorderBrush" Value="#10B981"/><Setter Property="Background" Value="#2010B981"/></Style>
-        <Style Selector="Button.Danger"><Setter Property="BorderBrush" Value="#EF4444"/><Setter Property="Background" Value="#20EF4444"/></Style>
-        <Style Selector="Button.Warning"><Setter Property="BorderBrush" Value="#F59E0B"/><Setter Property="Background" Value="#20F59E0B"/></Style>
-        <Style Selector="Button.Primary"><Setter Property="BorderBrush" Value="#38BDF8"/><Setter Property="Background" Value="#2038BDF8"/></Style>
-        <Style Selector="Button.Secondary"><Setter Property="BorderBrush" Value="#4B5563"/><Setter Property="Background" Value="#1F2937"/></Style>
+        <Style Selector="Button.Info"><Setter Property="BorderBrush" Value="#0284C7"/><Setter Property="Background" Value="#200284C7"/></Style>
+        <Style Selector="Button.Success"><Setter Property="BorderBrush" Value="#059669"/><Setter Property="Background" Value="#20059669"/></Style>
+        <Style Selector="Button.Danger"><Setter Property="BorderBrush" Value="#DC2626"/><Setter Property="Background" Value="#20DC2626"/></Style>
+        <Style Selector="Button.Warning"><Setter Property="BorderBrush" Value="#D97706"/><Setter Property="Background" Value="#20D97706"/></Style>
+        <Style Selector="Button.Primary"><Setter Property="BorderBrush" Value="#2563EB"/><Setter Property="Background" Value="#202563EB"/></Style>
+        <Style Selector="Button.Secondary"><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/><Setter Property="Background" Value="{DynamicResource SecondaryBtnBgBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/></Style>
 
         <!-- Semantic Button Hovers (Preserve Brand Identity) -->
-        <Style Selector="Button.Info:pointerover"><Setter Property="BorderBrush" Value="#00D2FF"/><Setter Property="Background" Value="#3500D2FF"/></Style>
-        <Style Selector="Button.Success:pointerover"><Setter Property="BorderBrush" Value="#10B981"/><Setter Property="Background" Value="#3510B981"/></Style>
-        <Style Selector="Button.Danger:pointerover"><Setter Property="BorderBrush" Value="#EF4444"/><Setter Property="Background" Value="#35EF4444"/></Style>
-        <Style Selector="Button.Warning:pointerover"><Setter Property="BorderBrush" Value="#F59E0B"/><Setter Property="Background" Value="#35F59E0B"/></Style>
-        <Style Selector="Button.Primary:pointerover"><Setter Property="BorderBrush" Value="#38BDF8"/><Setter Property="Background" Value="#3538BDF8"/></Style>
-        <Style Selector="Button.Secondary:pointerover"><Setter Property="BorderBrush" Value="#6B7280"/><Setter Property="Background" Value="#374151"/></Style>
+        <Style Selector="Button.Info:pointerover"><Setter Property="BorderBrush" Value="#0284C7"/><Setter Property="Background" Value="#350284C7"/></Style>
+        <Style Selector="Button.Success:pointerover"><Setter Property="BorderBrush" Value="#059669"/><Setter Property="Background" Value="#35059669"/></Style>
+        <Style Selector="Button.Danger:pointerover"><Setter Property="BorderBrush" Value="#DC2626"/><Setter Property="Background" Value="#35DC2626"/></Style>
+        <Style Selector="Button.Warning:pointerover"><Setter Property="BorderBrush" Value="#D97706"/><Setter Property="Background" Value="#35D97706"/></Style>
+        <Style Selector="Button.Primary:pointerover"><Setter Property="BorderBrush" Value="#2563EB"/><Setter Property="Background" Value="#352563EB"/></Style>
+        <Style Selector="Button.Secondary:pointerover"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/><Setter Property="Background" Value="{DynamicResource SecondaryBtnHoverBrush}"/></Style>
+
+        <!-- Quick Action Vivid Gradient Cards -->
+        <Style Selector="Button.QuickActionBtn">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut"/>
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.14"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.QuickActionBtn:pointerover">
+            <Setter Property="BorderBrush" Value="#88FFFFFF"/>
+            <Setter Property="RenderTransform" Value="translateY(-2px) scale(1.015)"/>
+        </Style>
+        <Style Selector="Button.QuickActionBtn:pressed">
+            <Setter Property="RenderTransform" Value="scale(0.985)"/>
+        </Style>
 
         <!-- ICON BUTTON - Clean, transparent, compact everywhere -->
         <Style Selector="Button.IconButton">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
             <Setter Property="Padding" Value="4"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Name="PART_Background"
@@ -213,24 +298,35 @@
             </Setter>
         </Style>
         <Style Selector="Button.IconButton:pointerover">
-            <Setter Property="Background" Value="#18FFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
         </Style>
         <Style Selector="Button.IconButton:pressed">
-            <Setter Property="Background" Value="#25FFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource ControlPressedBrush}"/>
             <Setter Property="RenderTransform" Value="scale(0.95)"/>
+        </Style>
+        <Style Selector="Button.IconButton.DarkBarBtn:pointerover">
+            <Setter Property="Background" Value="#24FFFFFF"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+        </Style>
+        <Style Selector="Button.IconButton.DarkBarBtn:pressed">
+            <Setter Property="Background" Value="#38FFFFFF"/>
         </Style>
 
         <!-- LINK BUTTON - Textual action buttons without boxes -->
         <Style Selector="Button.LinkButton">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
             <Setter Property="Padding" Value="4,2"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <ControlTemplate>
                     <ContentPresenter Name="PART_ContentPresenter"
                                      Content="{TemplateBinding Content}"
+                                     ContentTemplate="{TemplateBinding ContentTemplate}"
+                                     Padding="{TemplateBinding Padding}"
                                      Background="Transparent"
                                      BorderThickness="0"
                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -239,7 +335,7 @@
             </Setter>
         </Style>
         <Style Selector="Button.LinkButton:pointerover TextBlock">
-            <Setter Property="Foreground" Value="#38BDF8"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
         </Style>
 
         <!-- SAVE BUTTON - Isolated from global template -->
@@ -248,12 +344,13 @@
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Padding" Value="14,8"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style Selector="Button.SaveButton:pointerover">
             <Setter Property="Background" Value="#059669"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
         </Style>
         <Style Selector="Button.SaveButton:disabled">
             <Setter Property="Background" Value="#6B7280"/>
@@ -265,13 +362,14 @@
             <Setter Property="Background" Value="#DC2626"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="16,10"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="14,8"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style Selector="Button.DangerButton:pointerover">
             <Setter Property="Background" Value="#B91C1C"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
         </Style>
         <Style Selector="Button.DangerButton:disabled">
             <Setter Property="Background" Value="#6B7280"/>
@@ -287,26 +385,21 @@
             <Setter Property="MinHeight" Value="32"/>
         </Style>
 
-        <!-- Force CornerRadius on Template Border for SideButton -->
-        <Style Selector="Button.SideButton /template/ Border#PART_Background, 
-                        Button.ToolButton /template/ Border#PART_Background">
-            <Setter Property="CornerRadius" Value="8"/>
-        </Style>
-
         <!-- Fix Boxy Artifacts for Disabled State -->
         <Style Selector="Button:disabled /template/ Border#PART_Background">
-            <Setter Property="Opacity" Value="0.4"/>
-            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Opacity" Value="0.45"/>
         </Style>
         <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#66FFFFFF"/>
+            <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}"/>
         </Style>
 
         <!-- Premium Window Control Buttons (Cleaned up) -->
         <Style Selector="Button.WindowControl">
             <Setter Property="Width" Value="46"/>
-            <Setter Property="Height" Value="32"/>
+            <Setter Property="Height" Value="45"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="0"/>
@@ -326,13 +419,16 @@
             </Setter>
         </Style>
         <Style Selector="Button.WindowControl:pointerover /template/ Border#PART_Background">
-            <Setter Property="Background" Value="#15FFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource WindowControlHoverBrush}"/>
         </Style>
         <Style Selector="Button.WindowControl.Close:pointerover /template/ Border#PART_Background">
             <Setter Property="Background" Value="#C42B1C"/>
         </Style>
         <Style Selector="Button.WindowControl ic|SymbolIcon">
             <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource WindowControlFgBrush}"/>
+        </Style>
+        <Style Selector="Button.WindowControl.Close:pointerover ic|SymbolIcon">
             <Setter Property="Foreground" Value="White"/>
         </Style>
 
@@ -344,13 +440,13 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Margin" Value="4,4"/>
             <Setter Property="CornerRadius" Value="25"/>
-            <Setter Property="Foreground" Value="#A0AEC0"/> <!-- Inactive Contrast -->
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/> <!-- Inactive Contrast -->
             <Setter Property="Template">
                 <ControlTemplate>
                     <Panel Name="Root" Background="Transparent">
                         <Border Name="OuterBorder" CornerRadius="{TemplateBinding CornerRadius}" ClipToBounds="True">
                              <Panel>
-                                <Border Name="HoverLayer" Background="#10FFFFFF" Opacity="0">
+                                <Border Name="HoverLayer" Background="{DynamicResource ControlHoverBrush}" Opacity="0">
                                     <Border.Transitions>
                                         <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.3"/></Transitions>
                                     </Border.Transitions>
@@ -369,7 +465,7 @@
                                          Content="{TemplateBinding Content}"
                                          ContentTemplate="{TemplateBinding ContentTemplate}"
                                          Padding="15,12" Background="Transparent" VerticalContentAlignment="Center"/>
-                        <Border Name="Indicator" Width="3" Height="20" Background="#3B82F6" HorizontalAlignment="Left" CornerRadius="0 2 2 0" Opacity="0">
+                        <Border Name="Indicator" Width="3" Height="20" Background="{DynamicResource PrimaryBrush}" HorizontalAlignment="Left" CornerRadius="0 2 2 0" Opacity="0">
                             <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.4"/></Transitions></Border.Transitions>
                         </Border>
                     </Panel>
@@ -415,25 +511,25 @@
 
         <!-- Apple Cinematic (iOS 18 Style) Calendar Styling -->
         <Style Selector="CalendarDatePicker /template/ Calendar">
-            <Setter Property="Background" Value="#050505"/>
+            <Setter Property="Background" Value="{DynamicResource CalendarBgBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#333333"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
             <Setter Property="Width" Value="240"/>
         </Style>
 
         <Style Selector="CalendarItem /template/ Border#PART_Root">
             <Setter Property="CornerRadius" Value="12"/>
-            <Setter Property="Background" Value="#050505"/>
-            <Setter Property="BorderBrush" Value="#333333"/>
+            <Setter Property="Background" Value="{DynamicResource CalendarBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BoxShadow" Value="0 10 30 0 #D0000000"/>
+            <Setter Property="BoxShadow" Value="0 10 30 0 #60000000"/>
             <Setter Property="Margin" Value="0"/>
             <Setter Property="Padding" Value="4"/>
         </Style>
 
         <!-- Calendar Header Styling (Using CalendarItem template parts) -->
         <Style Selector="CalendarItem /template/ Button#PART_HeaderButton">
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
@@ -448,7 +544,7 @@
                                      Content="{TemplateBinding Content}"
                                      HorizontalContentAlignment="Center"
                                      VerticalContentAlignment="Center"
-                                     Foreground="White"/>
+                                     Foreground="{DynamicResource TextBrush}"/>
                 </ControlTemplate>
             </Setter>
         </Style>
@@ -465,7 +561,7 @@
                                          Content="{TemplateBinding Content}"
                                          HorizontalContentAlignment="Center"
                                          VerticalContentAlignment="Center"
-                                         Foreground="White"/>
+                                         Foreground="{DynamicResource TextBrush}"/>
                     </Border>
                 </ControlTemplate>
             </Setter>
@@ -473,12 +569,12 @@
 
         <Style Selector="CalendarItem /template/ Button#PART_PreviousButton:pointerover /template/ Border#PART_Background, 
                        CalendarItem /template/ Button#PART_NextButton:pointerover /template/ Border#PART_Background">
-            <Setter Property="Background" Value="#3A3A3C"/>
+            <Setter Property="Background" Value="{DynamicResource CalendarHoverBrush}"/>
         </Style>
 
         <Style Selector="CalendarDayButton">
             <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="Width" Value="30"/>
             <Setter Property="Height" Value="30"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -500,7 +596,7 @@
         </Style>
 
         <Style Selector="CalendarDayButton:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#2C2C2E"/>
+            <Setter Property="Background" Value="{DynamicResource CalendarHoverBrush}"/>
             <Setter Property="CornerRadius" Value="15"/>
         </Style>
 
@@ -516,7 +612,7 @@
         </Style>
 
         <Style Selector="CalendarItem /template/ Grid#PART_MonthView TextBlock">
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="FontSize" Value="10"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
@@ -527,7 +623,7 @@
         <!-- CalendarButton Styling (For Month/Year selection views) -->
         <Style Selector="CalendarButton">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="Template">
                 <ControlTemplate>
                     <ContentPresenter Name="PART_ContentPresenter"
@@ -540,11 +636,11 @@
             </Setter>
         </Style>
         <Style Selector="CalendarButton:pointerover">
-            <Setter Property="Background" Value="#2C2C2E"/>
+            <Setter Property="Background" Value="{DynamicResource CalendarHoverBrush}"/>
         </Style>
         
         <Style Selector="CalendarDatePicker /template/ Button#PART_Button">
-            <Setter Property="Foreground" Value="#60A5FA"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="Padding" Value="8,0"/>
             <Setter Property="Cursor" Value="Hand"/>
         </Style>

@@ -90,4 +90,21 @@ public static class TurkishSearchHelper
     {
         return MatchSearch(source, search);
     }
+
+    /// <summary>
+    /// SQLite sorgularında sütun değerini Türkçe büyük/küçük harf ve noktalama duyarsız (NormalizeForSearch ile birebir uyumlu) hale getiren SQL ifadesi üretir.
+    /// </summary>
+    public static string SqlNormalizeColumn(string columnName)
+    {
+        return $"LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(IFNULL({columnName}, ''), 'İ', 'i'), 'I', 'i'), 'ı', 'i'), 'Ğ', 'g'), 'ğ', 'g'), 'Ü', 'u'), 'ü', 'u'), 'Ş', 's'), 'ş', 's'), 'Ö', 'o'), 'ö', 'o'), 'Ç', 'c'), 'ç', 'c'))";
+    }
+
+    /// <summary>
+    /// SQLite LIKE sorgusu için arama kelimesini normalize eder ve wildcard karakterlerini (%, _) güvenli şekilde kaçırır (ESCAPE '\').
+    /// </summary>
+    public static string NormalizeAndEscapeLikeToken(string? token)
+    {
+        string norm = NormalizeForSearch(token);
+        return norm.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+    }
 }

@@ -23,24 +23,31 @@ public partial class EFTListView : UserControl
 
     private async void UploadDekont_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is EFTListViewModel vm)
+        try
         {
-            var topLevel = TopLevel.GetTopLevel(this);
-            if (topLevel == null) return;
-
-            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            if (DataContext is EFTListViewModel vm)
             {
-                Title = "Dekont Seç",
-                AllowMultiple = false,
-                FileTypeFilter = new[] { 
-                    new FilePickerFileType("Belgeler") { Patterns = new[] { "*.jpg", "*.png", "*.pdf" } } 
+                var topLevel = TopLevel.GetTopLevel(this);
+                if (topLevel == null) return;
+
+                var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = "Dekont Seç",
+                    AllowMultiple = false,
+                    FileTypeFilter = new[] { 
+                        new FilePickerFileType("Belgeler") { Patterns = new[] { "*.jpg", "*.png", "*.pdf" } } 
+                    }
+                });
+
+                if (files != null && files.Count > 0)
+                {
+                    vm.EditDekontPath = files[0].Path.LocalPath;
                 }
-            });
-
-            if (files != null && files.Count > 0)
-            {
-                vm.EditDekontPath = files[0].Path.LocalPath;
             }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[EFTListView] UploadDekont_Click error: {ex.Message}");
         }
     }
 

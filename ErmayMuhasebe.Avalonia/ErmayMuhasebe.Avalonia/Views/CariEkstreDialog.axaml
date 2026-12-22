@@ -8,19 +8,19 @@
              x:Class="ErmayMuhasebe.Avalonia.Views.CariEkstreDialog"
              x:DataType="vm:CariListViewModel">
 
-    <Grid Background="#CC000000">
-        <Border Background="#080A0C" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="16" 
-                Width="400" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0" ClipToBounds="True">
+    <Grid Background="{DynamicResource ModalOverlayBrush}">
+        <Border Background="{DynamicResource ModalBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16" 
+                MaxWidth="420" HorizontalAlignment="Stretch" Margin="20" VerticalAlignment="Center" Padding="0" ClipToBounds="True">
             <Grid RowDefinitions="Auto, Auto, Auto">
                 
                 <!-- HEADER -->
-                <Border Grid.Row="0" Padding="25,20" Background="#050607">
+                <Border Grid.Row="0" Padding="25,20" Background="{DynamicResource ModalHeaderBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
                     <Grid ColumnDefinitions="*, Auto">
                         <StackPanel Orientation="Horizontal" Spacing="12">
-                            <ic:SymbolIcon Symbol="Document" FontSize="24" Foreground="#FF5252"/>
-                            <TextBlock Text="{Binding EkstreTitle}" FontSize="18" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                            <ic:SymbolIcon Symbol="Document" FontSize="24" Foreground="#FF5252" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding EkstreTitle}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                         </StackPanel>
-                        <ic:SymbolIcon Grid.Column="1" Symbol="DocumentBulletList" FontSize="20" Foreground="#55FFFFFF" Opacity="0.5"/>
+                        <ic:SymbolIcon Grid.Column="1" Symbol="DocumentBulletList" FontSize="20" Foreground="{DynamicResource MutedTextBrush}" Opacity="0.7"/>
                     </Grid>
                 </Border>
 
@@ -28,55 +28,58 @@
                 <Grid Grid.Row="1" RowDefinitions="Auto, Auto" ColumnDefinitions="*, *" Margin="20,25" RowSpacing="15" ColumnSpacing="15">
                     <!-- PREVIEW -->
                     <Button Grid.Row="0" Grid.Column="0" Command="{Binding PreviewEkstreCommand}" 
-                            Classes="TransparentButton" HorizontalAlignment="Stretch" Height="100">
+                            Background="Transparent" BorderThickness="0" Padding="0"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Height="100" CornerRadius="12">
                         <Border Background="#1A60A5FA" BorderBrush="#4060A5FA" BorderThickness="1" CornerRadius="12">
                             <StackPanel VerticalAlignment="Center" Spacing="10">
-                                 <ic:SymbolIcon Symbol="Eye" FontSize="28" Foreground="#60A5FA"/> 
-                                 <TextBlock Text="GÖRÜNTÜLE" FontWeight="Bold" FontSize="12" Foreground="White" HorizontalAlignment="Center"/>
+                                 <ic:SymbolIcon Symbol="Eye" FontSize="28" Foreground="#60A5FA" HorizontalAlignment="Center"/> 
+                                 <TextBlock Text="GÖRÜNTÜLE" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Border>
                     </Button>
 
                     <!-- DOWNLOAD -->
                     <Button Grid.Row="0" Grid.Column="1" Command="{Binding DownloadEkstreCommand}" CommandParameter="{Binding $parent[Window]}"
-                            Classes="TransparentButton" HorizontalAlignment="Stretch" Height="100">
+                            Background="Transparent" BorderThickness="0" Padding="0"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Height="100" CornerRadius="12">
                         <Border Background="#1A10B981" BorderBrush="#4010B981" BorderThickness="1" CornerRadius="12">
                             <StackPanel VerticalAlignment="Center" Spacing="10">
-                                 <ic:SymbolIcon Symbol="ArrowDownload" FontSize="28" Foreground="#10B981"/> 
-                                 <TextBlock Text="İNDİR" FontWeight="Bold" FontSize="12" Foreground="White" HorizontalAlignment="Center"/>
+                                 <ic:SymbolIcon Symbol="ArrowDownload" FontSize="28" Foreground="#10B981" HorizontalAlignment="Center"/> 
+                                 <TextBlock Text="İNDİR" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Border>
                     </Button>
 
                     <!-- EMAIL -->
                     <Button Grid.Row="1" Grid.Column="0" Command="{Binding ShareEkstreEmailCommand}" 
-                            Classes="TransparentButton" HorizontalAlignment="Stretch" Height="100">
+                            Background="Transparent" BorderThickness="0" Padding="0"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Height="100" CornerRadius="12">
                         <Border Background="#1Aa855f7" BorderBrush="#40a855f7" BorderThickness="1" CornerRadius="12">
                             <StackPanel VerticalAlignment="Center" Spacing="10">
-                                 <ic:SymbolIcon Symbol="Mail" FontSize="28" Foreground="#a855f7"/> 
-                                 <TextBlock Text="E-POSTA" FontWeight="Bold" FontSize="12" Foreground="White" HorizontalAlignment="Center"/>
+                                 <ic:SymbolIcon Symbol="Mail" FontSize="28" Foreground="#a855f7" HorizontalAlignment="Center"/> 
+                                 <TextBlock Text="E-POSTA" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Border>
                     </Button>
 
                     <!-- WHATSAPP -->
                     <Button Grid.Row="1" Grid.Column="1" Command="{Binding ShareEkstreWhatsAppCommand}" 
-                            Classes="TransparentButton" HorizontalAlignment="Stretch" Height="100">
+                            Background="Transparent" BorderThickness="0" Padding="0"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Height="100" CornerRadius="12">
                         <Border Background="#1A22c55e" BorderBrush="#4022c55e" BorderThickness="1" CornerRadius="12">
                             <StackPanel VerticalAlignment="Center" Spacing="10">
-                                 <ic:SymbolIcon Symbol="Chat" FontSize="28" Foreground="#22c55e"/> 
-                                 <TextBlock Text="WHATSAPP" FontWeight="Bold" FontSize="12" Foreground="White" HorizontalAlignment="Center"/>
+                                 <ic:SymbolIcon Symbol="Chat" FontSize="28" Foreground="#22c55e" HorizontalAlignment="Center"/> 
+                                 <TextBlock Text="WHATSAPP" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Border>
                     </Button>
                 </Grid>
 
                 <!-- FOOTER -->
-                <Border Grid.Row="2" Background="#11FFFFFF" Padding="20,15">
+                <Border Grid.Row="2" Background="{DynamicResource ModalHeaderBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="20,15">
                      <Button Command="{Binding CloseEkstreOptionCommand}" 
-                             HorizontalAlignment="Center"
-                             Background="Transparent" BorderThickness="0" Padding="10">
-                         <TextBlock Text="Pencereyi Kapat" Foreground="#888" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"/>
+                             Classes="LinkButton" HorizontalAlignment="Center" Padding="10">
+                         <TextBlock Text="Pencereyi Kapat" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"/>
                      </Button>
                 </Border>
             </Grid>

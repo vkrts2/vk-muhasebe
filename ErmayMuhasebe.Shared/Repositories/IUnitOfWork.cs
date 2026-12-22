@@ -34,7 +34,7 @@ public interface IUnitOfWork : IDataProvider
     (string Url, string Secret) GetCloudConfig();
     void EnableAutoSync(bool enable);
     Task SyncToCloudAsync();
-    Task SyncFromCloudAsync();
+    Task SyncFromCloudAsync(bool fullSync = true);
     Task<(bool Success, string Message)> TestCloudConnectionAsync();
 
     /// <summary>
@@ -76,6 +76,7 @@ public interface IUnitOfWork : IDataProvider
 /// </summary>
 public interface ICariRepository : IRepository<CariKart>
 {
+    Task<CariKart?> GetByUuidAsync(string uuid);
     Task<List<CariKart>> GetByTurAsync(string tur);
     Task<List<CariKart>> GetHareketsizCarilerAsync(int gunSayisi = 180);
     Task<List<CariHareket>> GetHareketlerAsync(int cariId);
@@ -88,6 +89,21 @@ public interface ICariRepository : IRepository<CariKart>
     Task MatchInvoicePaymentsAsync(int cariId);
     Task<CariSummary> GetGlobalSummaryAsync(string? search = null);
     Task MergeCariAsync(int sourceId, int targetId);
+    Task<List<CariKart>> SearchPagedAsync(
+        string? search, 
+        int skip, 
+        int take, 
+        bool? aktifOnly = true, 
+        string? selectedGrupFilter = null, 
+        bool isOnlyWithBalance = false, 
+        bool isBakiyeSortActive = false, 
+        bool isBakiyeDescending = false, 
+        int grupSortState = 0);
+    Task<int> GetSearchCountAsync(
+        string? search, 
+        bool? aktifOnly = true, 
+        string? selectedGrupFilter = null, 
+        bool isOnlyWithBalance = false);
 }
 
 /// <summary>
@@ -108,6 +124,18 @@ public interface IStokRepository : IRepository<StokKart>
     Task<List<string>> GetGruplarAsync();
     Task<int> SaveGrupAsync(string grupAdi);
     Task<int> DeleteGrupAsync(string grupAdi);
+    Task<List<StokKart>> SearchPagedAsync(
+        string? search, 
+        int skip, 
+        int take, 
+        bool? aktifOnly = true, 
+        string? filterGrup = null, 
+        bool onlyWithBalance = false);
+    Task<int> GetSearchCountAsync(
+        string? search, 
+        bool? aktifOnly = true, 
+        string? filterGrup = null, 
+        bool onlyWithBalance = false);
 }
 
 /// <summary>
@@ -124,6 +152,7 @@ public interface IFaturaRepository : IRepository<Fatura>
     Task<int> SaveWithDetailsAndTransactionAsync(Fatura fatura, List<FaturaDetay> detaylar, bool isSatis = true, bool updateCari = true, bool updateStok = true, bool updateStokPrices = false);
     Task<int> SaveWithTransactionAsync(Fatura fatura, List<FaturaDetay> detaylar, CariKart cari, bool updateCari = true, bool updateStok = true, bool updateStokPrices = false);
     Task<decimal> GetSumAsync(DateTime? start = null, DateTime? end = null, string? tur = null);
+    Task RecalculateStockCostAsync(int stokId);
 }
 
 /// <summary>
@@ -186,6 +215,7 @@ public interface ICekRepository : IRepository<Cek>
 public interface ISenetRepository : IRepository<Senet>
 {
     Task<List<Senet>> GetByCariIdAsync(int cariId);
+    Task<int> SaveWithTransactionAsync(Senet senet);
 }
 
 public interface IKrediKartiRepository : IRepository<KrediKartiIslem>

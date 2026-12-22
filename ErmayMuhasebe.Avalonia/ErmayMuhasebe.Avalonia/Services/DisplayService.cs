@@ -134,9 +134,10 @@ namespace ErmayMuhasebe.Services
                     var screen = window.Screens.ScreenFromVisual(window) ?? window.Screens.Primary;
                     if (screen == null) return;
 
-                    // Base monitor properties
-                    double screenWidth = screen.WorkingArea.Width;
-                    double screenHeight = screen.WorkingArea.Height;
+                    // Base monitor properties (convert physical WorkingArea pixels to logical DIPs)
+                    double dpiScaling = screen.Scaling > 0 ? screen.Scaling : 1.0;
+                    double screenWidth = screen.WorkingArea.Width / dpiScaling;
+                    double screenHeight = screen.WorkingArea.Height / dpiScaling;
                     
                     // Actual window properties (fallback to screen if minimized or not yet shown)
                     double targetWidth = (window.ClientSize.Width > 100) ? window.ClientSize.Width : screenWidth;
@@ -168,7 +169,6 @@ namespace ErmayMuhasebe.Services
 
                     // We choose the lower of the fitness scale and our baseline (if auto scaling)
                     calculatedScale = Math.Min(calculatedScale, FitnessScale);
-                    calculatedScale = Math.Clamp(calculatedScale, 0.60, 2.0);
                     calculatedScale = Math.Clamp(calculatedScale, 0.60, 2.0);
                     
                     // Set scaling

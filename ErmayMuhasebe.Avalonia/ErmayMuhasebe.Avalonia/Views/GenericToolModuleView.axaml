@@ -13,23 +13,23 @@
                                    Foreground="#60A5FA" FontSize="35" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="TitleText" Text="Araç Modülü" FontSize="32" FontWeight="Bold" Foreground="White"/>
-                    <TextBlock Text="Bu modülün teknik altyapısı ve özellikleri şu an yapılandırılmaktadır." FontSize="15" Foreground="#9CA3AF"/>
+                    <TextBlock x:Name="TitleText" Text="Araç Modülü" FontSize="32" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Text="Bu modülün teknik altyapısı ve özellikleri şu an yapılandırılmaktadır." FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}"/>
                 </StackPanel>
             </StackPanel>
         </StackPanel>
 
-        <Border Grid.Row="1" Background="{DynamicResource PanelBrush}" CornerRadius="32" Padding="60" BorderBrush="#22FFFFFF" BorderThickness="1" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Border Grid.Row="1" Background="{DynamicResource PanelBrush}" CornerRadius="32" Padding="60" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" VerticalAlignment="Center" HorizontalAlignment="Center">
             <StackPanel Spacing="40" HorizontalAlignment="Center">
                 <Panel HorizontalAlignment="Center">
                     <Ellipse Width="120" Height="120" Fill="#1060A5FA"/>
-                    <!-- SymbolIcon commented out -->
+                    <ic:SymbolIcon Symbol="Settings" FontSize="48" Foreground="#60A5FA" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Panel>
                 
                 <StackPanel Spacing="15">
-                    <TextBlock Text="YAPILANDIRMA DEVAM EDİYOR" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
+                    <TextBlock Text="YAPILANDIRMA DEVAM EDİYOR" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
                     <TextBlock Text="Geliştirmeler hızla devam etmektedir. Bir sonraki güncelleme ile özellikler aktif hale gelecektir." 
-                               FontSize="14" Foreground="#9CA3AF" TextAlignment="Center" MaxWidth="400" TextWrapping="Wrap"/>
+                               FontSize="14" Foreground="{DynamicResource SecondaryTextBrush}" TextAlignment="Center" MaxWidth="400" TextWrapping="Wrap"/>
                 </StackPanel>
 
                 <ProgressBar IsIndeterminate="True" Height="4" CornerRadius="2" Width="200" HorizontalAlignment="Center"/>

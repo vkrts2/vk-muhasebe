@@ -17,7 +17,7 @@ public partial class TeklifItemViewModel : ObservableObject
 {
     private decimal? _miktar = 1;
     private decimal? _birimFiyat;
-    private decimal? _kdvOrani = 10;
+    private decimal? _kdvOrani = 20;
 
     private string _birim = "Adet";
 
@@ -27,7 +27,7 @@ public partial class TeklifItemViewModel : ObservableObject
     {
         Stok = stok;
         BirimFiyat = stok.SatisFiyati;
-        KdvOrani = 10;
+        KdvOrani = stok != null && stok.KDV > 0 ? (decimal)stok.KDV : 20m;
         _birim = string.IsNullOrWhiteSpace(stok?.Birim) ? "Adet" : stok.Birim;
     }
 
@@ -129,6 +129,8 @@ public partial class TeklifDetayViewModel : ViewModelBase, IHandleBack
     
     [ObservableProperty] private string _aciklama = "";
     [ObservableProperty] private string _odemeBilgisi = "";
+    [ObservableProperty] private string _durum = "Bekliyor";
+    [ObservableProperty] private DateTime? _vadeTarihi;
 
     [ObservableProperty] private decimal _araToplam;
     [ObservableProperty] private decimal _kdvToplam;
@@ -159,19 +161,40 @@ public partial class TeklifDetayViewModel : ViewModelBase, IHandleBack
     {
         _uow = uow;
         Cari = cari ?? new CariKart();
-        TeklifNo = $"TKF-{DateTime.Now:yyyyMMddHHmmss}";
+        TeklifNo = ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.GenerateTeklifNo();
         TarihStr = DateTime.Now.ToString("dd.MM.yyyy");
     }
 
-    public async Task LoadFromExistingAsync(Teklif teklif, List<TeklifDetay> detaylar)
+    public async Task LoadFromExistingAsync(Teklif teklif, List<TeklifDetay> detaylar, CariKart? existingCari = null)
     {
         TeklifId = teklif.Id;
         TeklifNo = teklif.TeklifNo ?? "";
         Tarih = teklif.Tarih;
         TarihStr = teklif.Tarih.ToString("dd.MM.yyyy");
+        VadeTarihi = teklif.VadeTarihi;
+        Durum = !string.IsNullOrWhiteSpace(teklif.Durum) ? teklif.Durum : "Bekliyor";
         Aciklama = teklif.Aciklama ?? "";
         OdemeBilgisi = teklif.OdemeBilgisi ?? "";
-        Cari = new CariKart { Id = teklif.CariId, Unvan = teklif.CariUnvan };
+        
+        if (existingCari != null && (existingCari.Id == teklif.CariId || (!string.IsNullOrEmpty(teklif.CariUuid) && existingCari.Uuid == teklif.CariUuid)))
+        {
+            Cari = existingCari;
+        }
+        else
+        {
+            CariKart? loaded = null;
+            if (teklif.CariId > 0)
+                loaded = await _uow.Cariler.GetByIdAsync(teklif.CariId);
+            if (loaded == null && !string.IsNullOrEmpty(teklif.CariUuid))
+                loaded = await _uow.Cariler.GetByUuidAsync(teklif.CariUuid);
+
+            Cari = loaded ?? new CariKart 
+            { 
+                Id = teklif.CariId, 
+                Uuid = teklif.CariUuid ?? Guid.NewGuid().ToString("D"),
+                Unvan = teklif.CariUnvan ?? "" 
+            };
+        }
         
         Items.Clear();
         foreach(var d in detaylar)
@@ -187,6 +210,7 @@ public partial class TeklifDetayViewModel : ViewModelBase, IHandleBack
             item.Miktar = (decimal)d.Miktar;
             if (!string.IsNullOrWhiteSpace(d.Birim)) item.Birim = d.Birim;
             item.BirimFiyat = d.BirimFiyat;
+            if (d.KdvOrani >= 0) item.KdvOrani = (decimal)d.KdvOrani;
             item.Aciklama = d.Aciklama;
             item.AmountChanged += CalculateTotals;
             Items.Add(item);
@@ -204,11 +228,32 @@ public partial class TeklifDetayViewModel : ViewModelBase, IHandleBack
     [RelayCommand]
     public void CloseStokSecim() => IsStokSecimVisible = false;
 
+    private System.Threading.CancellationTokenSource? _stokSearchCts;
+
+    partial void OnStokSearchTextChanged(string value)
+    {
+        _stokSearchCts?.Cancel();
+        _stokSearchCts = new System.Threading.CancellationTokenSource();
+        var token = _stokSearchCts.Token;
+
+        Task.Delay(50, token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+            {
+                _ = LoadStoklarAsync();
+            }
+        }, token);
+    }
+
     private async Task LoadStoklarAsync()
     {
         var list = await _uow.Stoklar.GetAllAsync();
-        if(!string.IsNullOrEmpty(StokSearchText))
-            list = list.Where(s => (s.StokAdi ?? "").Contains(StokSearchText, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (!string.IsNullOrWhiteSpace(StokSearchText))
+        {
+            list = list.Where(s => 
+                ErmayMuhasebe.Shared.Helpers.TurkishSearchHelper.MatchSearch($"{s.StokAdi} {s.StokKodu} {s.Barkod} {s.Kategori}", StokSearchText)
+            ).ToList();
+        }
         
         StokListesi = new ObservableCollection<StokKart>(list);
     }
@@ -311,10 +356,12 @@ public partial class TeklifDetayViewModel : ViewModelBase, IHandleBack
             {
                 Id = TeklifId,
                 CariId = Cari.Id,
+                CariUuid = Cari.Uuid,
                 CariUnvan = Cari.Unvan,
                 TeklifNo = TeklifNo,
                 Tarih = GetParsedDate(TarihStr),
-                Durum = "Bekliyor",
+                VadeTarihi = VadeTarihi,
+                Durum = !string.IsNullOrWhiteSpace(Durum) ? Durum : "Bekliyor",
                 Aciklama = Aciklama,
                 OdemeBilgisi = OdemeBilgisi,
                 GenelToplam = GenelToplam
@@ -323,6 +370,7 @@ public partial class TeklifDetayViewModel : ViewModelBase, IHandleBack
             var detaylar = Items.Select(i => new TeklifDetay
             {
                 StokId = i.Stok.Id,
+                StokKodu = i.Kod,
                 StokAdi = i.Ad,
                 Miktar = (decimal)(i.Miktar ?? 0),
                 Birim = i.Birim,
@@ -340,6 +388,7 @@ public partial class TeklifDetayViewModel : ViewModelBase, IHandleBack
             }
 
             await _uow.Teklifler.SaveWithDetailsAsync(teklif, detaylar);
+            WeakReferenceMessenger.Default.Send(new FinancialDataChangedMessage(this));
             StatusMessage = "Başarıyla kaydedildi.";
             
             // Wait a moment for UX so user sees "Saved" then go back

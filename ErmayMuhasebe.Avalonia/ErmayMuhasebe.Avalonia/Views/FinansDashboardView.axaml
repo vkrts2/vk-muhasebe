@@ -11,7 +11,6 @@
              x:DataType="vm:FinansDashboardViewModel">
 
      <UserControl.Resources>
-        <ThemeVariant x:Key="ActiveTheme">Dark</ThemeVariant>
         <converters:StringEqualsConverter x:Key="StringEqualsConverter"/>
         <converters:VadeIncomingToColorConverter x:Key="VadeIncomingToColorConverter"/>
         <converters:VadeTypeToIconConverter x:Key="VadeTypeToIconConverter"/>
@@ -47,12 +46,12 @@
             </Setter>
         </Style>
         <Style Selector="Button.PeriodButton:pointerover">
-            <Setter Property="Background" Value="#11FFFFFF"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
         </Style>
         <Style Selector="Button.PeriodButton.active">
-            <Setter Property="Background" Value="#2A00D4FF"/>
-            <Setter Property="Foreground" Value="#00D4FF"/>
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource InfoTextBrush}"/>
         </Style>
 
         <!-- Custom RadioButton style for Period Filter Tabs -->
@@ -83,14 +82,14 @@
                 </ControlTemplate>
             </Setter>
         </Style>
-        <Style Selector="RadioButton.PeriodTabButton:checked">
-            <Setter Property="Background" Value="#2A00D4FF"/>
-            <Setter Property="BorderBrush" Value="#4000D4FF"/>
-            <Setter Property="Foreground" Value="#00D4FF"/>
-        </Style>
         <Style Selector="RadioButton.PeriodTabButton:pointerover">
-            <Setter Property="Background" Value="#11FFFFFF"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        </Style>
+        <Style Selector="RadioButton.PeriodTabButton:checked, RadioButton.PeriodTabButton:checked:pointerover">
+            <Setter Property="Background" Value="#2A0284C7"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource InfoTextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource InfoTextBrush}"/>
         </Style>
     </UserControl.Styles>
 
@@ -101,8 +100,8 @@
                 <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
                     <!-- Başlık veya Simge -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                        <ic:SymbolIcon Symbol="Filter" Foreground="#00D4FF" FontSize="18"/>
-                        <TextBlock Text="Dönem Filtresi" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                        <ic:SymbolIcon Symbol="Filter" Foreground="#00D4FF" FontSize="18" VerticalAlignment="Center"/>
+                        <TextBlock Text="Dönem Filtresi" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                     </StackPanel>
 
                     <!-- Hızlı Dönem Seçiciler -->
@@ -131,9 +130,9 @@
 
                     <!-- Tarih Seçiciler -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                        <CalendarDatePicker SelectedDate="{Binding FilterStartDate, Mode=TwoWay}" Watermark="Başlangıç" CustomDateFormatString="dd.MM.yyyy" SelectedDateFormat="Custom" Width="130" Background="#10FFFFFF" BorderBrush="#20FFFFFF"/>
+                        <CalendarDatePicker SelectedDate="{Binding FilterStartDate, Mode=TwoWay}" Watermark="Başlangıç" CustomDateFormatString="dd.MM.yyyy" SelectedDateFormat="Custom" Width="130" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource InputBorderBrush}"/>
                         <TextBlock Text="-" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                        <CalendarDatePicker SelectedDate="{Binding FilterEndDate, Mode=TwoWay}" Watermark="Bitiş" CustomDateFormatString="dd.MM.yyyy" SelectedDateFormat="Custom" Width="130" Background="#10FFFFFF" BorderBrush="#20FFFFFF"/>
+                        <CalendarDatePicker SelectedDate="{Binding FilterEndDate, Mode=TwoWay}" Watermark="Bitiş" CustomDateFormatString="dd.MM.yyyy" SelectedDateFormat="Custom" Width="130" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource InputBorderBrush}"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -144,28 +143,28 @@
                 <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderBrush="#00FFA3" BorderThickness="1.5" CornerRadius="20" Padding="20" BoxShadow="0 6 20 0 #1500FFA3">
                     <StackPanel Spacing="15">
                         <StackPanel Orientation="Horizontal" Spacing="10">
-                            <Border Width="36" Height="36" CornerRadius="10" Background="#1F00FFA3">
-                                <ic:SymbolIcon Symbol="Wallet" Foreground="#00FFA3" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border Width="36" Height="36" CornerRadius="10" Background="#1F059669">
+                                <ic:SymbolIcon Symbol="Wallet" Foreground="{DynamicResource PositiveTextBrush}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <TextBlock Text="Kendi Kasamızda Kalan Net Paralar" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                            <TextBlock Text="Kendi Kasamızda Kalan Net Paralar" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                         </StackPanel>
                         
                         <UniformGrid Columns="4" Rows="1">
                             <StackPanel Margin="5,0" HorizontalAlignment="Center">
                                 <TextBlock Text="Nakit" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding KendiNakit, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding KendiNakit, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                             <StackPanel Margin="5,0" HorizontalAlignment="Center">
                                 <TextBlock Text="Kredi Kartı" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding KendiKK, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding KendiKK, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                             <StackPanel Margin="5,0" HorizontalAlignment="Center">
                                 <TextBlock Text="Havale/EFT" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding KendiEFT, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding KendiEFT, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                             <StackPanel Margin="5,0" HorizontalAlignment="Center">
                                 <TextBlock Text="Çek/Senet" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding KendiCek, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding KendiCek, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                         </UniformGrid>
                     </StackPanel>
@@ -178,25 +177,25 @@
                             <Border Width="36" Height="36" CornerRadius="10" Background="#1FBD00FF">
                                 <ic:SymbolIcon Symbol="ArrowRight" Foreground="#BD00FF" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <TextBlock Text="Tedarikçiye Yönlendirilen Paralar (Ciro)" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                            <TextBlock Text="Tedarikçiye Yönlendirilen Paralar (Ciro)" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                         </StackPanel>
                         
                         <UniformGrid Columns="4" Rows="1">
                             <StackPanel Margin="5,0" HorizontalAlignment="Center">
                                 <TextBlock Text="Nakit" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding YonlendirilenNakit, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding YonlendirilenNakit, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                             <StackPanel Margin="5,0" HorizontalAlignment="Center">
                                 <TextBlock Text="Kredi Kartı" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding YonlendirilenKK, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding YonlendirilenKK, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                             <StackPanel Margin="5,0" HorizontalAlignment="Center">
                                 <TextBlock Text="Havale/EFT" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding YonlendirilenEFT, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding YonlendirilenEFT, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                             <StackPanel Margin="5,0" HorizontalAlignment="Center">
                                 <TextBlock Text="Çek/Senet" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding YonlendirilenCek, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                <TextBlock Text="{Binding YonlendirilenCek, StringFormat='{}{0:N0} ₺'}" FontSize="15" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                             </StackPanel>
                         </UniformGrid>
                     </StackPanel>
@@ -212,43 +211,43 @@
                             <Border Width="36" Height="36" CornerRadius="10" Background="#1F00D4FF">
                                 <ic:SymbolIcon Symbol="Receipt" Foreground="#00D4FF" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <TextBlock Text="Alış Faturaları Kapatma Karnesi" FontSize="16" FontWeight="Black" Foreground="White" VerticalAlignment="Center"/>
+                            <TextBlock Text="Alış Faturaları Kapatma Karnesi" FontSize="16" FontWeight="Black" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                         </StackPanel>
 
                         <StackPanel Spacing="15">
                             <!-- Progress Bar -->
                             <StackPanel Spacing="5">
                                 <Grid ColumnDefinitions="*, Auto">
-                                    <TextBlock Text="Ödeme Kapatma Oranı" FontSize="12" Foreground="#94A3B8"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding AlisFaturaKapatmaOrani, StringFormat='{}{0:F1}%'}" FontSize="13" FontWeight="Bold" Foreground="#00FFA3"/>
+                                    <TextBlock Text="Ödeme Kapatma Oranı" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding AlisFaturaKapatmaOrani, StringFormat='{}{0:F1}%'}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PositiveTextBrush}"/>
                                 </Grid>
-                                <ProgressBar Height="8" Minimum="0" Maximum="100" Value="{Binding AlisFaturaKapatmaOrani}" Background="#1F00FFA3" Foreground="#00FFA3" CornerRadius="4"/>
+                                <ProgressBar Height="8" Minimum="0" Maximum="100" Value="{Binding AlisFaturaKapatmaOrani}" Background="#1F059669" Foreground="{DynamicResource PositiveTextBrush}" CornerRadius="4"/>
                             </StackPanel>
 
                             <!-- Detaylı Değerler -->
                             <Grid RowDefinitions="Auto, Auto, Auto" ColumnDefinitions="*, *" RowSpacing="10" ColumnSpacing="15">
                                 <StackPanel Grid.Row="0" Grid.Column="0">
-                                    <TextBlock Text="Toplam Alış" FontSize="10" Foreground="#94A3B8"/>
-                                    <TextBlock Text="{Binding AlisFaturaToplam, StringFormat='{}{0:N0} ₺'}" FontSize="14" FontWeight="Bold" Foreground="White"/>
+                                    <TextBlock Text="Toplam Alış" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    <TextBlock Text="{Binding AlisFaturaToplam, StringFormat='{}{0:N0} ₺'}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                 </StackPanel>
                                 <StackPanel Grid.Row="0" Grid.Column="1">
-                                    <TextBlock Text="Kapatılan/Ödenen" FontSize="10" Foreground="#94A3B8"/>
-                                    <TextBlock Text="{Binding AlisFaturaOdenen, StringFormat='{}{0:N0} ₺'}" FontSize="14" FontWeight="Bold" Foreground="#00FFA3"/>
+                                    <TextBlock Text="Kapatılan/Ödenen" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    <TextBlock Text="{Binding AlisFaturaOdenen, StringFormat='{}{0:N0} ₺'}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource PositiveTextBrush}"/>
                                 </StackPanel>
                                 <StackPanel Grid.Row="1" Grid.Column="0">
-                                    <TextBlock Text="Kalan Toplam Borç" FontSize="10" Foreground="#94A3B8"/>
-                                    <TextBlock Text="{Binding AlisFaturaKalan, StringFormat='{}{0:N0} ₺'}" FontSize="14" FontWeight="Bold" Foreground="White"/>
+                                    <TextBlock Text="Kalan Toplam Borç" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    <TextBlock Text="{Binding AlisFaturaKalan, StringFormat='{}{0:N0} ₺'}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                 </StackPanel>
                                 <Border Grid.Row="1" Grid.Column="1" Background="#1AFF4D4D" CornerRadius="8" Padding="8,4">
                                     <StackPanel>
-                                        <TextBlock Text="Gecikmiş (Geriden)" FontSize="10" Foreground="#FF8F8F"/>
-                                        <TextBlock Text="{Binding AlisFaturaGecikmis, StringFormat='{}{0:N0} ₺'}" FontSize="13" FontWeight="Bold" Foreground="#FF4D4D"/>
+                                        <TextBlock Text="Gecikmiş (Geriden)" FontSize="10" Foreground="{DynamicResource NegativeTextBrush}"/>
+                                        <TextBlock Text="{Binding AlisFaturaGecikmis, StringFormat='{}{0:N0} ₺'}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource NegativeTextBrush}"/>
                                     </StackPanel>
                                 </Border>
-                                <Border Grid.Row="2" Grid.Column="0" Background="#1F00FFA3" CornerRadius="8" Padding="8,4" Grid.ColumnSpan="2" HorizontalAlignment="Left" Width="180">
+                                <Border Grid.Row="2" Grid.Column="0" Background="#1F059669" CornerRadius="8" Padding="10,6" Grid.ColumnSpan="2" HorizontalAlignment="Left" MinWidth="180">
                                     <StackPanel>
-                                        <TextBlock Text="Gelecek Ödemeler (Önden)" FontSize="10" Foreground="#A3FFD8"/>
-                                        <TextBlock Text="{Binding AlisFaturaOndenOdenen, StringFormat='{}{0:N0} ₺'}" FontSize="13" FontWeight="Bold" Foreground="#00FFA3"/>
+                                        <TextBlock Text="Gelecek Ödemeler (Önden)" FontSize="10" Foreground="{DynamicResource PositiveTextBrush}"/>
+                                        <TextBlock Text="{Binding AlisFaturaOndenOdenen, StringFormat='{}{0:N0} ₺'}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PositiveTextBrush}"/>
                                     </StackPanel>
                                 </Border>
                             </Grid>
@@ -263,26 +262,26 @@
                             <Border Width="36" Height="36" CornerRadius="10" Background="#1FFFB400">
                                 <ic:SymbolIcon Symbol="History" Foreground="#FFB400" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <TextBlock Text="Ortalama Vadeler" FontSize="16" FontWeight="Black" Foreground="White" VerticalAlignment="Center"/>
+                            <TextBlock Text="Ortalama Vadeler" FontSize="16" FontWeight="Black" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                         </StackPanel>
 
                         <StackPanel Spacing="15">
                             <!-- Ortalama Tahsilat Günü -->
-                            <Border Background="#10FFFFFF" CornerRadius="12" Padding="15">
+                            <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="12" Padding="15">
                                 <Grid ColumnDefinitions="*, Auto">
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="Ortalama Tahsilat" FontSize="11" Foreground="#94A3B8"/>
                                         <TextBlock Text="Müşterilerden Para Girişi" FontSize="9" Foreground="#64748B"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding OrtalamaTahsilatGunu, StringFormat='{}{0:0.#}'}" FontSize="24" FontWeight="Black" Foreground="#00FFA3"/>
-                                        <TextBlock Text=" Gün" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Bottom" Margin="2,0,0,4"/>
+                                        <TextBlock Text="{Binding OrtalamaTahsilatGunu, StringFormat='{}{0:0.#}'}" FontSize="24" FontWeight="Black" Foreground="{DynamicResource PositiveTextBrush}"/>
+                                        <TextBlock Text=" Gün" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Bottom" Margin="2,0,0,4"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
 
                             <!-- Ortalama Ödeme Günü -->
-                            <Border Background="#10FFFFFF" CornerRadius="12" Padding="15">
+                            <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="12" Padding="15">
                                 <Grid ColumnDefinitions="*, Auto">
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="Ortalama Ödeme" FontSize="11" Foreground="#94A3B8"/>
@@ -305,7 +304,7 @@
                             <Border Width="36" Height="36" CornerRadius="10" Background="#1FBD00FF">
                                 <ic:SymbolIcon Symbol="CalendarClock" Foreground="#BD00FF" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <TextBlock Text="30 Günlük Gelecek Tahmini" FontSize="16" FontWeight="Black" Foreground="White" VerticalAlignment="Center"/>
+                            <TextBlock Text="30 Günlük Gelecek Tahmini" FontSize="16" FontWeight="Black" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                         </StackPanel>
 
                         <!-- Scrollable Projections List -->
@@ -313,7 +312,7 @@
                             <ItemsControl ItemsSource="{Binding GelecekHareketiListesi}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="#10FFFFFF" BorderThickness="0,0,0,1" Padding="0,8">
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,8">
                                             <Grid ColumnDefinitions="Auto, *, Auto">
                                                 <!-- Icon representing Incoming/Outgoing -->
                                                 <Border Grid.Column="0" Width="28" Height="28" CornerRadius="6" Background="{Binding IsIncoming, Converter={StaticResource VadeIncomingToColorConverter}, ConverterParameter='bg'}">
@@ -324,7 +323,7 @@
 
                                                 <!-- Details -->
                                                 <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding CariAdi}" FontSize="12" FontWeight="SemiBold" Foreground="White" MaxLines="1" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding CariAdi}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" MaxLines="1" TextTrimming="CharacterEllipsis"/>
                                                     <StackPanel Orientation="Horizontal" Spacing="5">
                                                         <TextBlock Text="{Binding VadeTarihi, StringFormat='{}{0:dd.MM.yyyy}'}" FontSize="9" Foreground="#64748B"/>
                                                         <TextBlock Text="•" FontSize="9" Foreground="#64748B"/>
@@ -350,11 +349,11 @@
                 <StackPanel Spacing="20">
                     <Grid ColumnDefinitions="Auto, *, Auto">
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" Margin="0,0,15,0">
-                            <Border Background="#2A00FFA3" Width="40" Height="40" CornerRadius="10">
-                                <ic:SymbolIcon Symbol="DataUsage" Foreground="#00FFA3" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border Background="#2A059669" Width="40" Height="40" CornerRadius="10">
+                                <ic:SymbolIcon Symbol="DataUsage" Foreground="{DynamicResource PositiveTextBrush}" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Finansal Akış Trendi" FontSize="16" FontWeight="Black" Foreground="White"/>
+                                <TextBlock Text="Finansal Akış Trendi" FontSize="16" FontWeight="Black" Foreground="{DynamicResource TextBrush}"/>
                                 <TextBlock Text="Gelir, gider ve akış özeti" FontSize="10" Foreground="#94A3B8"/>
                             </StackPanel>
                         </StackPanel>
@@ -363,7 +362,7 @@
                         <Panel Grid.Column="1"/>
 
                         <!-- Period Selector -->
-                        <Border Grid.Column="2" HorizontalAlignment="Right" MinWidth="320" Height="34" VerticalAlignment="Center" Background="#1AFFFFFF" CornerRadius="8" Padding="2" BorderBrush="#20FFFFFF" BorderThickness="1">
+                        <Border Grid.Column="2" HorizontalAlignment="Right" MinWidth="320" Height="34" VerticalAlignment="Center" Background="{DynamicResource SectionHeaderBrush}" CornerRadius="8" Padding="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                             <UniformGrid Columns="4">
                                 <Button Content="Günlük" 
                                         Classes="PeriodButton"

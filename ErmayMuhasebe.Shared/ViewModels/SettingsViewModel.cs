@@ -16,10 +16,25 @@ public abstract partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _cloudUrl = "";
     [ObservableProperty] private string _cloudSecret = "";
     [ObservableProperty] private string _cloudStatus = "Bekleniyor...";
+    [ObservableProperty] private string _selectedDeviceRole = ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.DeviceRole == "PC2" ? "İş Bilgisayarı (PC 2 - İS-)" : "Ev Bilgisayarı (PC 1 - EV-)";
+    public ObservableCollection<string> DeviceRoleList { get; } = new() 
+    { 
+        "Ev Bilgisayarı (PC 1 - EV-)", 
+        "İş Bilgisayarı (PC 2 - İS-)" 
+    };
+    [ObservableProperty] private int _syncQueuePendingCount;
+    [ObservableProperty] private string _lastSyncTimeString = DateTime.Now.ToString("dd.MM.yyyy HH:mm");
+    [ObservableProperty] private string _lastSyncErrorString = "";
     [ObservableProperty] private string _exchangeRateApiKey = "";
     [ObservableProperty] private string _positionStackApiKey = "";
     [ObservableProperty] private string _emailableApiKey = "";
     [ObservableProperty] private bool _isAutoScalingEnabled = true;
+
+    partial void OnSelectedDeviceRoleChanged(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+        ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.DeviceRole = (value.Contains("PC 2") || value.StartsWith("PC2") || value.Contains("İş")) ? "PC2" : "PC1";
+    }
     
     // Logo görünürlük ayarları
     [ObservableProperty] private bool _logoFatura = true;
@@ -50,7 +65,7 @@ public abstract partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _acilisBakiyeOrientation = "Dikey";
 
     // Yeni Özellikler (Test Checklist İçin)
-    [ObservableProperty] private string _appVersion = "1.2.5-Stable";
+    [ObservableProperty] private string _appVersion = $"v{ErmayMuhasebe.Shared.Helpers.AppVersionHelper.GetCurrentVersion()}";
     [ObservableProperty] private string _databasePath = "";
     [ObservableProperty] private string _lastBackupDate = "-";
     [ObservableProperty] private bool _isOfflineMode; // Checklist: İnternetsiz çalışma
@@ -221,6 +236,9 @@ public abstract partial class SettingsViewModel : ViewModelBase
         ExchangeRateApiKey = _externalApi.ExchangeRateApiKey;
         PositionStackApiKey = _externalApi.PositionStackApiKey;
         EmailableApiKey = _externalApi.EmailableApiKey;
+        SelectedDeviceRole = ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.DeviceRole == "PC2" 
+            ? "İş Bilgisayarı (PC 2 - İS-)" 
+            : "Ev Bilgisayarı (PC 1 - EV-)";
     }
 
     [RelayCommand]
@@ -285,6 +303,9 @@ public abstract partial class SettingsViewModel : ViewModelBase
         }
     }
 
+    protected virtual string GetAppDataDirectory() =>
+        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
+
     [RelayCommand]
     public async Task SaveAdminFactoryResetPasswordAsync()
     {
@@ -301,7 +322,7 @@ public abstract partial class SettingsViewModel : ViewModelBase
 
             try
             {
-                var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
+                var configDir = GetAppDataDirectory();
                 var setupPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
                 var permPath = System.IO.Path.Combine(configDir, "setup_config.json");
                 foreach (var path in new[] { setupPath, permPath })
@@ -312,7 +333,7 @@ public abstract partial class SettingsViewModel : ViewModelBase
                         var node = System.Text.Json.Nodes.JsonNode.Parse(json);
                         if (node != null)
                         {
-                            node["FactoryResetPassword"] = profil.FactoryResetPassword;
+                            node["FactoryResetPassword"] = Services.AuthService.Encrypt(profil.FactoryResetPassword ?? "");
                             await System.IO.File.WriteAllTextAsync(path, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
                         }
                     }
@@ -598,12 +619,15 @@ public abstract partial class SettingsViewModel : ViewModelBase
              await _uow.SyncToCloudAsync();
              CloudStatus = "Senkronizasyon Başarılı! (Otomatik Eşitleme Aktif)";
              SuccessMessage = "Veriler bulut ile senkronize edildi. Otomatik eşitleme başlatıldı.";
+             LastSyncTimeString = DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss");
+             LastSyncErrorString = "";
              _uow.EnableAutoSync(true);
         }
         catch (Exception ex)
         {
              CloudStatus = $"Senkronizasyon Hatası: {ex.Message}";
              ErrorMessage = CloudStatus;
+             LastSyncErrorString = ex.Message;
         }
         finally
         {

@@ -30,20 +30,20 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
 
     public App()
     {
-        // Initialize SQLite SQLCipher native library before any dependency injection or DB call
-        try
-        {
-            SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_e_sqlcipher());
-            SQLitePCL.Batteries_V2.Init();
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[App] SQLitePCL Init Exception: {ex.Message}");
-        }
-
         var serviceCollection = new ServiceCollection();
         ConfigureServices(serviceCollection);
         Services = serviceCollection.BuildServiceProvider();
+
+        // Register global UI thread dispatcher for all Shared ViewModels (MED-DSK-01)
+        ErmayMuhasebe.Shared.ViewModels.ViewModelBase.PlatformUIDispatcher = action =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                action();
+                return Task.CompletedTask;
+            }
+            return Dispatcher.UIThread.InvokeAsync(action).GetTask();
+        };
     }
 
     public override void Initialize()
@@ -57,27 +57,25 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
         // Utils
         services.AddSingleton<HttpClient>();
 
-        // Business Services
+        // Business Services (Direct Supabase PostgreSQL Single Source of Truth)
         services.AddSingleton<IYearContext, YearContext>();
-        services.AddSingleton<DatabaseService>();
-        services.AddSingleton<IFinansService, FinansService>();
-        services.AddSingleton<ErmayMuhasebe.Repositories.DataProviders.IDataProvider, ErmayMuhasebe.Repositories.DataProviders.SqliteDataProvider>();
+        services.AddSingleton<ILocalSettingsService, LocalSettingsService>();
+        services.AddSingleton<ISupabaseDataClient, SupabaseDataClient>();
+        services.AddSingleton<IConnectivityService, SupabaseConnectivityServiceAdapter>();
+        services.AddSingleton<ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider>();
+        services.AddSingleton<ErmayMuhasebe.Repositories.DataProviders.IDataProvider>(sp =>
+            sp.GetRequiredService<ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider>());
+        services.AddSingleton<ErmayMuhasebe.Repositories.IUnitOfWork>(sp =>
+            sp.GetRequiredService<ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider>());
+        services.AddSingleton<IFinansService, SupabaseFinansService>();
         services.AddSingleton<DovizService>();
         services.AddSingleton<YearRolloverService>();
-        if (OperatingSystem.IsIOS() || OperatingSystem.IsAndroid())
-        {
-            services.AddSingleton<PdfService, HttpPdfService>();
-        }
-        else
-        {
-            services.AddSingleton<PdfService>();
-        }
+        services.AddSingleton<PdfService>();
         services.AddSingleton<IPdfService>(sp => sp.GetRequiredService<PdfService>());
         services.AddSingleton<ExternalApiService>();
         services.AddSingleton<ThemeService>();
         services.AddSingleton<DisplayService>();
         services.AddSingleton<IFileService, ErmayMuhasebe.Avalonia.Services.FileService>();
-        services.AddSingleton<ErmayMuhasebe.Repositories.IUnitOfWork>(sp => (ErmayMuhasebe.Repositories.IUnitOfWork)sp.GetRequiredService<ErmayMuhasebe.Repositories.DataProviders.IDataProvider>());
 
         // ViewModels
         services.AddSingleton<AVM.MainViewModel>();
@@ -130,7 +128,8 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
         services.AddTransient<AVM.GecikmeFaiziViewModel>();
         services.AddTransient<AVM.DovizDonusturucuViewModel>();
         services.AddTransient<SVM.CekRiskAnalizViewModel>();
-        services.AddTransient<SVM.ButcePlanlamaViewModel>();
+        services.AddTransient<AVM.ButcePlanlamaViewModel>();
+        services.AddTransient<SVM.ButcePlanlamaViewModel>(sp => sp.GetRequiredService<AVM.ButcePlanlamaViewModel>());
         services.AddTransient<SVM.MusteriLimitViewModel>();
         services.AddTransient<AVM.BorcHatirlaticiViewModel>();
         services.AddTransient<AVM.TeklifSiparisViewModel>();
@@ -150,8 +149,7 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
         services.AddSingleton<SessionService>();
         services.AddSingleton<StatusBarService>();
         services.AddSingleton<ShareService>();
-        services.AddSingleton<CloudSyncService>();
-        services.AddSingleton<SecuritySyncService>();
+        services.AddSingleton<IAppUpdateService, SupabaseAppUpdateService>();
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -171,8 +169,8 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
             };
 
             desktop.MainWindow.Closed += async (s, e) => {
-                var db = Services?.GetService<DatabaseService>();
-                if (db != null) await db.CloseAsync();
+                var supa = Services?.GetService<ISupabaseDataClient>();
+                if (supa != null) await supa.StopRealtimeAsync();
             };
 
             var displayService = Services?.GetRequiredService<DisplayService>();
@@ -190,28 +188,15 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
                 };
             }
 
-            // Database will be initialized on-demand or during first use to avoid race conditions
+            // Load cached company logo if present
             try
             {
-                var logoPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe", "company_logo.png");
+                var settingsSvc = Services?.GetService<ILocalSettingsService>();
+                var logoPath = settingsSvc?.CompanyLogoPath ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe", "company_logo.png");
                 var pdfService = Services?.GetService<PdfService>();
                 if (System.IO.File.Exists(logoPath) && pdfService != null)
                 {
                     pdfService.LogoBytes = System.IO.File.ReadAllBytes(logoPath);
-                }
-
-                // Removed from here to avoid deadlock
-
-                var db = Services?.GetService<DatabaseService>();
-                if (db != null && pdfService != null)
-                {
-                    db.OnFirmaProfiliChanged += (profil) => {
-                        pdfService.ResetLogoCache();
-                        if (!string.IsNullOrEmpty(profil?.LogoBase64))
-                        {
-                            try { pdfService.LogoBytes = Convert.FromBase64String(profil.LogoBase64); } catch { }
-                        }
-                    };
                 }
             }
             catch { }
@@ -231,175 +216,86 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
             return;
         }
 
-        // 0. Temiz Kurulum Bayrağı Kontrolü (Installer veya Setup tarafından tetiklenmişse)
+        // Remove stale clean_install_pending flags from previous installer upgrades
         try
         {
             var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
             var pendingFlag1 = System.IO.Path.Combine(configDir, "clean_install_pending.flag");
             var pendingFlag2 = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "clean_install_pending.flag");
-            if (System.IO.File.Exists(pendingFlag1) || System.IO.File.Exists(pendingFlag2))
-            {
-                var cleanDbService = Services?.GetService<DatabaseService>();
-                if (cleanDbService != null)
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await cleanDbService.SyncService.ClearCloudTablesAsync();
-                        }
-                        catch { }
-                        finally
-                        {
-                            try { if (System.IO.File.Exists(pendingFlag1)) System.IO.File.Delete(pendingFlag1); } catch { }
-                            try { if (System.IO.File.Exists(pendingFlag2)) System.IO.File.Delete(pendingFlag2); } catch { }
-                        }
-                    });
-                }
-            }
+            if (System.IO.File.Exists(pendingFlag1)) System.IO.File.Delete(pendingFlag1);
+            if (System.IO.File.Exists(pendingFlag2)) System.IO.File.Delete(pendingFlag2);
         }
         catch { }
-
-        // 1. Firma Logosunu ve PDF Ayarlarını Başlangıçta Yükle (Yalnızca veritabanı zaten açıksa)
-        _ = Task.Run(async () => {
-            try {
-                var db = Services?.GetService<DatabaseService>();
-                if (db == null || !db.IsInitialized) return;
-                var uow = Services?.GetService<ErmayMuhasebe.Repositories.IUnitOfWork>();
-                var pdf = Services?.GetService<PdfService>();
-                if (uow != null && pdf != null) {
-                    var profil = await uow.GetFirmaProfiliAsync();
-                    if (profil != null) {
-                        
-                        // FORCE SYNC FACTORY RESET PASSWORD
-                        try
-                        {
-                            var configDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                            var setupPath = System.IO.Path.Combine(configDir, "setup_initial_user.json");
-                            var permPath = System.IO.Path.Combine(configDir, "setup_config.json");
-                            var fileToRead = System.IO.File.Exists(setupPath) ? setupPath : (System.IO.File.Exists(permPath) ? permPath : null);
-                            if (fileToRead != null)
-                            {
-                                var json = System.IO.File.ReadAllText(fileToRead);
-                                using var doc = System.Text.Json.JsonDocument.Parse(json);
-                                if (doc.RootElement.TryGetProperty("FactoryResetPassword", out var frpElem) && frpElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                                {
-                                    var pass = frpElem.GetString()?.Trim();
-                                    if (!string.IsNullOrEmpty(pass) && (string.IsNullOrEmpty(profil.FactoryResetPassword) || profil.FactoryResetPassword == "ERMAY2025" || profil.FactoryResetPassword == "VK2026" || fileToRead == setupPath))
-                                    {
-                                        profil.FactoryResetPassword = pass;
-                                        await uow.SaveFirmaProfiliAsync(profil);
-                                    }
-                                }
-                            }
-                        }
-                        catch { }
-
-                        pdf.ShowLogoFatura = profil.LogoFatura;
-                        pdf.ShowLogoSiparis = profil.LogoSiparis;
-                        pdf.ShowLogoTeklif = profil.LogoTeklif;
-                        pdf.ShowLogoEkstre = profil.LogoEkstre;
-                        pdf.ShowLogoRaporlar = profil.LogoRaporlar;
-                        pdf.ShowLogoTahsilat = profil.LogoTahsilat;
-                        pdf.ShowLogoOdeme = profil.LogoOdeme;
-                        pdf.ShowLogoAcilisBakiye = profil.LogoAcilisBakiye;
-
-                        if (!string.IsNullOrEmpty(profil.LogoBase64))
-                        {
-                            var bytes = Convert.FromBase64String(profil.LogoBase64);
-                            if (bytes != null && bytes.Length > 0)
-                            {
-                                pdf.LogoBytes = bytes;
-                                try
-                                {
-                                    string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                                    if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
-                                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, "company_logo.png"), bytes);
-                                }
-                                catch { }
-                            }
-                        }
-                        else
-                        {
-                            pdf.LogoBytes = new byte[0];
-                            try
-                            {
-                                string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ErmayMuhasebe");
-                                string logoFile = System.IO.Path.Combine(dir, "company_logo.png");
-                                if (System.IO.File.Exists(logoFile)) System.IO.File.Delete(logoFile);
-                            }
-                            catch { }
-                        }
-                    }
-                }
-            } catch { }
-        });
 
         // Set Default Theme
         var themeService = Services?.GetRequiredService<ThemeService>();
         if (themeService != null) themeService.SetTheme(themeService.CurrentTheme);
 
-        // Database değişikliklerini dinle ve UI'a mesaj gönder (Debounced)
-        var dbService = Services?.GetService<DatabaseService>();
-        if (dbService != null)
+        // Listen to Supabase Realtime Postgres Changes and notify ViewModels (Debounced)
+        var supabaseClient = Services?.GetService<ISupabaseDataClient>();
+        if (supabaseClient != null)
         {
+            var debounceLock = new object();
             System.Threading.CancellationTokenSource? debounceCts = null;
-            dbService.OnDatabaseChanged += () =>
+            supabaseClient.OnTableChanged += (tableName) =>
             {
-                debounceCts?.Cancel();
-                debounceCts = new System.Threading.CancellationTokenSource();
-                var token = debounceCts.Token;
-                Task.Delay(800, token).ContinueWith(t =>
+                System.Threading.CancellationToken token;
+                lock (debounceLock)
+                {
+                    try { debounceCts?.Cancel(); debounceCts?.Dispose(); } catch { }
+                    debounceCts = new System.Threading.CancellationTokenSource();
+                    token = debounceCts.Token;
+                }
+                Task.Delay(250, token).ContinueWith(t =>
                 {
                     if (t.IsCanceled) return;
-                    System.Diagnostics.Debug.WriteLine("[App] OnDatabaseChanged event received. Dispatching FinancialDataChangedMessage...");
                     Dispatcher.UIThread.Post(() =>
                     {
                         WeakReferenceMessenger.Default.Send(new FinancialDataChangedMessage());
                     });
-                }, TaskScheduler.Default);
-            };
 
-            dbService.OnFirmaProfiliChanged += (profil) =>
-            {
-                Dispatcher.UIThread.Post(() =>
-                {
-                    try
+                    if (string.Equals(tableName, "firma_profili", StringComparison.OrdinalIgnoreCase))
                     {
-                        var pdf = Services?.GetService<PdfService>();
-                        if (pdf != null)
+                        _ = Task.Run(async () =>
                         {
-                            if (!string.IsNullOrEmpty(profil.LogoBase64))
+                            try
                             {
-                                try
+                                var uow = Services?.GetService<ErmayMuhasebe.Repositories.IUnitOfWork>();
+                                if (uow == null) return;
+                                var profil = await uow.GetFirmaProfiliAsync();
+                                Dispatcher.UIThread.Post(() =>
                                 {
-                                    pdf.LogoBytes = Convert.FromBase64String(profil.LogoBase64);
-                                }
-                                catch
-                                {
-                                    pdf.LogoBytes = new byte[0];
-                                }
+                                    var pdf = Services?.GetService<PdfService>();
+                                    if (pdf != null && profil != null)
+                                    {
+                                        pdf.ResetLogoCache();
+                                        if (!string.IsNullOrEmpty(profil.LogoBase64))
+                                        {
+                                            try { pdf.LogoBytes = Convert.FromBase64String(profil.LogoBase64); } catch { }
+                                        }
+                                        else
+                                        {
+                                            pdf.LogoBytes = Array.Empty<byte>();
+                                        }
+                                        pdf.ShowLogoFatura = profil.LogoFatura;
+                                        pdf.ShowLogoSiparis = profil.LogoSiparis;
+                                        pdf.ShowLogoTeklif = profil.LogoTeklif;
+                                        pdf.ShowLogoEkstre = profil.LogoEkstre;
+                                        pdf.ShowLogoRaporlar = profil.LogoRaporlar;
+                                        pdf.ShowLogoTahsilat = profil.LogoTahsilat;
+                                        pdf.ShowLogoOdeme = profil.LogoOdeme;
+                                        pdf.ShowLogoAcilisBakiye = profil.LogoAcilisBakiye;
+                                    }
+                                    if (profil != null)
+                                    {
+                                        WeakReferenceMessenger.Default.Send(new FirmaProfiliChangedMessage(profil));
+                                    }
+                                });
                             }
-                            else
-                            {
-                                pdf.LogoBytes = new byte[0];
-                            }
-                            pdf.ShowLogoFatura = profil.LogoFatura;
-                            pdf.ShowLogoSiparis = profil.LogoSiparis;
-                            pdf.ShowLogoTeklif = profil.LogoTeklif;
-                            pdf.ShowLogoEkstre = profil.LogoEkstre;
-                            pdf.ShowLogoRaporlar = profil.LogoRaporlar;
-                            pdf.ShowLogoTahsilat = profil.LogoTahsilat;
-                            pdf.ShowLogoOdeme = profil.LogoOdeme;
-                            pdf.ShowLogoAcilisBakiye = profil.LogoAcilisBakiye;
-                        }
-                        WeakReferenceMessenger.Default.Send(new FirmaProfiliChangedMessage(profil));
+                            catch { }
+                        });
                     }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"[App] Error in OnFirmaProfiliChanged handler: {ex.Message}");
-                    }
-                });
+                }, TaskScheduler.Default);
             };
         }
 
@@ -410,7 +306,58 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
         WeakReferenceMessenger.Default.Register<NavigateViewModelMessage>(this);
     }
 
-    private readonly System.Collections.Generic.Dictionary<Type, Window> _openWindows = new();
+    private readonly System.Collections.Generic.Dictionary<(Type VmType, string EntityKey), Window> _openWindows = new();
+
+    public System.Collections.Generic.List<object> GetOpenWindowViewModels()
+    {
+        var list = new System.Collections.Generic.List<object>();
+        foreach (var w in _openWindows.Values)
+        {
+            if (w?.DataContext != null)
+            {
+                list.Add(w.DataContext);
+            }
+        }
+        return list;
+    }
+
+    public void CloseAllModuleWindows()
+    {
+        var windows = new System.Collections.Generic.List<Window>(_openWindows.Values);
+        _openWindows.Clear();
+        foreach (var w in windows)
+        {
+            try { w?.Close(); } catch { }
+        }
+    }
+
+    public static string ResolveWindowEntityKey(object vm)
+    {
+        if (vm == null) return "singleton";
+        if (vm is AVM.GenericToolViewModel gtVm && !string.IsNullOrWhiteSpace(gtVm.ToolName)) return $"Tool_{gtVm.ToolName}";
+
+        var vmType = vm.GetType();
+        string[] candidateProps = { "CurrentFatura", "SelectedFatura", "Fatura", "Cari", "SelectedCari", "CurrentSiparis", "Siparis", "CurrentTeklif", "Teklif", "Klasor" };
+        foreach (var propName in candidateProps)
+        {
+            var prop = vmType.GetProperty(propName, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            var entity = prop?.GetValue(vm);
+            if (entity != null)
+            {
+                var idProp = entity.GetType().GetProperty("Id", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (idProp?.GetValue(entity) is int intId && intId > 0)
+                {
+                    return $"{propName}:{intId}";
+                }
+                var uuidProp = entity.GetType().GetProperty("Uuid", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                if (uuidProp?.GetValue(entity) is string uuid && !string.IsNullOrWhiteSpace(uuid))
+                {
+                    return $"{propName}:{uuid}";
+                }
+            }
+        }
+        return "singleton";
+    }
 
     public void Receive(NavigateViewModelMessage message)
     {
@@ -427,9 +374,10 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
         {
             var vm = message.Value;
             var vmType = vm.GetType();
+            var windowKey = (vmType, ResolveWindowEntityKey(vm));
 
-            // Eğer halihazırda açık bir pencere varsa ve DataContext aynı nesneyse öne getir
-            if (_openWindows.TryGetValue(vmType, out var existingWindow))
+            // Eğer halihazırda bu (Type, EntityKey) için açık bir pencere varsa öne getir
+            if (_openWindows.TryGetValue(windowKey, out var existingWindow))
             {
                 if (existingWindow.DataContext == vm)
                 {
@@ -445,7 +393,10 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
                 }
                 else
                 {
-                    // Farklı bir kayıt/klasör açılmak isteniyorsa mevcut pencerenin içeriğini güncelle veya yeni aç
+                    if (existingWindow.DataContext is ErmayMuhasebe.Shared.ViewModels.ViewModelBase oldVm)
+                    {
+                        oldVm.OnNavigatedFrom();
+                    }
                     existingWindow.DataContext = vm;
                     var viewLocator = new ViewLocator();
                     var view = viewLocator.Build(vm);
@@ -497,10 +448,10 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
                 {
                     window.Closed += (s, e) => 
                     {
-                        _openWindows.Remove(vmType);
+                        _openWindows.Remove(windowKey);
                         vm.OnNavigatedFrom();
                     };
-                    _openWindows[vmType] = window;
+                    _openWindows[windowKey] = window;
                     window.Show();
                     vm.OnNavigatedTo();
                 }
@@ -544,7 +495,8 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
         return name.EndsWith("ListViewModel") || name == "DashboardViewModel" || 
                name == "SettingsViewModel" || name == "ToolsViewModel" || 
                name == "FinansViewModel" || name == "KanbanViewModel" || 
-               name == "VadeTakipViewModel";
+               name == "VadeTakipViewModel" || name == "MusteriTakipViewModel" ||
+               name == "MaliyetHesaplamaViewModel" || name == "PortfoyListViewModel";
     }
 
     private (string Title, Symbol Icon) ResolveModuleTitleAndIcon(object vm)

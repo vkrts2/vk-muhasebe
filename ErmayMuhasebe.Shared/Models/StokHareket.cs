@@ -1,4 +1,3 @@
-using SQLite;
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -13,46 +12,49 @@ namespace ErmayMuhasebe.Models
 
         public long Version { get; set; } = 1;
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
-        [Indexed]
         public string Uuid { get; set; } = Guid.NewGuid().ToString();
         public bool IsDeleted { get; set; }
+        public DateTime? DeletedAt { get; set; }
 
         private string _tenantId = "default";
         public string TenantId { get => _tenantId; set { _tenantId = value; OnPropertyChanged(); } }
 
         private int _id;
-        [PrimaryKey, AutoIncrement]
         public int Id { get => _id; set { _id = value; OnPropertyChanged(); } }
 
         private int _stokId;
-        [Indexed]
         public int StokId { get => _stokId; set { _stokId = value; OnPropertyChanged(); } }
+        public string? StokUuid { get; set; }
 
-        [Indexed]
-        public string? EvrakNo { get; set; }
-        public string? IslemTuru { get; set; } 
-        public DateTime Tarih { get; set; } = DateTime.Now;
-        public decimal Giren { get; set; }
-        public decimal Cikan { get; set; }
-        public string? Aciklama { get; set; }
-        public decimal Fiyat { get; set; }
-        public string? Birim { get; set; }
+        private string? _evrakNo;
+        public string? EvrakNo { get => _evrakNo; set { _evrakNo = value; OnPropertyChanged(); } }
+        private string? _islemTuru;
+        public string? IslemTuru { get => _islemTuru; set { _islemTuru = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsGiris)); } } 
+        private DateTime _tarih = DateTime.Now;
+        public DateTime Tarih { get => _tarih; set { _tarih = value; OnPropertyChanged(); } }
+        private decimal _giren;
+        public decimal Giren { get => _giren; set { _giren = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsGiris)); } }
+        private decimal _cikan;
+        public decimal Cikan { get => _cikan; set { _cikan = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsGiris)); } }
+        private string? _aciklama;
+        public string? Aciklama { get => _aciklama; set { _aciklama = value; OnPropertyChanged(); } }
+        private decimal _fiyat;
+        public decimal Fiyat { get => _fiyat; set { _fiyat = value; OnPropertyChanged(); } }
+        private string? _birim;
+        public string? Birim { get => _birim; set { _birim = value; OnPropertyChanged(); } }
         public string? EvrakTuru { get; set; }
-        public string? StokKodu { get; set; }
-        public string? StokAdi { get; set; }
+        private string? _stokKodu;
+        public string? StokKodu { get => _stokKodu; set { _stokKodu = value; OnPropertyChanged(); } }
+        private string? _stokAdi;
+        public string? StokAdi { get => _stokAdi; set { _stokAdi = value; OnPropertyChanged(); } }
         private decimal _miktar;
         public decimal Miktar { get => _miktar; set { _miktar = value; OnPropertyChanged(); } }
 
         private decimal _kalanMiktar;
         public decimal KalanMiktar { get => _kalanMiktar; set { _kalanMiktar = value; OnPropertyChanged(); } }
-
-        [Indexed]
         public int? FaturaId { get; set; }
-
-        [Ignore]
+        public string? FaturaUuid { get; set; }
         public int StokKartId { get => StokId; set => StokId = value; }
-
-        [Ignore]
         public bool IsGiris
         {
             get

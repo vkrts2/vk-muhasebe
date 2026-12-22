@@ -16,6 +16,17 @@ public partial class SiparisListViewModel : ViewModelBase
     protected readonly IUnitOfWork _uow;
     protected readonly IPdfService _pdfService;
     protected readonly IFileService _fileService;
+    protected readonly IYearContext? _yearContext;
+
+    protected int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
+
+    protected DateTime AlignDateToActiveYear(DateTime source)
+    {
+        int targetYear = ActiveYear;
+        if (source.Year == targetYear) return source;
+        int day = Math.Min(source.Day, DateTime.DaysInMonth(targetYear, source.Month));
+        return new DateTime(targetYear, source.Month, day, source.Hour, source.Minute, source.Second, source.Millisecond, source.Kind);
+    }
 
     [ObservableProperty]
     private ObservableCollection<Siparis> _siparisler = new();
@@ -31,11 +42,12 @@ public partial class SiparisListViewModel : ViewModelBase
     partial void OnSearchStringChanged(string value) => _ = LoadSiparislerAsync();
     partial void OnActiveDateFilterChanged(int value) => _ = LoadSiparislerAsync();
 
-    public SiparisListViewModel(IUnitOfWork uow, IPdfService pdfService, IFileService fileService)
+    public SiparisListViewModel(IUnitOfWork uow, IPdfService pdfService, IFileService fileService, IYearContext? yearContext = null)
     {
         _uow = uow;
         _pdfService = pdfService;
         _fileService = fileService;
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
     }
 
     public override void OnNavigatedTo()
@@ -64,7 +76,10 @@ public partial class SiparisListViewModel : ViewModelBase
             // Date Filter
             if (ActiveDateFilter > 0)
             {
-                var cutoff = DateTime.Now.Date.AddDays(-ActiveDateFilter);
+                var refDate = ActiveYear < DateTime.Now.Year
+                    ? AlignDateToActiveYear(DateTime.Now).Date
+                    : DateTime.Now.Date;
+                var cutoff = refDate.AddDays(-ActiveDateFilter);
                 list = list.Where(s => s.Tarih >= cutoff).ToList();
             }
             
@@ -279,12 +294,14 @@ public partial class SiparisListViewModel : ViewModelBase
 
         var details = await _uow.Siparisler.GetDetaylarAsync(SelectedSiparis.Id);
         
+        var invoiceDate = AlignDateToActiveYear(DateTime.Now);
         var fatura = new Fatura
         {
             CariId = cariId,
             CariUnvan = SelectedSiparis.CariUnvan,
-            Tarih = DateTime.Now,
-            VadeTarihi = DateTime.Now.AddDays(30),
+            Tarih = invoiceDate,
+            MaliYil = ActiveYear,
+            VadeTarihi = invoiceDate.AddDays(30),
             Tur = "Satış",
             Aciklama = $"Sipariş Ref: {SelectedSiparis.SiparisNo}. {SelectedSiparis.Aciklama}",
             BaglantiEvrakNo = SelectedSiparis.SiparisNo,

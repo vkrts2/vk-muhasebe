@@ -17,8 +17,8 @@
                          Command="{Binding SetPageCommand}" 
                          CommandParameter="Dashboard">
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <ic:SymbolIcon Symbol="Grid" FontSize="18"/> 
-                    <TextBlock Text="Dashboard" FontWeight="Bold"/>
+                    <ic:SymbolIcon Symbol="Grid" FontSize="18" VerticalAlignment="Center"/> 
+                    <TextBlock Text="Dashboard" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
 
@@ -26,8 +26,8 @@
                          Command="{Binding SetPageCommand}" 
                          CommandParameter="Nakit">
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <ic:SymbolIcon Symbol="Money" FontSize="18"/> 
-                    <TextBlock Text="Nakit" FontWeight="Bold"/>
+                    <ic:SymbolIcon Symbol="Money" FontSize="18" VerticalAlignment="Center"/> 
+                    <TextBlock Text="Nakit" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
             
@@ -35,8 +35,8 @@
                          Command="{Binding SetPageCommand}" 
                          CommandParameter="Cek">
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <ic:SymbolIcon Symbol="MoneyHand" FontSize="18"/> 
-                    <TextBlock Text="Çek" FontWeight="Bold"/>
+                    <ic:SymbolIcon Symbol="MoneyHand" FontSize="18" VerticalAlignment="Center"/> 
+                    <TextBlock Text="Çek" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
 
@@ -44,8 +44,8 @@
                          Command="{Binding SetPageCommand}" 
                          CommandParameter="KrediKarti">
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <ic:SymbolIcon Symbol="Payment" FontSize="18"/> 
-                    <TextBlock Text="Kredi Kartı" FontWeight="Bold"/>
+                    <ic:SymbolIcon Symbol="Payment" FontSize="18" VerticalAlignment="Center"/> 
+                    <TextBlock Text="Kredi Kartı" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
 
@@ -54,8 +54,8 @@
                          Command="{Binding SetPageCommand}" 
                          CommandParameter="EFT">
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <ic:SymbolIcon Symbol="BuildingBank" FontSize="18"/> 
-                    <TextBlock Text="Havale / EFT" FontWeight="Bold"/>
+                    <ic:SymbolIcon Symbol="BuildingBank" FontSize="18" VerticalAlignment="Center"/> 
+                    <TextBlock Text="Havale / EFT" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
         </StackPanel>
@@ -81,17 +81,17 @@
                 </ControlTemplate>
             </Setter>
         </Style>
-        <Style Selector="RadioButton.TabButton:checked /template/ Border#Root">
+        <Style Selector="RadioButton.TabButton:pointerover /template/ Border#Root">
+            <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+        </Style>
+        <Style Selector="RadioButton.TabButton:checked /template/ Border#Root, RadioButton.TabButton:checked:pointerover /template/ Border#Root">
             <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
         </Style>
         <Style Selector="RadioButton.TabButton:checked TextBlock">
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentContrastBrush}"/>
         </Style>
         <Style Selector="RadioButton.TabButton:checked ic|SymbolIcon">
-            <Setter Property="Foreground" Value="White"/>
-        </Style>
-        <Style Selector="RadioButton.TabButton:pointerover /template/ Border#Root">
-            <Setter Property="Background" Value="#11FFFFFF"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentContrastBrush}"/>
         </Style>
     </Grid.Styles>
   </Grid>

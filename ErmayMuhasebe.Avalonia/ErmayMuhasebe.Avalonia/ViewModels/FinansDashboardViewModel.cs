@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using ErmayMuhasebe.Avalonia.Messages;
 using ErmayMuhasebe.Services;
 using ErmayMuhasebe.Repositories;
 using LiveChartsCore;
@@ -26,8 +28,9 @@ public partial class FinansDashboardViewModel : SVM.FinansDashboardViewModel
     [ObservableProperty] private Axis[] _trendYAxis;
     [ObservableProperty] private SolidColorPaint _legendPaint;
 
-    public FinansDashboardViewModel(IUnitOfWork uow) : base(uow)
+    public FinansDashboardViewModel(IUnitOfWork uow, IFinansService? finansService = null, IYearContext? yearContext = null) : base(uow, finansService, yearContext)
     {
+        bool isLight = ThemeService.IsCurrentThemeLight();
         TrendSeries = Array.Empty<ISeries>();
         TrendXAxis = new Axis[] { new Axis() };
         TrendYAxis = new Axis[] 
@@ -35,11 +38,20 @@ public partial class FinansDashboardViewModel : SVM.FinansDashboardViewModel
             new Axis 
             { 
                 Labeler = value => value.ToString("N0") + " ₺",
-                LabelsPaint = new SolidColorPaint(new SKColor(156, 163, 175)),
-                SeparatorsPaint = new SolidColorPaint(new SKColor(255, 255, 255, 5))
+                LabelsPaint = new SolidColorPaint(isLight ? new SKColor(71, 85, 105) : new SKColor(156, 163, 175)),
+                SeparatorsPaint = new SolidColorPaint(isLight ? new SKColor(15, 23, 42, 20) : new SKColor(255, 255, 255, 12))
             } 
         };
-        LegendPaint = new SolidColorPaint(new SKColor(241, 245, 249));
+        LegendPaint = new SolidColorPaint(isLight ? new SKColor(15, 23, 42) : new SKColor(241, 245, 249));
+
+        WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) =>
+        {
+            _ = LoadFinansStatsAsync();
+        });
+        WeakReferenceMessenger.Default.Register<CekSavedMessage>(this, (r, m) =>
+        {
+            _ = LoadFinansStatsAsync();
+        });
     }
 
     protected override async Task InvokeOnUIThreadAsync(Action action)
@@ -59,11 +71,14 @@ public partial class FinansDashboardViewModel : SVM.FinansDashboardViewModel
         var expValues = data[2].Values;
         var labels = data[0].Labels;
 
-        // --- PREMIUM NEON PALETTE ---
-        var incColor = new SKColor(0, 255, 163);   // Neon Emerald
-        var redColor = new SKColor(0, 212, 255);   // Electric Blue
-        var expColor = new SKColor(255, 77, 77);   // Hot Red
-        var labelColor = new SKColor(148, 163, 184); // Slate 400
+        // --- THEME AWARE PALETTE ---
+        bool isLight = ThemeService.IsCurrentThemeLight();
+        var incColor = isLight ? new SKColor(4, 120, 87) : new SKColor(0, 255, 163);
+        var redColor = isLight ? new SKColor(2, 132, 199) : new SKColor(0, 212, 255);
+        var expColor = isLight ? new SKColor(220, 38, 38) : new SKColor(255, 77, 77);
+        var labelColor = isLight ? new SKColor(71, 85, 105) : new SKColor(148, 163, 184);
+        var separatorColor = isLight ? new SKColor(15, 23, 42, 24) : new SKColor(255, 255, 255, 14);
+        LegendPaint = new SolidColorPaint(isLight ? new SKColor(15, 23, 42) : new SKColor(241, 245, 249));
 
         await InvokeOnUIThreadAsync(() => 
         {
@@ -126,7 +141,7 @@ public partial class FinansDashboardViewModel : SVM.FinansDashboardViewModel
                     Labels = labels,
                     LabelsPaint = new SolidColorPaint(labelColor),
                     TextSize = 12,
-                    SeparatorsPaint = new SolidColorPaint(new SKColor(255, 255, 255, 8)),
+                    SeparatorsPaint = new SolidColorPaint(separatorColor),
                     Padding = new LiveChartsCore.Drawing.Padding(0, 15, 0, 0)
                 }
             };
@@ -138,7 +153,7 @@ public partial class FinansDashboardViewModel : SVM.FinansDashboardViewModel
                     Labeler = value => value.ToString("N0") + " ₺",
                     LabelsPaint = new SolidColorPaint(labelColor),
                     TextSize = 12,
-                    SeparatorsPaint = new SolidColorPaint(new SKColor(255, 255, 255, 8)),
+                    SeparatorsPaint = new SolidColorPaint(separatorColor),
                     ShowSeparatorLines = true
                 } 
             };

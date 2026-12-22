@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using ErmayMuhasebe.Helpers;
+using ErmayMuhasebe.Shared.Helpers;
 
 namespace ErmayMuhasebe.Avalonia.ViewModels;
 
@@ -23,15 +24,33 @@ public partial class VadeTakipViewModel : ViewModelBase
     private readonly IFileService _fileService;
 
     private List<VadeItem> _allVadeler = new();
-    
+
     [ObservableProperty] private ObservableCollection<VadeItem> _vadeler = new();
     [ObservableProperty] private decimal _toplamAlacak;
     [ObservableProperty] private decimal _toplamBorc;
     [ObservableProperty] private int _gecikmisAdet;
-    
+    [ObservableProperty] private int _musteriSayisi;
+    [ObservableProperty] private int _tedarikciSayisi;
+    [ObservableProperty] private decimal _gecikenAlacak;
+    [ObservableProperty] private decimal _gecikenBorc;
+    [ObservableProperty] private int _maxGecikmeGunu;
+    [ObservableProperty] private string _alacakOzetText = "0 borçlu müşteri";
+    [ObservableProperty] private string _borcOzetText = "0 borçlu olunan tedarikçi";
+    [ObservableProperty] private string _gecikmeOzetText = "Vadesi geçmiş cari yok";
+    [ObservableProperty] private VadeItem? _selectedBreakdownItem;
+    [ObservableProperty] private bool _isBreakdownVisible;
+
     [ObservableProperty] private string? _searchText;
     [ObservableProperty] private string _selectedFilter = "Tümü";
-    public string[] Filters { get; } = { "Tümü", "Bugün", "Bu Hafta", "Bu Ay", "Gecikmiş" };
+    public string[] Filters { get; } =
+    {
+        "Tümü",
+        "Müşteriler (Alacak)",
+        "Tedarikçiler (Borç)",
+        "Vadesi Geçmişler",
+        "Vadesi Yaklaşanlar (0-30 Gün)",
+        "Avans / Ters Bakiye"
+    };
 
     public bool DisableAutoRefresh { get; set; } = false;
 
@@ -45,7 +64,13 @@ public partial class VadeTakipViewModel : ViewModelBase
         if (!DisableAutoRefresh)
             _ = LoadVadelerAsync();
 
-        WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
+        WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) =>
+        {
+            if (!DisableAutoRefresh)
+                _ = LoadVadelerAsync(isSilent: true);
+        });
+
+        WeakReferenceMessenger.Default.Register<CekSavedMessage>(this, (r, m) =>
         {
             if (!DisableAutoRefresh)
                 _ = LoadVadelerAsync(isSilent: true);
@@ -62,60 +87,47 @@ public partial class VadeTakipViewModel : ViewModelBase
         try
         {
             if (!isSilent && Vadeler.Count == 0) IsLoading = true;
-            var items = new List<VadeItem>();
+            ErrorMessage = null;
 
-            // 1. Faturalar (Borç/Alacak Kalanı olanlar)
-            var faturalar = await _uow.Faturalar.GetAllAsync();
-            foreach (var f in faturalar.Where(x => x.Kalan > 0))
+            var carilerTask = _uow.Cariler.GetAllAsync();
+            var hareketlerTask = _uow.Cariler.GetAllHareketlerAsync();
+            var faturalarTask = _uow.Faturalar.GetAllAsync();
+
+            await Task.WhenAll(carilerTask, hareketlerTask, faturalarTask);
+
+            var summaries = CariVadeAgingCalculator.Calculate(
+                await carilerTask,
+                await hareketlerTask,
+                await faturalarTask);
+
+            _allVadeler = summaries.Select(s => new VadeItem
             {
-                items.Add(new VadeItem
-                {
-                    Type = "Fatura",
-                    SourceId = f.Id,
-                    CariId = f.CariId,
-                    Tur = f.Tur == "Satis" || f.Tur == "Satış" ? "Alacak (Fatura)" : "Borç (Fatura)",
-                    CariAdi = f.CariUnvan ?? "Bilinmeyen",
-                    VadeTarihi = f.VadeTarihi,
-                    Tutar = f.Kalan,
-                    IsIncoming = f.Tur == "Satis" || f.Tur == "Satış"
-                });
-            }
+                Type = "Cari",
+                SourceId = s.CariId,
+                EvrakNo = !string.IsNullOrWhiteSpace(s.CariKod) ? s.CariKod : $"CARİ-{s.CariId}",
+                CariId = s.CariId,
+                CariKod = s.CariKod,
+                Tur = s.Tur,
+                BadgeKind = s.BadgeKind,
+                StatusKind = s.StatusKind,
+                CariAdi = s.CariAdi,
+                VadeTarihi = s.EnEskiAcikVadeTarihi,
+                SonOdemeTahsilatTarihi = s.SonOdemeTahsilatTarihi,
+                ToplamOlusanTutar = s.ToplamOlusanTutar,
+                ToplamKapananTutar = s.ToplamKapananTutar,
+                Tutar = s.AcikBakiye,
+                VadesiGecmisTutar = s.VadesiGecmisTutar,
+                AcikKalemSayisi = s.AcikKalemSayisi,
+                GecikmeGunu = s.GecikmeGunu,
+                OrtalamaVadeGunu = s.OrtalamaVadeGunu,
+                IsIncoming = s.IsIncoming,
+                IsReverseBalance = s.IsReverseBalance,
+                DurumText = s.DurumText,
+                AltBilgiText = s.AltBilgiText,
+                KirilimOzetText = s.KirilimOzetText,
+                AcikKalemler = s.AcikKalemler
+            }).ToList();
 
-            // 2. Çekler (Müşteri Çekleri + Bizim verdiğimiz çekler)
-            var cekler = await _uow.Cekler.GetAllAsync();
-            foreach (var c in cekler.Where(x => x.Durum == "Portföyde" || x.Durum == "Portfoyde" || x.CekTuru == "Verilen"))
-            {
-                 items.Add(new VadeItem
-                {
-                    Type = "Cek",
-                    SourceId = c.Id,
-                    CariId = c.CariId ?? 0,
-                    Tur = c.CekTuru == "Verilen" ? "Borç (Çek)" : "Alacak (Çek)",
-                    CariAdi = c.CariUnvan ?? c.AsilBorclu ?? "Bilinmeyen",
-                    VadeTarihi = c.VadeTarihi,
-                    Tutar = c.Tutar,
-                    IsIncoming = c.CekTuru != "Verilen"
-                });
-            }
-
-            // 3. Senetler
-            var senetler = await _uow.Senetler.GetAllAsync();
-            foreach (var s in senetler.Where(x => x.Durum == "Portföyde" || x.Durum == "Portfoyde" || x.SenetTuru == "Verilen"))
-            {
-                items.Add(new VadeItem
-                {
-                    Type = "Senet",
-                    SourceId = s.Id,
-                    CariId = s.CariId ?? 0,
-                    Tur = s.SenetTuru == "Verilen" ? "Borç (Senet)" : "Alacak (Senet)",
-                    CariAdi = s.CariUnvan ?? s.AsilBorclu ?? "Bilinmeyen",
-                    VadeTarihi = s.VadeTarihi,
-                    Tutar = s.Tutar,
-                    IsIncoming = s.SenetTuru != "Verilen"
-                });
-            }
-
-            _allVadeler = items.OrderBy(x => x.VadeTarihi).ToList();
             ApplyFilters();
         }
         catch (Exception ex)
@@ -134,74 +146,102 @@ public partial class VadeTakipViewModel : ViewModelBase
 
         if (!string.IsNullOrWhiteSpace(SearchText))
         {
-            var lowerCase = SearchText.ToLower();
-            result = result.Where(x => x.CariAdi.ToLower().Contains(lowerCase) || x.Tur.ToLower().Contains(lowerCase));
+            result = result.Where(x =>
+                TurkishSearchHelper.MatchSearch(x.CariAdi, SearchText) ||
+                TurkishSearchHelper.MatchSearch(x.CariKod, SearchText) ||
+                TurkishSearchHelper.MatchSearch(x.Tur, SearchText));
         }
 
-        var today = DateTime.Today;
         switch (SelectedFilter)
         {
-            case "Bugün":
-                result = result.Where(x => x.VadeTarihi.Date == today);
+            case "Müşteriler (Alacak)":
+                result = result.Where(x => x.BadgeKind == "CustomerReceivable");
                 break;
-            case "Bu Hafta":
-                var diff = ((int)today.DayOfWeek == 0 ? 7 : (int)today.DayOfWeek) - 1;
-                var startOfWeek = today.AddDays(-diff);
-                var endOfWeek = today.AddDays(8);
-                result = result.Where(x => x.VadeTarihi.Date >= startOfWeek && x.VadeTarihi.Date < endOfWeek);
+            case "Tedarikçiler (Borç)":
+                result = result.Where(x => x.BadgeKind == "SupplierDebt");
                 break;
-            case "Bu Ay":
-                result = result.Where(x => x.VadeTarihi.Month == today.Month && x.VadeTarihi.Year == today.Year);
+            case "Vadesi Geçmişler":
+                result = result.Where(x => x.IsOverdue);
                 break;
-            case "Gecikmiş":
-                result = result.Where(x => x.VadeTarihi.Date < today);
+            case "Vadesi Yaklaşanlar (0-30 Gün)":
+                result = result.Where(x => !x.IsReverseBalance && x.GecikmeGunu <= 0 && x.GecikmeGunu >= -30);
+                break;
+            case "Avans / Ters Bakiye":
+                result = result.Where(x => x.IsReverseBalance);
                 break;
         }
 
-        Vadeler.SyncWith(result, x => $"{x.Type}_{x.SourceId}", (target, src) =>
+        Vadeler.SyncWith(result, x => x.CariId.ToString(), (target, src) =>
         {
+            if (target.EvrakNo != src.EvrakNo) target.EvrakNo = src.EvrakNo;
+            if (target.CariKod != src.CariKod) target.CariKod = src.CariKod;
             if (target.VadeTarihi != src.VadeTarihi) target.VadeTarihi = src.VadeTarihi;
+            if (target.SonOdemeTahsilatTarihi != src.SonOdemeTahsilatTarihi) target.SonOdemeTahsilatTarihi = src.SonOdemeTahsilatTarihi;
+            if (target.ToplamOlusanTutar != src.ToplamOlusanTutar) target.ToplamOlusanTutar = src.ToplamOlusanTutar;
+            if (target.ToplamKapananTutar != src.ToplamKapananTutar) target.ToplamKapananTutar = src.ToplamKapananTutar;
             if (target.Tutar != src.Tutar) target.Tutar = src.Tutar;
+            if (target.VadesiGecmisTutar != src.VadesiGecmisTutar) target.VadesiGecmisTutar = src.VadesiGecmisTutar;
+            if (target.AcikKalemSayisi != src.AcikKalemSayisi) target.AcikKalemSayisi = src.AcikKalemSayisi;
+            if (target.GecikmeGunu != src.GecikmeGunu) target.GecikmeGunu = src.GecikmeGunu;
+            if (target.OrtalamaVadeGunu != src.OrtalamaVadeGunu) target.OrtalamaVadeGunu = src.OrtalamaVadeGunu;
             if (target.Tur != src.Tur) target.Tur = src.Tur;
+            if (target.BadgeKind != src.BadgeKind) target.BadgeKind = src.BadgeKind;
+            if (target.StatusKind != src.StatusKind) target.StatusKind = src.StatusKind;
             if (target.CariAdi != src.CariAdi) target.CariAdi = src.CariAdi;
             if (target.IsIncoming != src.IsIncoming) target.IsIncoming = src.IsIncoming;
+            if (target.IsReverseBalance != src.IsReverseBalance) target.IsReverseBalance = src.IsReverseBalance;
             if (target.CariId != src.CariId) target.CariId = src.CariId;
+            if (target.DurumText != src.DurumText) target.DurumText = src.DurumText;
+            if (target.AltBilgiText != src.AltBilgiText) target.AltBilgiText = src.AltBilgiText;
+            if (target.KirilimOzetText != src.KirilimOzetText) target.KirilimOzetText = src.KirilimOzetText;
+            target.AcikKalemler = src.AcikKalemler;
         });
 
-        ToplamAlacak = Vadeler.Where(x => x.IsIncoming).Sum(x => x.Tutar);
-        ToplamBorc = Vadeler.Where(x => !x.IsIncoming).Sum(x => x.Tutar);
-        GecikmisAdet = Vadeler.Count(x => x.KalanGun < 0);
+        var musteriItems = Vadeler.Where(x => x.BadgeKind == "CustomerReceivable").ToList();
+        var tedarikciItems = Vadeler.Where(x => x.BadgeKind == "SupplierDebt").ToList();
+        var gecikmisItems = Vadeler.Where(x => x.IsOverdue).ToList();
+
+        MusteriSayisi = musteriItems.Count;
+        TedarikciSayisi = tedarikciItems.Count;
+        ToplamAlacak = musteriItems.Sum(x => x.Tutar);
+        ToplamBorc = tedarikciItems.Sum(x => x.Tutar);
+        GecikmisAdet = gecikmisItems.Count;
+        GecikenAlacak = musteriItems.Where(x => x.VadesiGecmisTutar > 0).Sum(x => x.VadesiGecmisTutar);
+        GecikenBorc = tedarikciItems.Where(x => x.VadesiGecmisTutar > 0).Sum(x => x.VadesiGecmisTutar);
+        MaxGecikmeGunu = gecikmisItems.Any() ? gecikmisItems.Max(x => x.GecikmeGunu) : 0;
+
+        AlacakOzetText = MusteriSayisi > 0
+            ? (GecikenAlacak > 0 ? $"{MusteriSayisi} müşteri · Vadesi Geçen: {GecikenAlacak:N2} ₺" : $"{MusteriSayisi} müşteri · Vadesi geçmiş yok")
+            : "Borçlu müşteri yok";
+        BorcOzetText = TedarikciSayisi > 0
+            ? (GecikenBorc > 0 ? $"{TedarikciSayisi} tedarikçi · Vadesi Geçen: {GecikenBorc:N2} ₺" : $"{TedarikciSayisi} tedarikçi · Vadesi geçmiş yok")
+            : "Borçlu olunan tedarikçi yok";
+        GecikmeOzetText = GecikmisAdet > 0
+            ? $"En yüksek: {MaxGecikmeGunu} gün geride"
+            : "Vadesi geçmiş cari yok";
     }
 
     [RelayCommand]
     private void GoToCari(VadeItem? item)
     {
         if (item == null || item.CariId <= 0) return;
+        IsBreakdownVisible = false;
         WeakReferenceMessenger.Default.Send(new ShowCariDetailMessage(item.CariId));
     }
 
     [RelayCommand]
-    private async Task SavePostponeAsync(VadeItem? item)
+    private void OpenBreakdown(VadeItem? item)
     {
         if (item == null) return;
-        
-        if (item.Type == "Fatura")
-        {
-            var f = await _uow.Faturalar.GetByIdAsync(item.SourceId);
-            if (f != null) { f.VadeTarihi = item.VadeTarihi; await _uow.Faturalar.SaveAsync(f); }
-        }
-        else if (item.Type == "Cek")
-        {
-            var c = await _uow.Cekler.GetByIdAsync(item.SourceId);
-            if (c != null) { c.VadeTarihi = item.VadeTarihi; await _uow.Cekler.SaveAsync(c); }
-        }
-        else if (item.Type == "Senet")
-        {
-            var s = await _uow.Senetler.GetByIdAsync(item.SourceId);
-            if (s != null) { s.VadeTarihi = item.VadeTarihi; await _uow.Senetler.SaveAsync(s); }
-        }
-        
-        await LoadVadelerAsync();
+        SelectedBreakdownItem = item;
+        IsBreakdownVisible = true;
+    }
+
+    [RelayCommand]
+    private void CloseBreakdown()
+    {
+        IsBreakdownVisible = false;
+        SelectedBreakdownItem = null;
     }
 
     [RelayCommand]
@@ -211,10 +251,22 @@ public partial class VadeTakipViewModel : ViewModelBase
         if (!targetList.Any()) targetList = Vadeler.ToList();
 
         var desktopPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-        var fileName = $"VadeTakip_{DateTime.Now:yyyyMMdd_HHmm}.xlsx";
+        var fileName = $"CariVadeTakip_{DateTime.Now:yyyyMMdd_HHmm}.xlsx";
         var fullPath = Path.Combine(desktopPath, fileName);
-        
-        var data = targetList.Select(x => new { x.Tur, x.CariAdi, VadeTarihi = x.VadeTarihi.ToString("dd.MM.yyyy"), x.Tutar, Durum = x.KalanGunText }).ToList();
+
+        var data = targetList.Select(x => new
+        {
+            x.Tur,
+            x.CariKod,
+            x.CariAdi,
+            EnEskiAcikVade = x.VadeTarihi.ToString("dd.MM.yyyy"),
+            SonOdemeTahsilat = x.SonOdemeText,
+            ToplamKalan = x.Tutar,
+            VadesiGecmisTutar = x.VadesiGecmisTutar,
+            VadeDurumu = x.DurumText,
+            TarihDagilimi = x.KirilimOzetText,
+            Detay = x.AltBilgiText
+        }).ToList();
         await _excelService.ExportListToExcelAsync(data, fullPath);
     }
 
@@ -224,15 +276,19 @@ public partial class VadeTakipViewModel : ViewModelBase
         var targetList = Vadeler.Where(x => x.IsChecked).ToList();
         if (!targetList.Any()) targetList = Vadeler.ToList();
 
-        var fileName = $"VadeRaporu_{DateTime.Now:yyyyMMdd_HHmm}.pdf";
-        
-        var reportData = targetList.Select(x => new VadeReportItem 
-        { 
-            Tur = x.Tur, 
-            CariAdi = x.CariAdi, 
-            VadeTarihi = x.VadeTarihi, 
-            Tutar = x.Tutar, 
-            Durum = x.KalanGunText 
+        var fileName = $"CariVadeRaporu_{DateTime.Now:yyyyMMdd_HHmm}.pdf";
+
+        var reportData = targetList.Select(x => new VadeReportItem
+        {
+            EvrakNo = x.CariKod,
+            Tur = x.Tur,
+            CariAdi = x.CariAdi,
+            VadeTarihi = x.VadeTarihi,
+            Tutar = x.Tutar,
+            Durum = x.DurumText,
+            SonOdemeText = x.SonOdemeText,
+            VadesiGecmisTutar = x.VadesiGecmisTutar,
+            AltBilgi = !string.IsNullOrWhiteSpace(x.KirilimOzetText) ? x.KirilimOzetText : x.AltBilgiText
         }).ToList();
 
         var pdfBytes = await _pdfService.GenerateVadeRaporuPdfBytesAsync(reportData);
@@ -253,22 +309,58 @@ public partial class VadeTakipViewModel : ViewModelBase
 public partial class VadeItem : ObservableObject
 {
     [ObservableProperty] private bool _isChecked;
-    [ObservableProperty] private string _type = ""; // Fatura, Cek, Senet
+    [ObservableProperty] private string _type = "Cari";
     [ObservableProperty] private int _sourceId;
+    [ObservableProperty] private string _evrakNo = "";
     [ObservableProperty] private int _cariId;
+    [ObservableProperty] private string _cariKod = "";
     [ObservableProperty] private string _tur = "";
+    [ObservableProperty] private string _badgeKind = "CustomerReceivable";
+    [ObservableProperty] private string _statusKind = "Upcoming";
     [ObservableProperty] private string _cariAdi = "";
-    
-    [ObservableProperty] 
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(KalanGun))]
     [NotifyPropertyChangedFor(nameof(KalanGunText))]
-    [NotifyPropertyChangedFor(nameof(RenkliUyari))]
     private DateTime _vadeTarihi;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SonOdemeText))]
+    private DateTime? _sonOdemeTahsilatTarihi;
+
+    [ObservableProperty] private decimal _toplamOlusanTutar;
+    [ObservableProperty] private decimal _toplamKapananTutar;
     [ObservableProperty] private decimal _tutar;
+    [ObservableProperty] private decimal _vadesiGecmisTutar;
+    [ObservableProperty] private int _acikKalemSayisi;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOverdue))]
+    [NotifyPropertyChangedFor(nameof(RenkliUyari))]
+    private int _gecikmeGunu;
+
+    [ObservableProperty] private int _ortalamaVadeGunu;
     [ObservableProperty] private bool _isIncoming;
-    public bool RenkliUyari => KalanGun < 0; 
-    
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOverdue))]
+    [NotifyPropertyChangedFor(nameof(RenkliUyari))]
+    private bool _isReverseBalance;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KalanGunText))]
+    private string _durumText = "";
+
+    [ObservableProperty] private string _altBilgiText = "";
+    [ObservableProperty] private string _kirilimOzetText = "";
+    [ObservableProperty] private List<CariVadeOpenSlice> _acikKalemler = new();
+
+    public bool IsOverdue => !IsReverseBalance && GecikmeGunu > 0;
+    public bool RenkliUyari => IsOverdue;
+    public string SonOdemeText => SonOdemeTahsilatTarihi.HasValue ? SonOdemeTahsilatTarihi.Value.ToString("dd.MM.yyyy") : "—";
+
     public int KalanGun => (VadeTarihi.Date - DateTime.Today).Days;
-    public string KalanGunText => KalanGun < 0 ? $"{Math.Abs(KalanGun)} GÜN GECİKTİ" : (KalanGun == 0 ? "BUGÜN" : $"{KalanGun} Gün Kaldı");
+    public string KalanGunText => !string.IsNullOrWhiteSpace(DurumText)
+        ? DurumText
+        : (KalanGun < 0 ? $"{Math.Abs(KalanGun)} GÜN GERİDE" : (KalanGun == 0 ? "VADESİ BUGÜN" : $"{KalanGun} Gün Var"));
 }

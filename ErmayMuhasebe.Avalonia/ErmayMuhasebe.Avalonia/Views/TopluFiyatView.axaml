@@ -12,16 +12,16 @@
         <Border Width="45" Height="45" CornerRadius="12" Background="#2610B981">
           <ic:SymbolIcon Symbol="Tag" Foreground="#10B981" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
         </Border>
-        <TextBlock Text="Toplu Fiyat Güncelleme" FontSize="24" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <TextBlock Text="Toplu Fiyat Güncelleme" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Text="Ürün fiyatlarını filtreleyerek toplu halde güncelleyin." FontSize="13" Foreground="#9CA3AF" Margin="57,0,0,0"/>
+      <TextBlock Text="Ürün fiyatlarını filtreleyerek toplu halde güncelleyin." FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" Margin="57,0,0,0"/>
     </StackPanel>
 
     <Grid Grid.Row="1" ColumnDefinitions="300, *">
       <!-- Controls Panel -->
-      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="15" Padding="20" BorderBrush="#22FFFFFF" BorderThickness="1" Margin="0,0,15,0" VerticalAlignment="Stretch">
+      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="15" Padding="20" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,15,0" VerticalAlignment="Stretch">
         <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Text="Filtreleme ve Değişim" FontSize="16" FontWeight="Bold" Foreground="White" Margin="0,0,0,20"/>
+          <TextBlock DockPanel.Dock="Top" Text="Filtreleme ve Değişim" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,20"/>
           
           <!-- Action Buttons / Status at the Bottom -->
           <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,15,0,0">
@@ -45,30 +45,30 @@
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="18" Margin="0,0,8,0">
               <StackPanel Spacing="6">
-                <TextBlock Text="Stok Grubu / Kategori" Foreground="#9CA3AF" FontSize="12" FontWeight="Medium"/>
+                <TextBlock Text="Stok Grubu / Kategori" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontWeight="Medium"/>
                 <ComboBox ItemsSource="{Binding Kategoriler}" SelectedItem="{Binding SeciliKategori}" HorizontalAlignment="Stretch" Height="38"/>
               </StackPanel>
 
-              <Separator Background="#15FFFFFF" Margin="0,5"/>
+              <Separator Background="{DynamicResource SectionHeaderBrush}" Margin="0,5"/>
 
               <StackPanel Spacing="10">
-                <TextBlock Text="İşlem Türü" Foreground="#9CA3AF" FontSize="12" FontWeight="Medium"/>
+                <TextBlock Text="İşlem Türü" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontWeight="Medium"/>
                 <StackPanel Orientation="Horizontal" Spacing="15" x:CompileBindings="False">
-                   <RadioButton IsChecked="{Binding IslemTuru, Converter={StaticResource StringEqualsConverter}, ConverterParameter=Zam}" Content="Zam" Foreground="White" FontSize="12"/>
-                   <RadioButton IsChecked="{Binding IslemTuru, Converter={StaticResource StringEqualsConverter}, ConverterParameter=Indirim}" Content="İndirim" Foreground="White" FontSize="12"/>
+                   <RadioButton IsChecked="{Binding IslemTuru, Converter={StaticResource StringEqualsConverter}, ConverterParameter=Zam}" Content="Zam" Foreground="{DynamicResource TextBrush}" FontSize="12"/>
+                   <RadioButton IsChecked="{Binding IslemTuru, Converter={StaticResource StringEqualsConverter}, ConverterParameter=Indirim}" Content="İndirim" Foreground="{DynamicResource TextBrush}" FontSize="12"/>
                 </StackPanel>
               </StackPanel>
 
               <StackPanel Spacing="10">
-                <TextBlock Text="Değişim Tipi" Foreground="#9CA3AF" FontSize="12" FontWeight="Medium"/>
+                <TextBlock Text="Değişim Tipi" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontWeight="Medium"/>
                 <StackPanel Orientation="Horizontal" Spacing="15">
-                   <RadioButton IsChecked="{Binding IsPercentage}" Content="Yüzde (%)" Foreground="White" FontSize="12"/>
-                   <RadioButton IsChecked="{Binding !IsPercentage}" Content="Sabit Tutar" Foreground="White" FontSize="12"/>
+                   <RadioButton IsChecked="{Binding IsPercentage}" Content="Yüzde (%)" Foreground="{DynamicResource TextBrush}" FontSize="12"/>
+                   <RadioButton IsChecked="{Binding !IsPercentage}" Content="Sabit Tutar" Foreground="{DynamicResource TextBrush}" FontSize="12"/>
                 </StackPanel>
               </StackPanel>
 
               <StackPanel Spacing="6">
-                <TextBlock Text="Değişim Miktarı" Foreground="#9CA3AF" FontSize="12" FontWeight="Medium"/>
+                <TextBlock Text="Değişim Miktarı" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" FontWeight="Medium"/>
                 <NumericUpDown Value="{Binding Oran}"  Increment="0.5" ShowButtonSpinner="True" Height="38" FontSize="13"/>
               </StackPanel>
 
@@ -79,7 +79,7 @@
                      <TextBlock Text="BİLGİ" FontWeight="Bold" Foreground="#10B981" FontSize="11"/>
                    </StackPanel>
                    <TextBlock Text="Değişiklikler anlık olarak önizlenebilir. Uygula butonuna basana kadar kaydedilmez." 
-                              FontSize="11" Foreground="#9CA3AF" TextWrapping="Wrap" LineHeight="16"/>
+                              FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="16"/>
                  </StackPanel>
               </Border>
             </StackPanel>
@@ -88,7 +88,7 @@
       </Border>
 
       <!-- Preview List -->
-      <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" CornerRadius="15" Padding="10" BorderBrush="#22FFFFFF" BorderThickness="1">
+      <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" CornerRadius="15" Padding="10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
         <DataGrid ItemsSource="{Binding Items}" 
                   AutoGenerateColumns="False" 
                   IsReadOnly="True" 
@@ -109,7 +109,7 @@
                     <Setter Property="FontSize" Value="12"/>
                     <Setter Property="Height" Value="38"/>
                     <Setter Property="BorderThickness" Value="0,0,0,1"/>
-                    <Setter Property="BorderBrush" Value="#15FFFFFF"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource GridLineBrush}"/>
                 </Style>
                 <Style Selector="DataGridRow">
                     <Setter Property="Height" Value="42"/>

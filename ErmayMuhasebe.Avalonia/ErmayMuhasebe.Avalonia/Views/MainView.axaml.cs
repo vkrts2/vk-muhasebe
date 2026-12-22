@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -81,26 +81,44 @@ public partial class MainView : UserControl
     private void InitializeSidebarClickSupport()
     {
         // Sol menüdeki tıklamaları (özellikle ikonlara tıklamayı) garantilemek için Tunneling kullanıyoruz.
-        // Bu sayede ListBoxItem olayı yutsa bile biz en tepede yakalayıp menüyü açabiliyoruz.
+        // Bu sayede ListBoxItem olayı yutsa veya zaten seçili olan "Ana Menü" öğesine tekrar tıklansa bile anında ilgili sayfayı açabiliyoruz.
         this.AddHandler(PointerPressedEvent, (s, e) => {
             if (DataContext is MainViewModel vm)
             {
-                // Tıklanan yerin sol menü (Sidebar) içinde olup olmadığını kontrol et
                 var visual = e.Source as Visual;
                 bool isSidebarClick = false;
+                MenuItemViewModel? clickedMenuItem = null;
+
                 while (visual != null)
                 {
-                    if (visual is ListBox lb && (lb.Name == "SidebarListBox" || lb.Name == "IDESidebarListBox" || lb.Name == "PaneSidebarListBox" || lb.Name == "RivetSidebarListBox"))
+                    if (clickedMenuItem == null && visual.DataContext is MenuItemViewModel mItem)
                     {
+                        clickedMenuItem = mItem;
+                    }
+                    if (visual is ListBox lb &&
+                        (lb.Name == "SidebarListBox" ||
+                         lb.Name == "IDESidebarListBox" ||
+                         lb.Name == "PaneSidebarListBox" ||
+                         lb.Name == "RivetSidebarListBox" ||
+                         lb.Classes.Contains("NavSidebarList") ||
+                         lb.Classes.Contains("NavDockList") ||
+                         lb.Classes.Contains("NavBottomDock") ||
+                         lb.Classes.Contains("NavTopTabs")))
+                    {
+                        bool isHorizontalBar = lb.Classes.Contains("NavBottomDock") || lb.Classes.Contains("NavTopTabs");
                         isSidebarClick = true;
+                        if (!isHorizontalBar)
+                        {
+                            vm.IsPaneOpen = true;
+                        }
                         break;
                     }
                     visual = visual.GetVisualParent() as Visual;
                 }
 
-                if (isSidebarClick)
+                if (isSidebarClick && clickedMenuItem != null)
                 {
-                    vm.IsPaneOpen = true;
+                    vm.HandleMenuItemClicked(clickedMenuItem);
                 }
             }
         }, RoutingStrategies.Tunnel);
@@ -129,6 +147,8 @@ public partial class MainView : UserControl
 
     private void TogglePaneButton_Click(object? sender, RoutedEventArgs e)
     {
+        _openPaneCts?.Cancel();
+        _closePaneCts?.Cancel();
         if (DataContext is MainViewModel vm)
         {
             vm.IsPaneOpen = !vm.IsPaneOpen;
@@ -153,26 +173,37 @@ public partial class MainView : UserControl
         window.Close();
     }
 
+    private System.Threading.CancellationTokenSource? _openPaneCts;
     private System.Threading.CancellationTokenSource? _closePaneCts;
 
-    private void IDESideBar_PointerEntered(object? sender, PointerEventArgs e)
+    private async void SidebarPane_PointerEntered(object? sender, PointerEventArgs e)
     {
-        // Hover ile otomatik açılmayı iptal ediyoruz, sadece kapanma iptalini koruyoruz
         _closePaneCts?.Cancel();
-    }
-
-    private void IDESideBar_PointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (DataContext is MainViewModel vm)
+        if (DataContext is MainViewModel vm && !vm.IsPaneOpen)
         {
-            // Sidebar üzerine tıklandığında açılır
-            vm.IsPaneOpen = true;
+            _openPaneCts?.Cancel();
+            _openPaneCts = new System.Threading.CancellationTokenSource();
+            var token = _openPaneCts.Token;
+
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(80, token);
+                if (!token.IsCancellationRequested)
+                {
+                    vm.IsPaneOpen = true;
+                }
+            }
+            catch (System.Exception)
+            {
+                // Ignored
+            }
         }
     }
 
-    private async void IDESideBar_PointerExited(object? sender, PointerEventArgs e)
+    private async void SidebarPane_PointerExited(object? sender, PointerEventArgs e)
     {
-        if (DataContext is MainViewModel vm && vm.CurrentTheme == "IDEProfessional")
+        _openPaneCts?.Cancel();
+        if (DataContext is MainViewModel vm && vm.IsPaneOpen)
         {
             _closePaneCts?.Cancel();
             _closePaneCts = new System.Threading.CancellationTokenSource();
@@ -180,17 +211,59 @@ public partial class MainView : UserControl
 
             try
             {
-                // Kapanma süresini biraz daha bekletiyoruz (400ms) ki yanlışlıkla çıkışlarda hemen kapanmasın
-                await System.Threading.Tasks.Task.Delay(400, token);
+                await System.Threading.Tasks.Task.Delay(280, token);
                 if (!token.IsCancellationRequested)
                 {
                     vm.IsPaneOpen = false;
                 }
             }
-            catch (System.Threading.Tasks.TaskCanceledException)
+            catch (System.Exception)
             {
                 // Ignored
             }
+        }
+    }
+
+    private void IDESideBar_PointerEntered(object? sender, PointerEventArgs e) =>
+        SidebarPane_PointerEntered(sender, e);
+
+    private void IDESideBar_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _openPaneCts?.Cancel();
+        _closePaneCts?.Cancel();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.IsPaneOpen = true;
+        }
+    }
+
+    private void IDESideBar_PointerExited(object? sender, PointerEventArgs e) =>
+        SidebarPane_PointerExited(sender, e);
+
+    private void QuickSearchBackdrop_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && vm.IsQuickSearchOpen)
+        {
+            vm.CloseQuickSearchCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void QuickSearchTextBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && DataContext is MainViewModel vm && vm.IsQuickSearchOpen)
+        {
+            vm.CloseQuickSearchCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void UpdateDialogBackdrop_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && vm.IsUpdateDialogOpen && vm.CanDismissUpdateDialog)
+        {
+            vm.CloseUpdateDialogCommand.Execute(null);
+            e.Handled = true;
         }
     }
 }

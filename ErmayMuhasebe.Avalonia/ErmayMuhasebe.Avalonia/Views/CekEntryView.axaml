@@ -14,8 +14,8 @@
       <conv:BitmapAssetValueConverter x:Key="BitmapAssetValueConverter"/>
   </UserControl.Resources>
 
-  <Grid IsVisible="{Binding IsEditFormVisible}" Background="#CC000000">
-      <Border Background="#080A0C" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="20" 
+  <Grid IsVisible="{Binding IsEditFormVisible}" Background="{DynamicResource ModalOverlayBrush}">
+      <Border Background="{DynamicResource ModalBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="20" 
               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20"
               MinWidth="750" MaxWidth="920" MinHeight="480" MaxHeight="680"
               BoxShadow="0 20 60 0 #CC000000">
@@ -25,18 +25,12 @@
                   <Grid ColumnDefinitions="*, Auto">
                       <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="15">
                            <ic:SymbolIcon Symbol="Wallet" Foreground="#60A5FA" FontSize="20" VerticalAlignment="Center"/> 
-                           <TextBlock Text="{Binding EditTitle}" FontSize="15" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                           <TextBlock Text="{Binding EditTitle}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                       </StackPanel>
                       
                       <Button Grid.Column="1" Command="{Binding CloseEditFormCommand}" 
-                              Width="30" Height="30" Padding="0" CornerRadius="15"
-                              Background="Transparent" BorderThickness="0">
-                           <Button.Styles>
-                               <Style Selector="Button:hover">
-                                   <Setter Property="Background" Value="#44FF0000"/>
-                                </Style>
-                           </Button.Styles>
-                           <ic:SymbolIcon Symbol="Dismiss" Foreground="#BBFFFFFF" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
+                              Classes="IconButton" Width="32" Height="32" Padding="0" CornerRadius="8">
+                           <ic:SymbolIcon Symbol="Dismiss" Foreground="{DynamicResource TextBrush}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
                       </Button>
                   </Grid>
               </Border>
@@ -48,10 +42,10 @@
                        <Grid ColumnDefinitions="2*, 1*, 1*" Margin="0,0,0,3">
                             <StackPanel Grid.Column="0" Margin="0,0,8,0" Spacing="3">
                                <TextBlock Text="Cari Hesap" FontSize="11" FontWeight="Bold" Opacity="0.6"/>
-                               <Button Command="{Binding OpenCariSecimCommand}" HorizontalAlignment="Stretch" Height="32" 
+                               <Button Command="{Binding OpenCariSecimCommand}" HorizontalAlignment="Stretch" Height="32" Padding="8,0"
                                        Background="#1A60A5FA" BorderBrush="#8060A5FA" BorderThickness="1.5" CornerRadius="8">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                        <ic:SymbolIcon Symbol="PeopleSearch" Foreground="#60A5FA" FontSize="16"/> 
+                                        <ic:SymbolIcon Symbol="PeopleSearch" Foreground="#60A5FA" FontSize="15" VerticalAlignment="Center"/> 
                                         <TextBlock Text="{Binding EditCariUnvan}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11"/>
                                     </StackPanel>
                                </Button>
@@ -114,19 +108,22 @@
                           </StackPanel>
                            <StackPanel Grid.Column="1" Spacing="3">
                               <TextBlock Text="Portföy No" FontSize="11" FontWeight="Bold" Opacity="0.6"/>
-                              <TextBox Text="{Binding EditPortfoyNo}" IsReadOnly="True" Height="32" FontSize="11" Background="#11FFFFFF" VerticalContentAlignment="Center"/>
+                              <TextBox Text="{Binding EditPortfoyNo}" IsReadOnly="True" Height="32" FontSize="11" Background="{DynamicResource SubtleSurfaceBrush}" VerticalContentAlignment="Center"/>
                           </StackPanel>
                       </Grid>
 
                       <StackPanel Spacing="3" IsVisible="{Binding SelectedCariGrup, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter='Tedarikçi'}">
                           <TextBlock Text="Yönlendirilen Tedarikçi (Opsiyonel)" FontSize="11" FontWeight="Bold" Opacity="0.6"/>
-                          <Grid ColumnDefinitions="*, 8, Auto">
+                          <Grid ColumnDefinitions="*, 8, Auto, 6, Auto">
                               <TextBox Text="{Binding EditYonlendirilenCariUnvan}" Watermark="Seçiniz..." IsReadOnly="True" Height="32" FontSize="11" VerticalContentAlignment="Center"/>
-                              <Button Grid.Column="2" Command="{Binding OpenTedarikciSecimCommand}" Width="80" Height="32" Classes="SideButton Info" CornerRadius="8" Padding="0">
-                                  <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
-                                      <ic:SymbolIcon Symbol="PeopleSearch" FontSize="13"/> 
+                              <Button Grid.Column="2" Command="{Binding OpenTedarikciSecimCommand}" Width="80" Height="34" Classes="SideButton Info" CornerRadius="8" Padding="0">
+                                  <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                      <ic:SymbolIcon Symbol="PeopleSearch" FontSize="13" VerticalAlignment="Center"/> 
                                       <TextBlock Text="Seç" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center"/>
                                   </StackPanel>
+                              </Button>
+                              <Button Grid.Column="4" Command="{Binding ClearSelectedTedarikciCommand}" Width="34" Height="34" Classes="SideButton Danger" CornerRadius="8" Padding="0" ToolTip.Tip="Seçili Tedarikçiyi Kaldır">
+                                  <ic:SymbolIcon Symbol="Dismiss" FontSize="13" VerticalAlignment="Center"/>
                               </Button>
                           </Grid>
                       </StackPanel>
@@ -138,10 +135,10 @@
 
                       <!-- Action Buttons (Save & Cancel Side-by-Side) -->
                       <Grid ColumnDefinitions="*, *" Margin="0,8,0,0">
-                           <Button Grid.Column="0" Command="{Binding CloseEditFormCommand}" Classes="SideButton Secondary" Height="38" Margin="0,0,5,0" CornerRadius="10">
-                                <TextBlock Text="VAZGEÇ" FontWeight="Bold" FontSize="11" HorizontalAlignment="Center"/>
+                           <Button Grid.Column="0" Command="{Binding CloseEditFormCommand}" Classes="SideButton Secondary" Height="38" Margin="0,0,5,0" CornerRadius="8">
+                                <TextBlock Text="VAZGEÇ" FontWeight="Bold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                            </Button>
-                           <Button Grid.Column="1" Classes="SideButton Success" Command="{Binding SaveCekCommand}" Height="38" Margin="5,0,0,0" CornerRadius="10">
+                           <Button Grid.Column="1" Classes="SaveButton" Command="{Binding SaveCekCommand}" Height="38" Margin="5,0,0,0" CornerRadius="8">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
                                     <ic:SymbolIcon Symbol="Save" FontSize="16" VerticalAlignment="Center"/> 
                                     <TextBlock Text="KAYDET" FontWeight="Black" FontSize="11" VerticalAlignment="Center"/>
@@ -151,10 +148,10 @@
                   </StackPanel>
 
                   <!-- Image Section (Right Side) -->
-                  <Border Grid.Column="1" Background="#11FFFFFF" CornerRadius="15" BorderBrush="#22FFFFFF" BorderThickness="1" Margin="5,0,0,0">
+                  <Border Grid.Column="1" Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="15" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="5,0,0,0">
                        <Grid RowDefinitions="*, *">
                             <Grid Grid.Row="0" RowDefinitions="Auto, *, Auto">
-                                 <Border Grid.Row="0" Background="#1AFFFFFF" Padding="15,4" CornerRadius="15,15,0,0">
+                                 <Border Grid.Row="0" Background="{DynamicResource SectionHeaderBrush}" Padding="15,4" CornerRadius="15,15,0,0">
                                       <TextBlock Text="Çek Ön Yüzü" FontWeight="Bold" FontSize="10" HorizontalAlignment="Center"/>
                                  </Border>
                                  <Panel Grid.Row="1" Margin="5" MinHeight="80">
@@ -165,7 +162,7 @@
                                       </StackPanel>
                                  </Panel>
                                  <Button Grid.Row="2" Command="{Binding OpenGorselSecOnCommand}" CommandParameter="{Binding $self}" 
-                                         Classes="SideButton Info" Margin="6,0,6,6" Height="30" HorizontalContentAlignment="Stretch">
+                                         Classes="SideButton Info" Margin="6,0,6,6" Height="34" CornerRadius="8" Padding="8,0" HorizontalContentAlignment="Stretch">
                                       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
                                            <ic:SymbolIcon Symbol="Camera" FontSize="14" VerticalAlignment="Center"/> 
                                            <TextBlock Text="Ön Yüz Seç" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
@@ -173,9 +170,9 @@
                                  </Button>
                             </Grid>
 
-                            <Border Grid.Row="1" BorderBrush="#22FFFFFF" BorderThickness="0,1,0,0">
+                            <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
                                  <Grid RowDefinitions="Auto, *, Auto">
-                                      <Border Grid.Row="0" Background="#1AFFFFFF" Padding="15,4">
+                                      <Border Grid.Row="0" Background="{DynamicResource SectionHeaderBrush}" Padding="15,4">
                                            <TextBlock Text="Çek Arka Yüzü" FontWeight="Bold" FontSize="10" HorizontalAlignment="Center"/>
                                       </Border>
                                       <Panel Grid.Row="1" Margin="5" MinHeight="80">
@@ -186,7 +183,7 @@
                                            </StackPanel>
                                       </Panel>
                                       <Button Grid.Row="2" Command="{Binding OpenGorselSecArkaCommand}" CommandParameter="{Binding $self}" 
-                                              Classes="SideButton Info" Margin="6,0,6,6" Height="30" HorizontalContentAlignment="Stretch">
+                                              Classes="SideButton Info" Margin="6,0,6,6" Height="34" CornerRadius="8" Padding="8,0" HorizontalContentAlignment="Stretch">
                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
                                                 <ic:SymbolIcon Symbol="Camera" FontSize="14" VerticalAlignment="Center"/> 
                                                 <TextBlock Text="Arka Yüz Seç" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
@@ -201,37 +198,37 @@
       </Border>
 
       <!-- CARI SECIM DIALOG (Overlay) -->
-      <Grid IsVisible="{Binding IsCariSecimVisible}" Background="#E6000000">
-         <Border Background="#080A0C" BorderBrush="#33FFFFFF" BorderThickness="1" 
-                 BoxShadow="0 10 40 0 #AA000000" CornerRadius="20" 
-                 Width="600" Height="450" VerticalAlignment="Center" HorizontalAlignment="Center" ClipToBounds="True">
+      <Grid IsVisible="{Binding IsCariSecimVisible}" Background="{DynamicResource ModalOverlayBrush}">
+         <Border Background="{DynamicResource ModalBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" 
+                 BoxShadow="0 10 40 0 #AA000000" CornerRadius="16" Margin="24"
+                 MinWidth="520" MaxWidth="680" MinHeight="420" MaxHeight="520"
+                 VerticalAlignment="Stretch" HorizontalAlignment="Stretch" ClipToBounds="True">
             <Grid RowDefinitions="Auto, Auto, *, Auto">
-               <Border Grid.Row="0" Background="#2660A5FA" Padding="25,14">
+               <Border Grid.Row="0" Background="#2660A5FA" Padding="24,14">
                   <Grid ColumnDefinitions="*, Auto">
-                      <StackPanel Orientation="Horizontal" Spacing="15">
-                          <ic:SymbolIcon Symbol="People" FontSize="20" Foreground="#60A5FA"/> 
-                          <TextBlock Text="Cari Hesap Seçimi" FontSize="15" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                      <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                          <ic:SymbolIcon Symbol="People" FontSize="20" Foreground="#60A5FA" VerticalAlignment="Center"/> 
+                          <TextBlock Text="Cari Hesap Seçimi" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                       </StackPanel>
                       <Button Grid.Column="1" Command="{Binding CloseCariSecimCommand}" 
-                              Width="30" Height="30" Padding="0" CornerRadius="15" VerticalAlignment="Center"
-                              Background="Transparent" BorderThickness="0">
-                          <ic:SymbolIcon Symbol="Dismiss" Foreground="#88FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
+                              Classes="IconButton" Width="32" Height="32" Padding="0" CornerRadius="8" VerticalAlignment="Center">
+                          <ic:SymbolIcon Symbol="Dismiss" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
                       </Button>
                   </Grid>
                </Border>
-               <Border Grid.Row="1" Background="#11FFFFFF" Margin="20,10,20,5" Padding="12" CornerRadius="12">
+               <Border Grid.Row="1" Background="{DynamicResource SubtleSurfaceBrush}" Margin="20,10,20,5" Padding="12" CornerRadius="10">
                   <Grid ColumnDefinitions="*, Auto">
-                     <TextBox Grid.Column="0" Text="{Binding CariSearchText}" Watermark="Cari Ünvan ile ara..." Height="36" CornerRadius="18" Padding="15,5" VerticalContentAlignment="Center">
+                     <TextBox Grid.Column="0" Text="{Binding CariSearchText}" Watermark="Cari Ünvan ile ara..." Height="36" CornerRadius="8" Padding="12,5" VerticalContentAlignment="Center">
                           <TextBox.KeyBindings>
                               <KeyBinding Command="{Binding SearchCariCommand}" Gesture="Enter"/>
                           </TextBox.KeyBindings>
                      </TextBox>
-                     <Button Grid.Column="1" Command="{Binding SearchCariCommand}" Classes="SideButton Info" Width="90" Margin="10,0,0,0">
-                        <TextBlock Text="ARA" FontWeight="Bold" FontSize="11"/>
+                     <Button Grid.Column="1" Command="{Binding SearchCariCommand}" Classes="SideButton Info" MinWidth="90" Height="36" CornerRadius="8" Margin="10,0,0,0">
+                        <TextBlock Text="ARA" FontWeight="Bold" FontSize="11" VerticalAlignment="Center"/>
                      </Button>
                   </Grid>
                </Border>
-               <Border Grid.Row="2" Margin="20,10" Background="#0AFFFFFF" CornerRadius="12" BorderBrush="#22FFFFFF" BorderThickness="1">
+               <Border Grid.Row="2" Margin="20,10" Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                   <DataGrid ItemsSource="{Binding CariListesi}" SelectedItem="{Binding SelectedCariForAdd}" AutoGenerateColumns="False" IsReadOnly="True" Background="Transparent" GridLinesVisibility="Horizontal"
                             DoubleTapped="OnCariDoubleTapped">
                      <DataGrid.Columns>
@@ -241,13 +238,13 @@
                      </DataGrid.Columns>
                   </DataGrid>
                </Border>
-               <Border Grid.Row="3" Background="#0AFFFFFF" Padding="20,12">
+               <Border Grid.Row="3" Background="{DynamicResource SubtleSurfaceBrush}" Padding="20,12">
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
-                     <Button Command="{Binding CloseCariSecimCommand}" Classes="SideButton Danger" Width="100" Content="Vazgeç"/>
-                     <Button Command="{Binding SelectCariCommand}" Classes="SideButton Success" Width="140">
-                          <StackPanel Orientation="Horizontal" Spacing="8">
-                              <ic:SymbolIcon Symbol="Checkmark" FontSize="16"/> 
-                              <TextBlock Text="SEÇ" FontWeight="Bold" FontSize="11"/>
+                     <Button Command="{Binding CloseCariSecimCommand}" Classes="SideButton Danger" Height="38" CornerRadius="8" Width="100" Content="Vazgeç"/>
+                     <Button Command="{Binding SelectCariCommand}" Classes="SideButton Success" Height="38" CornerRadius="8" Width="140">
+                          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                              <ic:SymbolIcon Symbol="Checkmark" FontSize="16" VerticalAlignment="Center"/> 
+                              <TextBlock Text="SEÇ" FontWeight="Bold" FontSize="11" VerticalAlignment="Center"/>
                           </StackPanel>
                      </Button>
                   </StackPanel>

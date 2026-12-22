@@ -14,20 +14,23 @@ namespace ErmayMuhasebe.Avalonia.ViewModels;
 public partial class FaturaDetayViewModel : ErmayMuhasebe.Shared.ViewModels.FaturaDetayViewModel, IHandleBack
 {
 
-    public FaturaDetayViewModel(IUnitOfWork uow, IPdfService pdfService, CariKart? cari, string tur) : base(uow, pdfService)
+    public FaturaDetayViewModel(IUnitOfWork uow, IPdfService pdfService, CariKart? cari, string tur, IYearContext? yearContext = null) : base(uow, pdfService, yearContext)
     {
+        if (cari != null) Cari = cari;
         _ = InitializeAsync(null, cari?.Id, tur);
     }
 
-    public FaturaDetayViewModel(IUnitOfWork uow, IPdfService pdfService, CariKart? cari, Fatura fatura, List<FaturaDetay> detaylar) : base(uow, pdfService)
+    public FaturaDetayViewModel(IUnitOfWork uow, IPdfService pdfService, CariKart? cari, Fatura fatura, List<FaturaDetay> detaylar, IYearContext? yearContext = null) : base(uow, pdfService, yearContext)
     {
         FaturaTuru = fatura.Tur ?? "Satış";
-        LoadFromExisting(fatura, detaylar);
+        if (cari != null) Cari = cari;
+        LoadFromExisting(fatura, detaylar, cari);
         _ = LoadKasalarAndBankalarAsync();
     }
 
     public bool HandleBack()
     {
+        if (IsQuantityDialogVisible) { CloseQuantityDialog(); return true; }
         if (IsStokSecimVisible) { IsStokSecimVisible = false; return true; }
         if (IsCariSecimVisible) { IsCariSecimVisible = false; return true; }
         return false;
@@ -43,6 +46,7 @@ public partial class FaturaDetayViewModel : ErmayMuhasebe.Shared.ViewModels.Fatu
     [RelayCommand]
     public async Task OpenStokSecim()
     {
+        IsEditingStokItem = false;
         IsStokSecimVisible = true;
         await SearchStokAsync();
     }
@@ -52,6 +56,12 @@ public partial class FaturaDetayViewModel : ErmayMuhasebe.Shared.ViewModels.Fatu
 
     [RelayCommand]
     public void CloseCariSecim() => IsCariSecimVisible = false;
+
+    [RelayCommand]
+    public void GenerateNewFaturaNo()
+    {
+        FaturaNo = ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.GenerateFaturaNo();
+    }
 
     protected override void NotifyFinancialDataChanged()
     {
@@ -95,6 +105,7 @@ public partial class FaturaDetayViewModel : ErmayMuhasebe.Shared.ViewModels.Fatu
                 Id = FaturaId,
                 FaturaNo = FaturaNo, 
                 Tarih = GetParsedDate(TarihStr),
+                MaliYil = ActiveYear,
                 VadeTarihi = GetParsedDate(VadeTarihiStr),
                 CariId = Cari?.Id ?? 0,
                 CariUnvan = Cari?.Unvan ?? "",

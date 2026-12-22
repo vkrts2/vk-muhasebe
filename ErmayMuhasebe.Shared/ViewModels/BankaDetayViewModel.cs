@@ -16,7 +16,18 @@ public abstract partial class BankaDetayViewModel : ViewModelBase
 {
     protected readonly IUnitOfWork _uow;
     protected readonly IPdfService _pdfService;
+    protected readonly IYearContext? _yearContext;
     protected BankaKart? _banka;
+
+    protected int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
+
+    protected DateTime AlignDateToActiveYear(DateTime source)
+    {
+        int targetYear = ActiveYear;
+        if (source.Year == targetYear) return source;
+        int day = Math.Min(source.Day, DateTime.DaysInMonth(targetYear, source.Month));
+        return new DateTime(targetYear, source.Month, day, source.Hour, source.Minute, source.Second, source.Millisecond, source.Kind);
+    }
 
     [ObservableProperty] private string _bankaAdi = "İsimsiz Banka";
     [ObservableProperty] private decimal _guncelBakiye;
@@ -38,10 +49,14 @@ public abstract partial class BankaDetayViewModel : ViewModelBase
     [ObservableProperty] private bool _isEditMode;
     [ObservableProperty] private bool _isDetailMode;
 
-    public BankaDetayViewModel(IUnitOfWork uow, IPdfService pdfService)
+    public BankaDetayViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null)
     {
         _uow = uow;
         _pdfService = pdfService;
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
+        var alignedNow = AlignDateToActiveYear(DateTime.Now);
+        _transactionDate = alignedNow;
+        _transactionDateStr = alignedNow.ToString("dd.MM.yyyy");
     }
 
     public async Task InitializeAsync(int bankaId)
@@ -137,13 +152,57 @@ public abstract partial class BankaDetayViewModel : ViewModelBase
             BankaHareket? target = hareket ?? SelectedHareket;
             if (target == null || target.Id == 0) return;
 
+            string evrak = target.EvrakNo ?? "";
+            string baseEvrak = evrak.EndsWith("-SUP") ? evrak.Substring(0, evrak.Length - 4) : evrak;
+            string supEvrak = !string.IsNullOrEmpty(baseEvrak) ? baseEvrak + "-SUP" : "";
+            string refId = target.RefId ?? "";
+            string baseRef = refId.EndsWith("-SUP") ? refId.Substring(0, refId.Length - 4) : refId;
+            string supRef = !string.IsNullOrEmpty(baseRef) ? baseRef + "-SUP" : "";
+
             int deletedCari = 0;
-            if (!string.IsNullOrEmpty(target.EvrakNo))
+            if (!string.IsNullOrEmpty(baseEvrak))
             {
-                deletedCari = await _uow.Cariler.DeleteHareketByEvrakNoAsync(target.EvrakNo);
+                deletedCari += await _uow.Cariler.DeleteHareketByEvrakNoAsync(baseEvrak);
+                if (!string.IsNullOrEmpty(supEvrak))
+                    deletedCari += await _uow.Cariler.DeleteHareketByEvrakNoAsync(supEvrak);
             }
 
-            int deletedRows = await _uow.Bankalar.DeleteHareketAsync(target.Id);
+            var affectedCariIds = new System.Collections.Generic.HashSet<int>();
+            if (target.YonlendirilenCariId.HasValue && target.YonlendirilenCariId.Value > 0)
+                affectedCariIds.Add(target.YonlendirilenCariId.Value);
+
+            var allCariHareketler = await _uow.Cariler.GetAllHareketlerAsync();
+            var matchingCariMoves = allCariHareketler.Where(c => !c.IsDeleted && (
+                (!string.IsNullOrEmpty(baseEvrak) && (string.Equals(c.EvrakNo, baseEvrak, StringComparison.OrdinalIgnoreCase) || string.Equals(c.EvrakNo, supEvrak, StringComparison.OrdinalIgnoreCase))) ||
+                (!string.IsNullOrEmpty(baseRef) && (string.Equals(c.RefId, baseRef, StringComparison.OrdinalIgnoreCase) || string.Equals(c.RefId, supRef, StringComparison.OrdinalIgnoreCase)))
+            )).ToList();
+
+            foreach (var cm in matchingCariMoves)
+            {
+                if (cm.CariId > 0) affectedCariIds.Add(cm.CariId);
+                deletedCari += await _uow.Cariler.DeleteHareketAsync(cm);
+            }
+
+            // İkiz ciro banka hareketini de bul ve sil
+            var allBankalar = await _uow.Bankalar.GetAllHareketlerAsync();
+            var siblings = allBankalar.Where(b => b.Id != target.Id && (
+                (!string.IsNullOrEmpty(baseEvrak) && (b.EvrakNo == baseEvrak || b.EvrakNo == supEvrak)) ||
+                (!string.IsNullOrEmpty(baseRef) && (b.RefId == baseRef || b.RefId == supRef))
+            )).ToList();
+
+            foreach (var s in siblings)
+            {
+                if (s.YonlendirilenCariId.HasValue && s.YonlendirilenCariId.Value > 0)
+                    affectedCariIds.Add(s.YonlendirilenCariId.Value);
+                await _uow.Bankalar.DeleteHareketAsync(s);
+            }
+
+            int deletedRows = await _uow.Bankalar.DeleteHareketAsync(target);
+
+            foreach (var cid in affectedCariIds)
+            {
+                await _uow.Cariler.RecalculateBalanceAsync(cid);
+            }
             
             if (deletedRows > 0 || deletedCari > 0 || target != null)
             {
@@ -236,9 +295,9 @@ public abstract partial class BankaDetayViewModel : ViewModelBase
         var yeniHareket = new BankaHareket
         {
             BankaId = _banka.Id,
-            Tarih = DateTime.Now,
+            Tarih = AlignDateToActiveYear(DateTime.Now),
             IslemTuru = tur.ToUpper() == "TAHSİLAT" ? "GİRİŞ" : "ÇIKIŞ",
-            EvrakNo = "YENİ",
+            EvrakNo = $"BNK-{DateTime.Now:yyyyMMddHHmmssfff}",
             Aciklama = ""
         };
         
@@ -254,8 +313,14 @@ public abstract partial class BankaDetayViewModel : ViewModelBase
         EditingHareket.Tarih = parsedDate;
         EditingHareket.Aciklama = TransactionDescription;
         
-        // Islem türüne göre Giren/Cikan ayarla
-        if (EditingHareket.IslemTuru == "GİRİŞ")
+        // Islem türüne göre Giren/Cikan ayarla (GİRİŞ / Tahsilat / Yatan / Giriş)
+        var turNorm = (EditingHareket.IslemTuru ?? string.Empty).Trim();
+        bool isIncoming = turNorm.Equals("GİRİŞ", StringComparison.OrdinalIgnoreCase) ||
+                          turNorm.Equals("Giriş", StringComparison.OrdinalIgnoreCase) ||
+                          turNorm.Contains("Tahsilat", StringComparison.OrdinalIgnoreCase) ||
+                          turNorm.Contains("Yatan", StringComparison.OrdinalIgnoreCase) ||
+                          turNorm.Contains("Gelen", StringComparison.OrdinalIgnoreCase);
+        if (isIncoming)
         {
             EditingHareket.Giren = TransactionAmount;
             EditingHareket.Cikan = 0;
@@ -266,26 +331,60 @@ public abstract partial class BankaDetayViewModel : ViewModelBase
             EditingHareket.Giren = 0;
         }
         
+        EditingHareket.Tutar = TransactionAmount;
         EditingHareket.CariUnvan = TransactionCariUnvan;
         EditingHareket.DekontPath = TransactionDekontPath;
 
-        // Sync WITH CARI
-        if (!string.IsNullOrEmpty(EditingHareket.EvrakNo))
+        await _uow.Bankalar.SaveHareketAsync(EditingHareket);
+
+        string evrak = (EditingHareket.EvrakNo ?? "").Trim();
+        string baseEvrak = evrak.EndsWith("-SUP", StringComparison.OrdinalIgnoreCase) && evrak.Length > 4 ? evrak[..^4] : evrak;
+        string supEvrak = !string.IsNullOrEmpty(baseEvrak) ? baseEvrak + "-SUP" : "";
+        string refId = (EditingHareket.RefId ?? "").Trim();
+        string baseRef = refId.EndsWith("-SUP", StringComparison.OrdinalIgnoreCase) && refId.Length > 4 ? refId[..^4] : refId;
+        string supRef = !string.IsNullOrEmpty(baseRef) ? baseRef + "-SUP" : "";
+
+        var allBankaMoves = await _uow.Bankalar.GetAllHareketlerAsync();
+        var siblingBankas = allBankaMoves.Where(b => !b.IsDeleted && b.Id != EditingHareket.Id && (
+            (!string.IsNullOrEmpty(baseRef) && (string.Equals(b.RefId, baseRef, StringComparison.OrdinalIgnoreCase) || string.Equals(b.RefId, supRef, StringComparison.OrdinalIgnoreCase))) ||
+            (!string.IsNullOrEmpty(baseEvrak) && (string.Equals(b.EvrakNo, baseEvrak, StringComparison.OrdinalIgnoreCase) || string.Equals(b.EvrakNo, supEvrak, StringComparison.OrdinalIgnoreCase))))).ToList();
+
+        foreach (var sb in siblingBankas)
         {
-            var cariHareket = await _uow.Cariler.GetHareketByEvrakNoAsync(EditingHareket.EvrakNo);
-            if (cariHareket != null)
-            {
-                cariHareket.Tarih = EditingHareket.Tarih;
-                cariHareket.Aciklama = EditingHareket.Aciklama;
-                if (cariHareket.Alacak > 0) cariHareket.Alacak = TransactionAmount;
-                else cariHareket.Borc = TransactionAmount;
-                
-                await _uow.Cariler.SaveHareketAsync(cariHareket);
-                await _uow.Cariler.RecalculateBalanceAsync(cariHareket.CariId);
-            }
+            sb.Tarih = EditingHareket.Tarih;
+            if (sb.Giren > 0) sb.Giren = TransactionAmount;
+            else sb.Cikan = TransactionAmount;
+            sb.Tutar = TransactionAmount;
+            await _uow.Bankalar.SaveHareketAsync(sb);
         }
 
-        await _uow.Bankalar.SaveHareketAsync(EditingHareket);
+        // Bağlı tüm Cari hareketlerini (RefId veya EvrakNo ile) güncelle
+        var affectedCariIds = new System.Collections.Generic.HashSet<int>();
+        var allCariMoves = await _uow.Cariler.GetAllHareketlerAsync();
+        var matchingCariMoves = allCariMoves.Where(c => !c.IsDeleted && (
+            (!string.IsNullOrEmpty(baseRef) && (string.Equals(c.RefId, baseRef, StringComparison.OrdinalIgnoreCase) || string.Equals(c.RefId, supRef, StringComparison.OrdinalIgnoreCase))) ||
+            (!string.IsNullOrEmpty(baseEvrak) && (string.Equals(c.EvrakNo, baseEvrak, StringComparison.OrdinalIgnoreCase) || string.Equals(c.EvrakNo, supEvrak, StringComparison.OrdinalIgnoreCase))))).ToList();
+
+        foreach (var cm in matchingCariMoves)
+        {
+            cm.Tarih = EditingHareket.Tarih;
+            if (siblingBankas.Count == 0 && !string.Equals(cm.IslemTuru, "Tahsilat (Yönlendirme)", StringComparison.OrdinalIgnoreCase) && !string.Equals(cm.IslemTuru, "Ödeme (Yönlendirme)", StringComparison.OrdinalIgnoreCase))
+            {
+                cm.Aciklama = EditingHareket.Aciklama;
+            }
+            if (cm.Alacak > 0) cm.Alacak = TransactionAmount;
+            else cm.Borc = TransactionAmount;
+            cm.KalanBakiye = TransactionAmount;
+
+            await _uow.Cariler.SaveHareketAsync(cm);
+            if (cm.CariId > 0) affectedCariIds.Add(cm.CariId);
+        }
+
+        foreach (var cid in affectedCariIds)
+        {
+            await _uow.Cariler.RecalculateBalanceAsync(cid);
+        }
+
         IsTransactionDialogVisible = false;
         await LoadHareketlerAsync();
         NotifyFinancialDataChanged();
@@ -339,7 +438,7 @@ public abstract partial class BankaDetayViewModel : ViewModelBase
     {
         if (DateTime.TryParseExact(TransactionDateStr, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var dt))
             return dt;
-        return DateTime.Now;
+        return AlignDateToActiveYear(DateTime.Now);
     }
 
 }

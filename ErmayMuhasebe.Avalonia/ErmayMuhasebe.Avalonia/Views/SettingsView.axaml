@@ -26,7 +26,7 @@
                             Classes="SideButton" Background="{DynamicResource SurfaceBrush}" BorderThickness="1.5"
                             Width="52" Height="52" Padding="0"
                             HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
-                        <ic:SymbolIcon Symbol="ArrowLeft" FontSize="24" Foreground="White" />
+                        <ic:SymbolIcon Symbol="ArrowLeft" FontSize="24" Foreground="{DynamicResource TextBrush}" />
                     </Button>
                     
                     <Panel>
@@ -37,16 +37,16 @@
                         </Border>
                         
                         <!-- Category Icon -->
-                        <Border Width="60" Height="60" CornerRadius="18" Background="{Binding CurrentCategory.Color}" Opacity="0.15"
-                                IsVisible="{Binding CurrentCategory, Converter={StaticResource ObjectIsNotNullConverter}}">
+                        <Panel IsVisible="{Binding CurrentCategory, Converter={StaticResource ObjectIsNotNullConverter}}">
+                            <Border Width="60" Height="60" CornerRadius="18" Background="{Binding CurrentCategory.Color}" Opacity="0.15"/>
                             <ic:SymbolIcon Symbol="{Binding CurrentCategory.Icon, Converter={StaticResource SymbolIconConverter}}" 
                                            Foreground="{Binding CurrentCategory.Color}" FontSize="30" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
-                        </Border>
+                        </Panel>
                     </Panel>
 
                     <StackPanel VerticalAlignment="Center" Spacing="2">
                         <TextBlock Text="{Binding CurrentCategory.Title, FallbackValue='Uygulama Ayarları'}" 
-                                   FontSize="34" FontWeight="Black" Foreground="White" LetterSpacing="-0.8"/>
+                                   FontSize="34" FontWeight="Black" Foreground="{DynamicResource TextBrush}" LetterSpacing="-0.8"/>
                         <TextBlock Text="{Binding CurrentCategory.Description, FallbackValue='Sistem yapılandırmasını ve kullanıcı tercihlerini buradan yönetebilirsiniz.'}" 
                                    FontSize="15" Foreground="#94a3b8" FontWeight="Medium"/>
                     </StackPanel>
@@ -153,8 +153,8 @@
                                             
                                             <!-- Main Content -->
                                             <StackPanel Grid.Row="1" Margin="0,15,0,0" Spacing="5">
-                                                <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" Foreground="White" TextWrapping="Wrap"/>
-                                                <TextBlock Text="{Binding Description}" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Description}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
 
                                             <!-- Footer Status -->
@@ -229,7 +229,7 @@
                                 
                                 <Grid ColumnDefinitions="*, *" Margin="0,15,0,0">
                                     <StackPanel Grid.Column="0" Spacing="12">
-                                        <TextBlock Text="Çevrimdışı Mod" FontSize="14" FontWeight="Bold" Foreground="White"/>
+                                        <TextBlock Text="Çevrimdışı Mod" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                         <StackPanel Orientation="Horizontal" Spacing="12">
                                             <ToggleSwitch IsChecked="{Binding IsOfflineMode}" OnContent="" OffContent="" VerticalAlignment="Center"/>
                                             <TextBlock Text="{Binding IsOfflineMode, Converter={StaticResource BoolToRedGreenConverter}}" VerticalAlignment="Center" FontSize="13" Opacity="0.8"/>
@@ -238,7 +238,7 @@
                                     </StackPanel>
                                     
                                     <StackPanel Grid.Column="1" Spacing="12">
-                                        <TextBlock Text="Bakım Modu" FontSize="14" FontWeight="Bold" Foreground="White"/>
+                                        <TextBlock Text="Bakım Modu" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                         <StackPanel Orientation="Horizontal" Spacing="12">
                                             <ToggleSwitch IsChecked="{Binding IsMaintenanceMode}" OnContent="" OffContent="" VerticalAlignment="Center"/>
                                             <TextBlock Text="{Binding IsMaintenanceMode, Converter={StaticResource BoolToRedGreenConverter}}" VerticalAlignment="Center" FontSize="13" Opacity="0.8"/>
@@ -246,9 +246,91 @@
                                         <TextBlock Text="Sadece yönetici girişi ve bakım işlemleri." FontSize="11" Opacity="0.5"/>
                                     </StackPanel>
                                 </Grid>
-                                <TextBlock Text="{Binding BackupStatus}" FontSize="13" Foreground="#9CA3AF" FontWeight="Medium"
+                                <TextBlock Text="{Binding BackupStatus}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" FontWeight="Medium"
                                            Margin="0,10,0,0"
                                            IsVisible="{Binding BackupStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+
+                                <Separator Background="{DynamicResource BorderColor}" Margin="0,12"/>
+
+                                <!-- SUPABASE UYGULAMA İÇİ OTOMATİK GÜNCELLEME KARTI -->
+                                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="22">
+                                    <StackPanel Spacing="14">
+                                        <Grid ColumnDefinitions="*, Auto" ColumnSpacing="16">
+                                            <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <ic:SymbolIcon Symbol="ArrowDownload" FontSize="20" Foreground="#10B981"/>
+                                                    <TextBlock Text="Uygulama Güncelleme (Supabase)" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding UpdateStatusText}" FontSize="13" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <Button Command="{Binding CheckForUpdatesCommand}"
+                                                        IsEnabled="{Binding !IsCheckingUpdate}"
+                                                        Background="{DynamicResource PanelBrush}"
+                                                        BorderBrush="{DynamicResource BorderColor}"
+                                                        BorderThickness="1.5"
+                                                        Height="42"
+                                                        Padding="16,0"
+                                                        CornerRadius="10"
+                                                        VerticalContentAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                        <ic:SymbolIcon Symbol="ArrowSync" FontSize="16" Foreground="#38BDF8"/>
+                                                        <TextBlock Text="Güncellemeleri Denetle" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Button>
+
+                                                <Button Command="{Binding InstallUpdateCommand}"
+                                                        IsVisible="{Binding IsUpdateAvailable}"
+                                                        IsEnabled="{Binding CanInstallUpdate}"
+                                                        Background="#10B981"
+                                                        Foreground="White"
+                                                        Height="42"
+                                                        Padding="16,0"
+                                                        CornerRadius="10"
+                                                        VerticalContentAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                        <ic:SymbolIcon Symbol="ArrowDownload" FontSize="16" Foreground="White"/>
+                                                        <TextBlock Text="Şimdi Güncelle ve Yeniden Başlat" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Uyumluluk / Şema Uyarısı -->
+                                        <Border IsVisible="{Binding UpdateWarningText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                Background="{DynamicResource WarningBannerBgBrush}"
+                                                BorderBrush="#F59E0B"
+                                                BorderThickness="1"
+                                                CornerRadius="10"
+                                                Padding="12">
+                                            <TextBlock Text="{Binding UpdateWarningText}" FontSize="12" Foreground="{DynamicResource WarningBannerFgBrush}" TextWrapping="Wrap"/>
+                                        </Border>
+
+                                        <!-- Yeni Sürüm Detayları -->
+                                        <Border IsVisible="{Binding IsUpdateAvailable}"
+                                                Background="rgba(16, 185, 129, 0.10)"
+                                                BorderBrush="#10B981"
+                                                BorderThickness="1"
+                                                CornerRadius="10"
+                                                Padding="14">
+                                            <StackPanel Spacing="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                                    <TextBlock Text="{Binding AvailableUpdateVersion}" FontSize="14" FontWeight="Black" Foreground="#10B981"/>
+                                                    <TextBlock Text="•" Foreground="#64748B"/>
+                                                    <TextBlock Text="{Binding AvailableUpdateSize}" FontSize="13" FontWeight="SemiBold" Foreground="#38BDF8"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding AvailableUpdateNotes}" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- İndirme İlerleme Çubuğu -->
+                                        <StackPanel Spacing="6" IsVisible="{Binding IsDownloadingUpdate}">
+                                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding UpdateDownloadPercent}" Height="8" Foreground="#10B981" Background="{DynamicResource SubtleSurfaceBrush}"/>
+                                            <TextBlock Text="{Binding UpdateDownloadStatus}" FontSize="12" Foreground="#38BDF8" FontWeight="SemiBold"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Border>
 
@@ -260,7 +342,7 @@
                                 <!-- Section Title -->
                                 <StackPanel Orientation="Horizontal" Spacing="12">
                                     <ic:SymbolIcon Symbol="CalendarClock" FontSize="24" Foreground="#10B981"/> 
-                                    <TextBlock Text="Mali Yıl ve Dönem İşlemleri" FontSize="20" FontWeight="Bold" Foreground="White"/>
+                                    <TextBlock Text="Mali Yıl ve Dönem İşlemleri" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                 </StackPanel>
 
                                 <!-- KART 1: Çalışma Yılı Yönetimi & Bakiye Yansıtma -->
@@ -298,7 +380,7 @@
                                                     </StackPanel>
                                                 </Button>
 
-                                                <Button Command="{Binding DeleteYearCommand}" Classes="Danger" Height="36" Width="95" Padding="0" CornerRadius="8" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                <Button Command="{Binding DeleteYearCommand}" Classes="Danger" Height="36" MinWidth="95" Padding="12,0" CornerRadius="8" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                         ToolTip.Tip="Seçili mali yılı sil (Aktif yıl silinemez)">
                                                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                         <ic:SymbolIcon Symbol="Delete" FontSize="15" VerticalAlignment="Center"/>
@@ -309,7 +391,7 @@
 
                                             <!-- Sağ Kısım: Sonraki Yıla Bakiye Yansıt (Düzgün Hizalı, Asla Genişlemez) -->
                                             <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                <Button Command="{Binding ReflectBalancesForwardCommand}" Classes="Warning" Height="36" Width="210" Padding="0" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                <Button Command="{Binding ReflectBalancesForwardCommand}" Classes="Warning" Height="36" MinWidth="230" Padding="14,0" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                         ToolTip.Tip="Bu yılda yapılan cari, stok ve kasa düzeltmelerini sonraki yılın açılış bakiyelerine aktarır">
                                                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                         <ic:SymbolIcon Symbol="ArrowSync" FontSize="15" Foreground="#FF8C00" VerticalAlignment="Center"/>
@@ -346,7 +428,7 @@
                                                 <StackPanel Spacing="8">
                                                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                         <ic:SymbolIcon Symbol="ArrowExit" FontSize="16" Foreground="#94A3B8"/>
-                                                        <TextBlock Text="Kaynak (Eski) Mali Yıl" FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                                        <TextBlock Text="Kaynak (Eski) Mali Yıl" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                                     </StackPanel>
                                                     <ComboBox ItemsSource="{Binding AvailableYears}" SelectedItem="{Binding RolloverSourceYear}" HorizontalAlignment="Stretch" Height="38"/>
                                                     <TextBlock Text="Kapanış bakiyelerinin okunacağı kaynak yıl" FontSize="11" Foreground="#64748B"/>
@@ -354,7 +436,7 @@
                                             </Border>
 
                                             <!-- Merkez Geçiş Oku -->
-                                            <Border Grid.Column="1" Width="42" Height="42" CornerRadius="21" Background="#1E293B" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" Margin="16,0" VerticalAlignment="Center">
+                                            <Border Grid.Column="1" Width="42" Height="42" CornerRadius="21" Background="{DynamicResource ControlSurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" Margin="16,0" VerticalAlignment="Center">
                                                 <ic:SymbolIcon Symbol="ArrowRight" FontSize="20" Foreground="#10B981" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
 
@@ -363,7 +445,7 @@
                                                 <StackPanel Spacing="8">
                                                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                         <ic:SymbolIcon Symbol="AddCircle" FontSize="16" Foreground="#10B981"/>
-                                                        <TextBlock Text="Hedef (Yeni) Mali Yıl" FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                                        <TextBlock Text="Hedef (Yeni) Mali Yıl" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                                     </StackPanel>
                                                     <NumericUpDown Value="{Binding RolloverTargetYear}" Minimum="2020" Maximum="2040" FormatString="0000" HorizontalAlignment="Stretch" Height="38"/>
                                                     <TextBlock Text="Açılış bakiyelerinin aktarılacağı yeni çalışma yılı" FontSize="11" Foreground="#64748B"/>
@@ -376,7 +458,7 @@
                                             <StackPanel Spacing="14">
                                                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                                     <ic:SymbolIcon Symbol="CheckmarkStarburst" FontSize="18" Foreground="#38BDF8"/>
-                                                    <TextBlock Text="Devredilecek Modüller ve Bakiyeler" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Devredilecek Modüller ve Bakiyeler" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                                 <Grid ColumnDefinitions="*, *" RowDefinitions="Auto, Auto, Auto" RowSpacing="14" ColumnSpacing="24">
                                                     <CheckBox Grid.Row="0" Grid.Column="0" IsChecked="{Binding RolloverCariler}">
@@ -431,7 +513,7 @@
                                             <!-- Otomatik Bakiye Yansıtma -->
                                             <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="14">
                                                 <StackPanel Spacing="8">
-                                                    <TextBlock Text="Eski Yılda Düzenlemede Otomatik Yansıt" FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                                    <TextBlock Text="Eski Yılda Düzenlemede Otomatik Yansıt" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                                     <StackPanel Orientation="Horizontal" Spacing="12">
                                                         <ToggleSwitch IsChecked="{Binding AutoReflectBalancesOnChange}" OnContent="" OffContent="" VerticalAlignment="Center"/>
                                                         <TextBlock Text="{Binding AutoReflectBalancesOnChange, Converter={StaticResource BoolToRedGreenConverter}}" VerticalAlignment="Center" FontSize="13" Opacity="0.8"/>
@@ -443,7 +525,7 @@
                                             <!-- Bakiyesiz Cariler -->
                                             <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="14">
                                                 <StackPanel Spacing="8">
-                                                    <TextBlock Text="Bakiyesiz Carileri Devretme" FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                                    <TextBlock Text="Bakiyesiz Carileri Devretme" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                                     <StackPanel Orientation="Horizontal" Spacing="12">
                                                         <ToggleSwitch IsChecked="{Binding RolloverExcludeZeroBalances}" OnContent="" OffContent="" VerticalAlignment="Center"/>
                                                         <TextBlock Text="{Binding RolloverExcludeZeroBalances, Converter={StaticResource BoolToRedGreenConverter}}" VerticalAlignment="Center" FontSize="13" Opacity="0.8"/>
@@ -455,7 +537,7 @@
                                             <!-- Sıfır Stoklu Ürünler -->
                                             <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="14">
                                                 <StackPanel Spacing="8">
-                                                    <TextBlock Text="Tükenen (0 Adet) Stok Kartları" FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                                    <TextBlock Text="Tükenen (0 Adet) Stok Kartları" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                                     <StackPanel Orientation="Horizontal" Spacing="12">
                                                         <ToggleSwitch IsChecked="{Binding RolloverTransferZeroStock}" OnContent="" OffContent="" VerticalAlignment="Center"/>
                                                         <TextBlock Text="{Binding RolloverTransferZeroStock, Converter={StaticResource BoolToRedGreenConverter}}" VerticalAlignment="Center" FontSize="13" Opacity="0.8"/>
@@ -467,7 +549,7 @@
                                             <!-- Devir Fişi Şablonu -->
                                             <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="14">
                                                 <StackPanel Spacing="8">
-                                                    <TextBlock Text="Devir Fişi Açıklama Şablonu" FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                                    <TextBlock Text="Devir Fişi Açıklama Şablonu" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                                     <TextBox Text="{Binding RolloverDevirFisiTemplate}" Height="36" VerticalContentAlignment="Center"/>
                                                     <TextBlock Text="Yeni yılda oluşturulacak açılış fişlerinin standart açıklaması." FontSize="11" Opacity="0.6" TextWrapping="Wrap"/>
                                                 </StackPanel>
@@ -485,7 +567,7 @@
                                             <!-- Başlangıç Yılı -->
                                             <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="14">
                                                 <StackPanel Spacing="8">
-                                                    <TextBlock Text="Başlangıç Yılı" FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                                    <TextBlock Text="Başlangıç Yılı" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
                                                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left">
                                                         <NumericUpDown Minimum="2000" Maximum="2100" Value="{Binding StartingYear}" Height="36" Width="120"/>
                                                         <Button Content="Kaydet" Command="{Binding SaveStartingYearCommand}" Classes="Success" Height="36" Width="100" CornerRadius="6"/>
@@ -590,10 +672,10 @@
                             <StackPanel Spacing="25" MaxWidth="1000" HorizontalAlignment="Left">
                                 
                                 <!-- KART 1: Kişisel Bilgiler & Güvenlik Özeti -->
-                                <Border Background="rgba(255, 255, 255, 0.02)" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="20" Width="800" HorizontalAlignment="Left">
+                                <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="20" MaxWidth="850" HorizontalAlignment="Stretch">
                                     <Grid ColumnDefinitions="*, Auto">
                                         <StackPanel Grid.Column="0" Spacing="5" VerticalAlignment="Center">
-                                            <TextBlock Text="Hesap ve Güvenlik Yönetimi" FontSize="18" FontWeight="Black" Foreground="White"/>
+                                            <TextBlock Text="Hesap ve Güvenlik Yönetimi" FontSize="18" FontWeight="Black" Foreground="{DynamicResource TextBrush}"/>
                                             <TextBlock Text="Hesabınızın kullanıcı adı ve şifre durumunu güvenlik onay şifrenizle yönetin." FontSize="12" Foreground="#94a3b8"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -611,7 +693,7 @@
                                 </Border>
 
                                 <!-- Kullanıcı Seçimi Paneli -->
-                                <Border Background="rgba(255, 255, 255, 0.01)" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="20" Width="800" HorizontalAlignment="Left">
+                                <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="20" MaxWidth="850" HorizontalAlignment="Stretch">
                                     <StackPanel Spacing="10">
                                         <TextBlock Text="İşlem Yapılacak Kullanıcı Hesabı" FontSize="13" FontWeight="Bold" Opacity="0.8"/>
                                         <Grid ColumnDefinitions="*, Auto">
@@ -637,13 +719,13 @@
                                 <Grid ColumnDefinitions="*, 20, *" Width="800" HorizontalAlignment="Left">
                                     
                                     <!-- Sol Sütun: Kullanıcı Adı Değiştirme -->
-                                    <Border Grid.Column="0" Background="rgba(255, 255, 255, 0.01)" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="20">
+                                    <Border Grid.Column="0" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="20">
                                         <StackPanel Spacing="15">
                                             <StackPanel Orientation="Horizontal" Spacing="10">
                                                 <Border Width="30" Height="30" CornerRadius="8" Background="rgba(59, 130, 246, 0.15)">
                                                     <ic:SymbolIcon Symbol="Person" FontSize="15" Foreground="#3B82F6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
-                                                <TextBlock Text="Kullanıcı Adını Değiştir" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Kullanıcı Adını Değiştir" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                                             </StackPanel>
                                             <Separator Background="{DynamicResource BorderColor}" Margin="0,2"/>
                                             <StackPanel Spacing="5">
@@ -659,7 +741,7 @@
                                     </Border>
 
                                     <!-- Sağ Sütun: Şifre Değiştirme -->
-                                    <Border Grid.Column="2" Background="rgba(255, 255, 255, 0.01)" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="20">
+                                    <Border Grid.Column="2" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="16" Padding="20">
                                         <Panel>
                                             <!-- Şifre Giriş Formu -->
                                             <StackPanel Spacing="15" IsVisible="{Binding !IsWaitingForTelegramApproval}">
@@ -667,7 +749,7 @@
                                                     <Border Width="30" Height="30" CornerRadius="8" Background="rgba(244, 63, 94, 0.15)">
                                                         <ic:SymbolIcon Symbol="ShieldLock" FontSize="15" Foreground="#F43F5E" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                     </Border>
-                                                    <TextBlock Text="Şifreyi Güncelle" FontSize="14" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Şifreyi Güncelle" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                                 <Separator Background="{DynamicResource BorderColor}" Margin="0,2"/>
                                                 <StackPanel Spacing="5">
@@ -687,18 +769,18 @@
                                                     <ic:SymbolIcon Symbol="Send" FontSize="20" Foreground="#3B82F6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Border>
                                                 <StackPanel Spacing="3" HorizontalAlignment="Center">
-                                                    <TextBlock Text="Telegram Onayı Bekleniyor" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
+                                                    <TextBlock Text="Telegram Onayı Bekleniyor" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
                                                     <TextBlock Text="{Binding TelegramApprovalStatusText}" FontSize="10" Foreground="#94a3b8" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"/>
                                                 </StackPanel>
                                                 <ProgressBar IsIndeterminate="True" Height="2" Foreground="#3B82F6" Width="120" HorizontalAlignment="Center" CornerRadius="1"/>
-                                                <Button Command="{Binding StopTelegramApprovalCommand}" Content="İptal Et" Classes="Warning" Height="30" CornerRadius="6" HorizontalAlignment="Center" Padding="12,0"/>
+                                                <Button Command="{Binding StopTelegramApprovalCommand}" Content="İptal Et" Classes="Warning" Height="32" CornerRadius="8" HorizontalAlignment="Center" Padding="12,0"/>
                                             </StackPanel>
                                         </Panel>
                                     </Border>
                                 </Grid>
 
                                 <!-- KART 3: Şifre Kurtarma Paneli (Expander İçinde) -->
-                                <Expander Header="Şifremi Unuttum / Kurtarma Seçenekleri" Width="800" HorizontalAlignment="Left" CornerRadius="12" BorderBrush="{DynamicResource BorderColor}" Background="rgba(255, 255, 255, 0.01)" Padding="15">
+                                <Expander Header="Şifremi Unuttum / Kurtarma Seçenekleri" MaxWidth="850" HorizontalAlignment="Stretch" CornerRadius="12" BorderBrush="{DynamicResource BorderColor}" Background="{DynamicResource SubtleSurfaceBrush}" Padding="15">
                                     <StackPanel Spacing="15">
                                         <TextBlock Text="Kullanıcı adınızı veya kayıtlı e-posta adresinizi girip E-posta veya Telegram ile 6 haneli doğrulama kodu talep edebilirsiniz." FontSize="12" Foreground="#94a3b8" TextWrapping="Wrap"/>
                                         <TextBox Text="{Binding ResetUsername}" Watermark="Kullanıcı Adı veya E-posta" Height="45" CornerRadius="10"/>
@@ -726,7 +808,7 @@
                                 </Expander>
 
                                 <!-- KART 4: Sistem Kullanıcıları ve Yetkilendirme (Yalnızca Admin) -->
-                                <Expander Header="Yönetici Paneli: Sistem Kullanıcıları ve Personel Yetkilendirme" IsVisible="{Binding IsAdmin}" Width="800" HorizontalAlignment="Left" CornerRadius="12" BorderBrush="{DynamicResource BorderColor}" Background="rgba(255, 255, 255, 0.01)" Padding="15">
+                                <Expander Header="Yönetici Paneli: Sistem Kullanıcıları ve Personel Yetkilendirme" IsVisible="{Binding IsAdmin}" MaxWidth="850" HorizontalAlignment="Stretch" CornerRadius="12" BorderBrush="{DynamicResource BorderColor}" Background="{DynamicResource SubtleSurfaceBrush}" Padding="15">
                                     <StackPanel Spacing="20">
                                         <!-- Yeni Kullanıcı Tanımlama Formu -->
                                         <TextBlock Text="Yeni Kullanıcı Tanımla" FontSize="13" FontWeight="Bold" Opacity="0.8"/>
@@ -780,17 +862,17 @@
                                         <ListBox ItemsSource="{Binding UsersList}" Background="Transparent" BorderThickness="0" MaxHeight="350">
                                             <ListBox.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border Background="rgba(255, 255, 255, 0.01)" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="15" Margin="0,0,0,10">
+                                                    <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="15" Margin="0,0,0,10">
                                                         <StackPanel Spacing="10">
                                                             <Grid ColumnDefinitions="*, Auto">
                                                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
-                                                                    <TextBlock Text="{Binding Username}" FontWeight="Bold" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                                                    <TextBlock Text="{Binding Username}" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                                                                     <Border Background="rgba(244, 63, 94, 0.1)" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
                                                                         <TextBlock Text="{Binding Role}" Foreground="#F43F5E" FontWeight="Bold" FontSize="9"/>
                                                                     </Border>
                                                                 </StackPanel>
                                                                 <Button Grid.Column="1" Command="{Binding $parent[UserControl].DataContext.DeleteUserCommand}" CommandParameter="{Binding}" Classes="Danger" Width="30" Height="30" CornerRadius="6" Padding="0">
-                                                                    <ic:SymbolIcon Symbol="Delete" FontSize="13" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                    <ic:SymbolIcon Symbol="Delete" FontSize="13" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                                 </Button>
                                                             </Grid>
                                                             <Grid ColumnDefinitions="*, 15, *">
@@ -812,11 +894,33 @@
                                                 </DataTemplate>
                                             </ListBox.ItemTemplate>
                                         </ListBox>
+
+                                        <!-- Kullanıcı Şifre Değiştirme Doğrulama Paneli -->
+                                        <Border IsVisible="{Binding ShowUserPasswordVerificationPanel}"
+                                                Background="rgba(245, 158, 11, 0.08)" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="12" Padding="15">
+                                            <StackPanel Spacing="12">
+                                                <Grid ColumnDefinitions="*, Auto">
+                                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                        <TextBlock Text="Kullanıcı Şifre Sıfırlama Doğrulaması" FontSize="13" FontWeight="Bold" Foreground="#F59E0B"/>
+                                                        <TextBlock Text="{Binding PendingPasswordUsername, StringFormat='Hedef Kullanıcı: {0}'}" FontSize="12" Foreground="#94a3b8"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Command="{Binding ToggleUserPasswordVerificationPanelCommand}" Content="Kapat" Classes="Secondary" Height="32" CornerRadius="8" Padding="12,0" VerticalAlignment="Center"/>
+                                                </Grid>
+                                                <Grid ColumnDefinitions="*, *" ColumnSpacing="15">
+                                                    <Button Grid.Column="0" Command="{Binding SendUserPasswordCodeViaEmailCommand}" Content="E-posta ile Kod Gönder" Classes="Info" Height="42" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding !IsBusy}"/>
+                                                    <Button Grid.Column="1" Command="{Binding SendUserPasswordCodeViaTelegramCommand}" Content="Telegram ile Kod Gönder" Classes="Primary" Height="42" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding !IsBusy}"/>
+                                                </Grid>
+                                                <StackPanel Spacing="12" IsVisible="{Binding IsUserPasswordCodeSent}">
+                                                    <TextBox Text="{Binding UserPasswordVerificationCode, Mode=TwoWay}" Watermark="6 Haneli Doğrulama Kodu" Height="45" CornerRadius="10"/>
+                                                    <Button Command="{Binding ConfirmUserPasswordChangeCommand}" Content="Doğrula ve Geçici Şifre Gönder" Classes="Danger" Height="42" CornerRadius="10" HorizontalAlignment="Right" Padding="20,0" IsEnabled="{Binding !IsBusy}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </Expander>
 
                                 <!-- KART 5: Fabrika Ayarları Sıfırlama (Yalnızca Admin) -->
-                                <Expander Header="Yönetici Paneli: Fabrika Ayarları ve Sıfırlama Yetkisi" IsVisible="{Binding IsAdmin}" Width="800" HorizontalAlignment="Left" CornerRadius="12" BorderBrush="{DynamicResource BorderColor}" Background="rgba(255, 255, 255, 0.01)" Padding="15">
+                                <Expander Header="Yönetici Paneli: Fabrika Ayarları ve Sıfırlama Yetkisi" IsVisible="{Binding IsAdmin}" MaxWidth="850" HorizontalAlignment="Stretch" CornerRadius="12" BorderBrush="{DynamicResource BorderColor}" Background="{DynamicResource SubtleSurfaceBrush}" Padding="15">
                                     <StackPanel Spacing="15">
                                         <TextBlock Text="Sistemi tamamen sıfırlamak için onay şifresini girin:" FontSize="12" Foreground="#94a3b8"/>
                                         <TextBox PasswordChar="*" Text="{Binding AdminFactoryResetPassword}" Watermark="Onay Şifresi" Height="45" CornerRadius="10"/>
@@ -829,7 +933,10 @@
                                         <!-- Kurtarma Doğrulama -->
                                         <StackPanel Spacing="12" IsVisible="{Binding ShowFactoryResetVerificationPanel}">
                                             <Separator Background="{DynamicResource BorderColor}" Margin="0,5"/>
-                                            <Button Command="{Binding SendFactoryResetCodeViaEmailCommand}" Content="E-posta ile Kurtarma Kodu Gönder" Classes="Info" Height="42" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                                            <Grid ColumnDefinitions="*, *" ColumnSpacing="15">
+                                                <Button Grid.Column="0" Command="{Binding SendFactoryResetCodeViaEmailCommand}" Content="E-posta ile Kurtarma Kodu Gönder" Classes="Info" Height="42" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding !IsBusy}"/>
+                                                <Button Grid.Column="1" Command="{Binding SendFactoryResetCodeViaTelegramCommand}" Content="Telegram ile Kurtarma Kodu Gönder" Classes="Primary" Height="42" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding !IsBusy}"/>
+                                            </Grid>
                                             
                                             <StackPanel Spacing="12" IsVisible="{Binding IsFactoryResetCodeSent}">
                                                 <TextBox Text="{Binding FactoryResetVerificationCode}" Watermark="Doğrulama Kodu" Height="45" CornerRadius="10"/>
@@ -867,7 +974,7 @@
                                             <Border Grid.Column="1" Background="rgba(34, 197, 94, 0.15)" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="20" Padding="12,6" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                     <Border Width="8" Height="8" CornerRadius="4" Background="#22C55E" VerticalAlignment="Center"/>
-                                                    <TextBlock Text="SİSTEM ÇEKİRDEĞİNE KİLİTLİ" FontSize="11" FontWeight="Bold" Foreground="#4ADE80" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="SİSTEM ÇEKİRDEĞİNE KİLİTLİ" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PositiveTextBrush}" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Border>
                                         </Grid>
@@ -897,6 +1004,35 @@
                                     </StackPanel>
                                 </Border>
 
+                                <!-- 1.1 CİHAZ VE SENKRONİZASYON DURUMU -->
+                                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="14" Padding="20">
+                                    <StackPanel Spacing="14">
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <ic:SymbolIcon Symbol="Laptop" FontSize="18" Foreground="#60A5FA"/>
+                                            <TextBlock Text="Cihaz Kimliği ve Senkronizasyon Durumu" FontSize="15" FontWeight="Bold" Foreground="#60A5FA"/>
+                                        </StackPanel>
+
+                                        <Grid ColumnDefinitions="*, *" ColumnSpacing="15">
+                                            <!-- Cihaz Seçimi -->
+                                            <StackPanel Grid.Column="0" Spacing="6">
+                                                <TextBlock Text="Bu Bilgisayarın Rolü" FontSize="13" FontWeight="SemiBold" Opacity="0.8"/>
+                                                <ComboBox ItemsSource="{Binding DeviceRoleList}" SelectedItem="{Binding SelectedDeviceRole}" 
+                                                          HorizontalAlignment="Stretch" Height="46" CornerRadius="10"/>
+                                                <TextBlock Text="Kayıt ID çakışmalarını önlemek için her bilgisayara ayrı numara havuzu atanır." FontSize="11" Foreground="#94a3b8"/>
+                                            </StackPanel>
+
+                                            <!-- Senkron Zamanı & Durum -->
+                                            <StackPanel Grid.Column="1" Spacing="6">
+                                                <TextBlock Text="Son Başarılı Senkronizasyon" FontSize="13" FontWeight="SemiBold" Opacity="0.8"/>
+                                                <Border Background="{DynamicResource BackgroundBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="10" Padding="12" Height="46">
+                                                    <TextBlock Text="{Binding LastSyncTimeString, StringFormat='Son Eşitleme: {0}'}" FontSize="13" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <TextBlock Text="Değişiklikler arka planda otomatik olarak bulutla eşitlenir." FontSize="11" Foreground="#94a3b8"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
                                 <!-- 2. GOOGLE CLOUD & QUESTPDF API -->
                                 <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="14" Padding="20">
                                     <StackPanel Spacing="16">
@@ -908,7 +1044,7 @@
 
                                         <StackPanel Spacing="6">
                                             <TextBlock Text="QuestPDF Bulut Servis URL'si" FontSize="13" FontWeight="SemiBold" Opacity="0.8"/>
-                                            <TextBox Text="{Binding CloudPdfApiUrl}" Watermark="https://ermay-pdf-api-390930978984.europe-west1.run.app" Height="46" CornerRadius="10"/>
+                                            <TextBox Text="{Binding CloudPdfApiUrl}" Watermark="https://pdf-api.ornek.com" Height="46" CornerRadius="10"/>
                                         </StackPanel>
 
                                         <StackPanel Spacing="6">
@@ -952,149 +1088,125 @@
                             </StackPanel>
                         </Border>
  
-                        <!-- Section: Theme Selection -->
-                        <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="20" Padding="30" IsVisible="{Binding CurrentCategory.Id, Converter={StaticResource StringEqualsConverter}, ConverterParameter='theme'}">
-                            <StackPanel Spacing="25" MaxWidth="1000" HorizontalAlignment="Left">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <ic:SymbolIcon Symbol="Color" FontSize="24" Foreground="#3b82f6"/> 
-                                    <TextBlock Text="Arayüz Tasarımı ve Temalar" FontSize="20" FontWeight="Bold"/>
-                                </StackPanel>
-                                
-                                <TextBlock Text="Uygulama Görünümü Seçin" FontSize="16" FontWeight="SemiBold" Foreground="#9CA3AF" Margin="0,10,0,0"/>
-                                
-                                <Grid ColumnDefinitions="*, *" RowDefinitions="Auto, Auto, Auto" ColumnSpacing="20" RowSpacing="20">
-                                    <!-- 1. Modern SaaS (Mevcut Standart Tasarım) -->
-                                    <Button Grid.Row="0" Grid.Column="0" Command="{Binding SetThemeCommand}" CommandParameter="ModernSaaS"
-                                            Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch">
-                                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{Binding SelectedTheme, Converter={StaticResource StringEqualsConverter}, ConverterParameter='ModernSaaS', Converter={StaticResource BoolToBlueBrushConverter}}" BorderThickness="2" CornerRadius="16" Padding="20">
-                                            <StackPanel Spacing="10" HorizontalAlignment="Center">
-                                                <Border Width="160" Height="80" Background="#0A0A0A" CornerRadius="8" BorderBrush="#1FFFFFFF" BorderThickness="1">
-                                                    <Grid ColumnDefinitions="30, *">
-                                                        <Border Grid.Column="0" Background="#0F0F0F" BorderBrush="#1FFFFFFF" BorderThickness="0,0,1,0"/>
-                                                        <StackPanel Grid.Column="1" Margin="10" Spacing="5">
-                                                            <Border Width="30" Height="5" Background="#0061FF" CornerRadius="2" HorizontalAlignment="Left"/>
-                                                            <Border Height="30" Background="#161616" CornerRadius="4"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                                <TextBlock Text="Standart (Orijinal)" FontWeight="Black" FontSize="16" HorizontalAlignment="Center"/>
-                                                <TextBlock Text="Mevcut klasik tasarım ve nötr koyu mod." FontSize="11" Foreground="#94a3b8" HorizontalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Button>
-
-                                    <!-- 2. Obsidian Glow (Konsept 1: Ultra Modern Koyu Lüks) -->
-                                    <Button Grid.Row="0" Grid.Column="1" Command="{Binding SetThemeCommand}" CommandParameter="ObsidianGlow"
-                                            Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch">
-                                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{Binding SelectedTheme, Converter={StaticResource StringEqualsConverter}, ConverterParameter='ObsidianGlow', Converter={StaticResource BoolToBlueBrushConverter}}" BorderThickness="2" CornerRadius="16" Padding="20">
-                                            <StackPanel Spacing="10" HorizontalAlignment="Center">
-                                                <Border Width="160" Height="80" Background="#0D1117" CornerRadius="8" BorderBrush="#3300E5FF" BorderThickness="1">
-                                                    <Grid ColumnDefinitions="30, *">
-                                                        <Border Grid.Column="0" Background="#080B10" BorderBrush="#2000E5FF" BorderThickness="0,0,1,0"/>
-                                                        <StackPanel Grid.Column="1" Margin="10" Spacing="5">
-                                                            <Border Width="35" Height="5" Background="#00E5FF" CornerRadius="2" HorizontalAlignment="Left"/>
-                                                            <Border Height="30" Background="#161B22" CornerRadius="4" BorderBrush="#2000E5FF" BorderThickness="1"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                                <TextBlock Text="Obsidian Glow" FontWeight="Black" FontSize="16" Foreground="#00E5FF" HorizontalAlignment="Center"/>
-                                                <TextBlock Text="Koyu obsidyen, neon turkuaz &amp; çivit lüksü." FontSize="11" Foreground="#94a3b8" HorizontalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Button>
-
-                                    <!-- 3. Cupertino Frosted Glass (Konsept 2: Apple macOS Akrilik Cam) -->
-                                    <Button Grid.Row="1" Grid.Column="0" Command="{Binding SetThemeCommand}" CommandParameter="CupertinoGlass"
-                                            Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch">
-                                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{Binding SelectedTheme, Converter={StaticResource StringEqualsConverter}, ConverterParameter='CupertinoGlass', Converter={StaticResource BoolToBlueBrushConverter}}" BorderThickness="2" CornerRadius="16" Padding="20">
-                                            <StackPanel Spacing="10" HorizontalAlignment="Center">
-                                                <Border Width="160" Height="80" Background="#0F172A" CornerRadius="8" BorderBrush="#3838BDF8" BorderThickness="1">
-                                                    <Grid ColumnDefinitions="30, *">
-                                                        <Border Grid.Column="0" Background="#0A101D" BorderBrush="#2538BDF8" BorderThickness="0,0,1,0"/>
-                                                        <StackPanel Grid.Column="1" Margin="10" Spacing="5">
-                                                            <Border Width="30" Height="5" Background="#0A84FF" CornerRadius="2" HorizontalAlignment="Left"/>
-                                                            <Border Height="30" Background="#1E293B" CornerRadius="6" BorderBrush="#2538BDF8" BorderThickness="1"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                                <TextBlock Text="Cupertino Glass" FontWeight="Black" FontSize="16" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-                                                <TextBlock Text="Apple macOS buzlu akrilik cam &amp; safir mavi." FontSize="11" Foreground="#94a3b8" HorizontalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Button>
-
-                                    <!-- 4. IDE Professional Theme -->
-                                    <Button Grid.Row="1" Grid.Column="1" Command="{Binding SetThemeCommand}" CommandParameter="IDEProfessional"
-                                            Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch">
-                                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{Binding SelectedTheme, Converter={StaticResource StringEqualsConverter}, ConverterParameter='IDEProfessional', Converter={StaticResource BoolToBlueBrushConverter}}" BorderThickness="2" CornerRadius="16" Padding="20">
-                                            <StackPanel Spacing="10" HorizontalAlignment="Center">
-                                                <Border Width="160" Height="80" Background="#1E1E1E" CornerRadius="8" BorderBrush="#25FFFFFF" BorderThickness="1">
-                                                    <Grid ColumnDefinitions="30, *">
-                                                        <Border Grid.Column="0" Background="#333333" BorderBrush="#25FFFFFF" BorderThickness="0,0,1,0"/>
-                                                        <StackPanel Grid.Column="1" Margin="10" Spacing="5">
-                                                            <Border Width="20" Height="5" Background="#007ACC" CornerRadius="1" HorizontalAlignment="Left"/>
-                                                            <Border Height="30" Background="#252526" CornerRadius="0"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                                <TextBlock Text="IDE Profesyonel" FontWeight="Black" FontSize="16" HorizontalAlignment="Center"/>
-                                                <TextBlock Text="Teknik ve odaklanmış VS Code yapısı." FontSize="11" Foreground="#94a3b8" HorizontalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Button>
-
-                                    <!-- 5. Pane (Liquid Glass Workspace) -->
-                                    <Button Grid.Row="2" Grid.Column="0" Command="{Binding SetThemeCommand}" CommandParameter="Pane"
-                                            Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch">
-                                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{Binding SelectedTheme, Converter={StaticResource StringEqualsConverter}, ConverterParameter='Pane', Converter={StaticResource BoolToBlueBrushConverter}}" BorderThickness="2" CornerRadius="16" Padding="20">
-                                            <StackPanel Spacing="10" HorizontalAlignment="Center">
-                                                <Border Width="160" Height="80" Background="#090D18" CornerRadius="10" BorderBrush="#503B82F6" BorderThickness="1">
-                                                    <Grid ColumnDefinitions="34, *">
-                                                        <Border Grid.Column="0" Background="#70141E32" CornerRadius="10,0,0,10" BorderBrush="#303B82F6" BorderThickness="0,0,1,0">
-                                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
-                                                                <Border Width="16" Height="16" Background="#403B82F6" CornerRadius="8"/>
-                                                                <Border Width="14" Height="3" Background="#60A5FA" CornerRadius="1.5"/>
-                                                            </StackPanel>
-                                                        </Border>
-                                                        <StackPanel Grid.Column="1" Margin="10" Spacing="5">
-                                                            <Border Width="45" Height="6" Background="#353B82F6" CornerRadius="3" BorderBrush="#4060A5FA" BorderThickness="0.8" HorizontalAlignment="Left"/>
-                                                            <Border Height="32" Background="#8018243A" CornerRadius="8" BorderBrush="#3060A5FA" BorderThickness="1"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                                <TextBlock Text="Pane (Liquid Glass)" FontWeight="Black" FontSize="16" Foreground="#60A5FA" HorizontalAlignment="Center"/>
-                                                <TextBlock Text="Yarı saydam sıvı cam, ambient wallpaper &amp; hızlı arama çubuğu." FontSize="11" Foreground="#94a3b8" HorizontalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Button>
-
-                                    <!-- 6. Rivet (Black & Neon Fintech) -->
-                                    <Button Grid.Row="2" Grid.Column="1" Command="{Binding SetThemeCommand}" CommandParameter="Rivet"
-                                            Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Stretch">
-                                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{Binding SelectedTheme, Converter={StaticResource StringEqualsConverter}, ConverterParameter='Rivet', Converter={StaticResource BoolToBlueBrushConverter}}" BorderThickness="2" CornerRadius="16" Padding="20">
-                                            <StackPanel Spacing="10" HorizontalAlignment="Center">
-                                                <Border Width="160" Height="80" Background="#050507" CornerRadius="8" BorderBrush="#60D4FF00" BorderThickness="1">
-                                                    <Grid ColumnDefinitions="30, *">
-                                                        <Border Grid.Column="0" Background="#07080C" BorderBrush="#20FFFFFF" BorderThickness="0,0,1,0">
-                                                            <Border Width="3" Height="16" Background="#D4FF00" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                                                        </Border>
-                                                        <StackPanel Grid.Column="1" Margin="10" Spacing="5">
-                                                            <Border Width="35" Height="5" Background="#D4FF00" CornerRadius="2" HorizontalAlignment="Left"/>
-                                                            <Border Height="30" Background="#0E1017" CornerRadius="4" BorderBrush="#25FFFFFF" BorderThickness="1"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                                <TextBlock Text="Rivet (Black &amp; Neon)" FontWeight="Black" FontSize="16" Foreground="#D4FF00" HorizontalAlignment="Center"/>
-                                                <TextBlock Text="Obsidyen siyah (#050507), neon lime (#D4FF00) fintech arayüzü." FontSize="11" Foreground="#94a3b8" HorizontalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Button>
+                        <!-- Section: Theme Selection (10 Tasarım Seçeneği) -->
+                        <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="20" Padding="28" IsVisible="{Binding CurrentCategory.Id, Converter={StaticResource StringEqualsConverter}, ConverterParameter='theme'}">
+                            <StackPanel Spacing="20" HorizontalAlignment="Stretch">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Color" FontSize="24" Foreground="{DynamicResource PrimaryBrush}"/>
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="Arayüz Tasarımı ve Temalar" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                                            <TextBlock Text="Mevcut tasarıma ek 9 yeni arayüz seçeneği • Tek tıkla tüm pencerelere uygulanır ve kaydedilir." FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="8" Padding="12,6" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding SelectedTheme, StringFormat='Aktif: {0}'}" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                    </Border>
                                 </Grid>
-                                
-                                <Border Background="rgba(59, 130, 246, 0.15)" BorderBrush="#3b82f6" BorderThickness="1" CornerRadius="12" Padding="15" Margin="0,10,0,0">
+
+                                <ItemsControl ItemsSource="{Binding ThemeOptions}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ThemeOptionItem">
+                                            <Button Command="{Binding $parent[UserControl].DataContext.SetThemeCommand}"
+                                                    CommandParameter="{Binding Key}"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Padding="0"
+                                                    Width="285"
+                                                    Margin="0,0,16,16"
+                                                    Theme="{x:Null}"
+                                                    Cursor="Hand">
+                                                <Button.Styles>
+                                                    <Style Selector="Button">
+                                                        <Setter Property="Template">
+                                                            <ControlTemplate>
+                                                                <ContentPresenter Content="{TemplateBinding Content}"
+                                                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                                                  HorizontalContentAlignment="Stretch"
+                                                                                  VerticalContentAlignment="Stretch"/>
+                                                            </ControlTemplate>
+                                                        </Setter>
+                                                    </Style>
+                                                    <Style Selector="Border.ThemeCard">
+                                                        <Setter Property="Background" Value="{DynamicResource SolidPanelBrush}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderColor}"/>
+                                                        <Setter Property="BorderThickness" Value="1.5"/>
+                                                    </Style>
+                                                    <Style Selector="Button:pointerover Border.ThemeCard">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                                                    </Style>
+                                                    <Style Selector="Border.ThemeCard.Selected">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                                                        <Setter Property="BorderThickness" Value="2"/>
+                                                    </Style>
+                                                </Button.Styles>
+                                                <Border Classes="ThemeCard"
+                                                        Classes.Selected="{Binding IsSelected}"
+                                                        CornerRadius="14"
+                                                        Padding="14">
+                                                    <StackPanel Spacing="12">
+                                                        <!-- Mini Tema Önizleme Ekranı -->
+                                                        <Border Height="92" Background="{Binding PreviewBg}" CornerRadius="8" BorderBrush="#33808080" BorderThickness="1" ClipToBounds="True">
+                                                            <Grid ColumnDefinitions="42, *">
+                                                                <Border Grid.Column="0" Background="{Binding PreviewSidebar}" BorderBrush="#26808080" BorderThickness="0,0,1,0" Padding="6,8">
+                                                                    <StackPanel Spacing="5">
+                                                                        <Border Height="6" CornerRadius="3" Background="{Binding PreviewAccent}"/>
+                                                                        <Border Height="4" CornerRadius="2" Background="#40808080" Width="22" HorizontalAlignment="Left"/>
+                                                                        <Border Height="4" CornerRadius="2" Background="#30808080" Width="26" HorizontalAlignment="Left"/>
+                                                                        <Border Height="4" CornerRadius="2" Background="#30808080" Width="18" HorizontalAlignment="Left"/>
+                                                                    </StackPanel>
+                                                                </Border>
+                                                                <Grid Grid.Column="1" RowDefinitions="Auto, *, *" Margin="10,8" RowSpacing="6">
+                                                                    <Grid Grid.Row="0" ColumnDefinitions="*, Auto">
+                                                                        <Border Height="6" Width="64" CornerRadius="3" Background="{Binding PreviewText}" Opacity="0.8" HorizontalAlignment="Left"/>
+                                                                        <Border Grid.Column="1" Width="18" Height="6" CornerRadius="3" Background="{Binding PreviewAccent}"/>
+                                                                    </Grid>
+                                                                    <Grid Grid.Row="1" ColumnDefinitions="*, *, *" ColumnSpacing="5">
+                                                                        <Border Grid.Column="0" Background="{Binding PreviewCard}" BorderBrush="#26808080" BorderThickness="1" CornerRadius="4"/>
+                                                                        <Border Grid.Column="1" Background="{Binding PreviewCard}" BorderBrush="#26808080" BorderThickness="1" CornerRadius="4"/>
+                                                                        <Border Grid.Column="2" Background="{Binding PreviewCard}" BorderBrush="{Binding PreviewAccent}" BorderThickness="1" CornerRadius="4"/>
+                                                                    </Grid>
+                                                                    <Border Grid.Row="2" Background="{Binding PreviewCard}" BorderBrush="#26808080" BorderThickness="1" CornerRadius="5" Padding="6,4">
+                                                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom">
+                                                                            <Border Width="8" Height="16" CornerRadius="2" Background="{Binding PreviewAccent}" VerticalAlignment="Bottom"/>
+                                                                            <Border Width="8" Height="10" CornerRadius="2" Background="#50808080" VerticalAlignment="Bottom"/>
+                                                                            <Border Width="8" Height="20" CornerRadius="2" Background="#10B981" VerticalAlignment="Bottom"/>
+                                                                            <Border Width="8" Height="12" CornerRadius="2" Background="#50808080" VerticalAlignment="Bottom"/>
+                                                                        </StackPanel>
+                                                                    </Border>
+                                                                </Grid>
+                                                            </Grid>
+                                                        </Border>
+
+                                                        <!-- Başlık & Rozet -->
+                                                        <StackPanel Spacing="4">
+                                                            <Grid ColumnDefinitions="*, Auto" ColumnSpacing="6">
+                                                                <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                                <Border Grid.Column="1" IsVisible="{Binding IsSelected}" Background="#10B981" CornerRadius="6" Padding="7,2" VerticalAlignment="Center">
+                                                                    <TextBlock Text="AKTİF" FontSize="9.5" FontWeight="Black" Foreground="White"/>
+                                                                </Border>
+                                                            </Grid>
+                                                            <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" MinHeight="32" MaxLines="2"/>
+                                                            <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="5" Padding="7,3" HorizontalAlignment="Left" Margin="0,2,0,0">
+                                                                <TextBlock Text="{Binding CategoryTag}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="14">
                                     <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <ic:SymbolIcon Symbol="Info" Foreground="#3b82f6" FontSize="18" VerticalAlignment="Center"/>
-                                        <TextBlock Text="Tema değişikliği tüm pencerelerde anında uygulanır." Foreground="#94a3b8" FontSize="12" VerticalAlignment="Center"/>
+                                        <ic:SymbolIcon Symbol="Info" Foreground="{DynamicResource PrimaryBrush}" FontSize="18" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Seçtiğiniz tasarım tüm modüllere anında uygulanır ve tercih dosyanıza kaydedilir; istediğiniz zaman IDE Profesyonel tasarıma geri dönebilirsiniz." Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -1129,10 +1241,10 @@
  
                         <!-- Section: Notifications -->
                         <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1.5" CornerRadius="20" Padding="30" IsVisible="{Binding CurrentCategory.Id, Converter={StaticResource StringEqualsConverter}, ConverterParameter='notifications'}">
-                            <StackPanel Spacing="30" Width="850" HorizontalAlignment="Left">
+                            <StackPanel Spacing="30" MaxWidth="850" HorizontalAlignment="Stretch">
                                 <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <ic:SymbolIcon Symbol="Alert" FontSize="24" Foreground="#F59E0B"/> 
-                                    <TextBlock Text="Bildirim Ayarları" FontSize="20" FontWeight="Bold"/>
+                                    <ic:SymbolIcon Symbol="Alert" FontSize="24" Foreground="#F59E0B" VerticalAlignment="Center"/> 
+                                    <TextBlock Text="Bildirim Ayarları" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 
                                 <ScrollViewer MaxHeight="550" ScrollViewer.VerticalScrollBarVisibility="Auto">
@@ -1284,14 +1396,19 @@
                                 </StackPanel>
                                 
                                 <!-- Factory Reset Box -->
-                                <Border Background="rgba(239, 68, 68, 0.15)" BorderBrush="#ef4444" BorderThickness="1" CornerRadius="15" Padding="25">
+                                <Border Background="{DynamicResource ErrorBannerBgBrush}" BorderBrush="{DynamicResource ErrorBannerBorderBrush}" BorderThickness="1" CornerRadius="15" Padding="25">
                                     <StackPanel Spacing="15">
                                         <StackPanel Orientation="Horizontal" Spacing="12">
-                                            <ic:SymbolIcon Symbol="Warning" FontSize="28" Foreground="#ef4444"/>
-                                            <TextBlock Text="Fabrika Ayarlarına Dön" FontSize="20" FontWeight="Black" Foreground="#ef4444" VerticalAlignment="Center"/>
+                                            <ic:SymbolIcon Symbol="Warning" FontSize="28" Foreground="{DynamicResource ErrorBannerFgBrush}"/>
+                                            <TextBlock Text="Fabrika Ayarlarına Dön" FontSize="20" FontWeight="Black" Foreground="{DynamicResource ErrorBannerFgBrush}" VerticalAlignment="Center"/>
                                         </StackPanel>
-                                        <TextBlock Text="Bu işlem tüm verileri, kayıtları, mali yılları ve yerel/bulut veritabanını kalıcı olarak silecektir! Bu işlemin geri dönüşü mümkün değildir." FontSize="14" Foreground="#ef4444" Opacity="0.9" TextWrapping="Wrap"/>
-                                        
+                                        <TextBlock Text="Bu işlem tüm verileri, kayıtları, mali yılları ve yerel/bulut veritabanını kalıcı olarak silecektir! Bu işlemin geri dönüşü mümkün değildir." FontSize="14" Foreground="{DynamicResource ErrorBannerFgBrush}" Opacity="0.95" TextWrapping="Wrap"/>
+
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="Onay Şifresi veya Yönetici Şifresi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ErrorBannerFgBrush}"/>
+                                            <TextBox PasswordChar="*" Text="{Binding ResetPassword, Mode=TwoWay}" Watermark="Kurulum onay şifresini veya yönetici şifresini girin" Height="45" CornerRadius="10" BorderBrush="#ef4444"/>
+                                        </StackPanel>
+
                                         <Button Command="{Binding FactoryResetCommand}" Classes="DangerButton" Height="48" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}">
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                                                 <ic:SymbolIcon Symbol="Delete" FontSize="18" Foreground="White" VerticalAlignment="Center"/>

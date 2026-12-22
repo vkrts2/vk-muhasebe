@@ -13,20 +13,20 @@
         <Border Width="50" Height="50" CornerRadius="15" Background="#266366F1">
           <ic:SymbolIcon Symbol="BarcodeScanner" Foreground="#6366F1" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
         </Border>
-        <TextBlock Text="Barkod ve Etiket Tasarımcısı" FontSize="28" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <TextBlock Text="Barkod ve Etiket Tasarımcısı" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Text="Ürünleriniz için profesyonel barkod etiketleri tasarlayın ve yazdırın." FontSize="15" Foreground="#9CA3AF" Margin="65,0,0,0"/>
+      <TextBlock Text="Ürünleriniz için profesyonel barkod etiketleri tasarlayın ve yazdırın." FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}" Margin="65,0,0,0"/>
     </StackPanel>
 
     <Grid Grid.Row="1" ColumnDefinitions="350, *">
       <!-- Settings -->
-      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="25" BorderBrush="#22FFFFFF" BorderThickness="1" Margin="0,0,20,0">
+      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="25" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,20,0">
         <ScrollViewer>
             <StackPanel Spacing="20">
-                <TextBlock Text="Etiket Ayarları" FontSize="18" FontWeight="SemiBold" Foreground="White"/>
+                <TextBlock Text="Etiket Ayarları" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
                 
                 <StackPanel Spacing="8" x:CompileBindings="False">
-                    <TextBlock Text="Ürün Seçimi" Foreground="#9CA3AF" FontSize="13"/>
+                    <TextBlock Text="Ürün Seçimi" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13"/>
                     <AutoCompleteBox ItemsSource="{Binding Stoklar}" 
                                      SelectedItem="{Binding SeciliStok}"
                                      Watermark="Ürün Ara..."
@@ -40,30 +40,30 @@
                     </AutoCompleteBox>
                 </StackPanel>
 
-                <Separator Background="#15FFFFFF"/>
+                <Separator Background="{DynamicResource SectionHeaderBrush}"/>
 
                 <Grid ColumnDefinitions="*, *">
                     <StackPanel Spacing="8" Grid.Column="0" Margin="0,0,5,0">
-                        <TextBlock Text="Genişlik (mm)" Foreground="#9CA3AF" FontSize="13"/>
+                        <TextBlock Text="Genişlik (mm)" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13"/>
                         <NumericUpDown Value="{Binding EtiketGenislik}" Minimum="10" Maximum="200"/>
                     </StackPanel>
                     <StackPanel Spacing="8" Grid.Column="1" Margin="5,0,0,0">
-                        <TextBlock Text="Yükseklik (mm)" Foreground="#9CA3AF" FontSize="13"/>
+                        <TextBlock Text="Yükseklik (mm)" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13"/>
                         <NumericUpDown Value="{Binding EtiketYukseklik}" Minimum="10" Maximum="200"/>
                     </StackPanel>
                 </Grid>
 
-                <Separator Background="#15FFFFFF"/>
+                <Separator Background="{DynamicResource SectionHeaderBrush}"/>
 
-                <TextBlock Text="Görünürlük" Foreground="#9CA3AF" FontSize="13" Margin="0,5,0,0"/>
-                <CheckBox IsChecked="{Binding ShowStokAdi}" Content="Ürün Adı Göster" Foreground="White"/>
-                <CheckBox IsChecked="{Binding ShowFiyat}" Content="Fiyat Göster" Foreground="White"/>
-                <CheckBox IsChecked="{Binding ShowBarkodNo}" Content="Barkod No Göster" Foreground="White"/>
+                <TextBlock Text="Görünürlük" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" Margin="0,5,0,0"/>
+                <CheckBox IsChecked="{Binding ShowStokAdi}" Content="Ürün Adı Göster" Foreground="{DynamicResource TextBrush}"/>
+                <CheckBox IsChecked="{Binding ShowFiyat}" Content="Fiyat Göster" Foreground="{DynamicResource TextBrush}"/>
+                <CheckBox IsChecked="{Binding ShowBarkodNo}" Content="Barkod No Göster" Foreground="{DynamicResource TextBrush}"/>
 
-                <Button Command="{Binding YazdirCommand}" Classes="SideButton Info" Height="50" HorizontalAlignment="Stretch" Margin="0,10,0,0" Background="#6366F1">
+                <Button Command="{Binding YazdirCommand}" Classes="SideButton Info" Height="50" HorizontalAlignment="Stretch" Margin="0,10,0,0" Background="#6366F1" Foreground="White">
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <ic:SymbolIcon Symbol="Print" FontSize="20"/> 
-                        <TextBlock Text="YAZDIR" FontWeight="Bold"/>
+                        <ic:SymbolIcon Symbol="Print" FontSize="20" Foreground="White"/> 
+                        <TextBlock Text="YAZDIR" FontWeight="Bold" Foreground="White"/>
                     </StackPanel>
                 </Button>
             </StackPanel>
@@ -71,7 +71,7 @@
       </Border>
 
       <!-- Preview -->
-      <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" CornerRadius="20" BorderBrush="#22FFFFFF" BorderThickness="1" Padding="40">
+      <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" CornerRadius="20" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="40">
         <Grid>
             <TextBlock Text="ÖNİZLEME" HorizontalAlignment="Center" VerticalAlignment="Top" Opacity="0.3" FontWeight="Bold"/>
             

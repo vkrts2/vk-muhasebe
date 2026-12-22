@@ -15,6 +15,17 @@ public abstract partial class RaporListViewModel : ViewModelBase
 {
     protected readonly IUnitOfWork _uow;
     protected readonly IPdfService _pdfService;
+    protected readonly IYearContext? _yearContext;
+
+    protected int ActiveYear => (_yearContext?.CurrentYear is >= 2000 and <= 2100) ? _yearContext.CurrentYear : DateTime.Now.Year;
+
+    protected DateTime AlignDateToActiveYear(DateTime source)
+    {
+        int targetYear = ActiveYear;
+        if (source.Year == targetYear) return source;
+        int day = Math.Min(source.Day, DateTime.DaysInMonth(targetYear, source.Month));
+        return new DateTime(targetYear, source.Month, day, source.Hour, source.Minute, source.Second, source.Millisecond, source.Kind);
+    }
 
     [ObservableProperty]
     private ObservableCollection<ReportItemViewModel> _reports = new();
@@ -30,8 +41,85 @@ public abstract partial class RaporListViewModel : ViewModelBase
     [ObservableProperty] private bool _isDateSelectionVisible;
     [ObservableProperty] private DateTime? _startDate = new DateTime(DateTime.Now.Year, 1, 1);
     [ObservableProperty] private DateTime? _endDate = new DateTime(DateTime.Now.Year, 12, 31);
-    [ObservableProperty] private string _selectedDateFilter = "Yearly";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDateFilterAll))]
+    [NotifyPropertyChangedFor(nameof(IsDateFilterWeekly))]
+    [NotifyPropertyChangedFor(nameof(IsDateFilterMonthly))]
+    [NotifyPropertyChangedFor(nameof(IsDateFilterYearly))]
+    [NotifyPropertyChangedFor(nameof(IsDateFilterCustom))]
+    private string _selectedDateFilter = "Yearly";
     [ObservableProperty] private string _dateRangeText = $"{DateTime.Now.Year} Yılı";
+
+    public bool IsDateFilterAll => string.Equals(SelectedDateFilter, "All", StringComparison.OrdinalIgnoreCase);
+    public bool IsDateFilterWeekly => string.Equals(SelectedDateFilter, "Weekly", StringComparison.OrdinalIgnoreCase);
+    public bool IsDateFilterMonthly => string.Equals(SelectedDateFilter, "Monthly", StringComparison.OrdinalIgnoreCase);
+    public bool IsDateFilterYearly => string.Equals(SelectedDateFilter, "Yearly", StringComparison.OrdinalIgnoreCase);
+    public bool IsDateFilterCustom => string.Equals(SelectedDateFilter, "Custom", StringComparison.OrdinalIgnoreCase);
+
+    // PDF Renk Teması Seçimi (İsviçre Kırmızı & Siyah / Denetim Lacivert & Antrasit)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSwissRedTheme))]
+    [NotifyPropertyChangedFor(nameof(IsAuditNavyTheme))]
+    [NotifyPropertyChangedFor(nameof(ActiveReportThemeText))]
+    private ReportPdfTheme _selectedReportTheme = ReportPdfTheme.SwissRed;
+
+    public bool IsSwissRedTheme => SelectedReportTheme == ReportPdfTheme.SwissRed;
+    public bool IsAuditNavyTheme => SelectedReportTheme == ReportPdfTheme.AuditNavy;
+    public string ActiveReportThemeText => SelectedReportTheme == ReportPdfTheme.AuditNavy
+        ? "Denetim Lacivert"
+        : "İsviçre Kırmızı";
+
+    private static string GetReportThemePrefPath()
+    {
+        string dir = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ErmayMuhasebe");
+        return System.IO.Path.Combine(dir, "report_pdf_theme.txt");
+    }
+
+    private void LoadSavedReportTheme()
+    {
+        try
+        {
+            string path = GetReportThemePrefPath();
+            if (System.IO.File.Exists(path))
+            {
+                string raw = System.IO.File.ReadAllText(path).Trim();
+                if (Enum.TryParse<ReportPdfTheme>(raw, true, out var parsed))
+                {
+                    SelectedReportTheme = parsed;
+                    _pdfService.ActiveReportTheme = parsed;
+                    return;
+                }
+            }
+        }
+        catch { }
+
+        _pdfService.ActiveReportTheme = SelectedReportTheme;
+    }
+
+    [RelayCommand]
+    public void SetReportTheme(string? themeKey)
+    {
+        var next = string.Equals(themeKey, "AuditNavy", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(themeKey, "Navy", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(themeKey, "Lacivert", StringComparison.OrdinalIgnoreCase)
+            ? ReportPdfTheme.AuditNavy
+            : ReportPdfTheme.SwissRed;
+
+        SelectedReportTheme = next;
+        _pdfService.ActiveReportTheme = next;
+
+        try
+        {
+            string path = GetReportThemePrefPath();
+            string? dir = System.IO.Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir) && !System.IO.Directory.Exists(dir))
+                System.IO.Directory.CreateDirectory(dir);
+            System.IO.File.WriteAllText(path, next.ToString());
+        }
+        catch { }
+    }
 
     // Error Handling
     [ObservableProperty] private bool _isErrorVisible;
@@ -52,7 +140,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
     public void SetDateFilter(string filter)
     {
         SelectedDateFilter = filter;
-        var today = DateTime.Today;
+        var today = AlignDateToActiveYear(DateTime.Today);
 
         switch (filter)
         {
@@ -70,9 +158,10 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 break;
 
             case "Yearly":
-                StartDate = new DateTime(today.Year, 1, 1);
-                EndDate = new DateTime(today.Year, 12, 31);
-                DateRangeText = $"{today.Year} Yılı";
+                int year = ActiveYear;
+                StartDate = new DateTime(year, 1, 1);
+                EndDate = new DateTime(year, 12, 31);
+                DateRangeText = $"{year} Yılı";
                 break;
 
             case "All":
@@ -116,10 +205,34 @@ public abstract partial class RaporListViewModel : ViewModelBase
     
     protected ReportItemViewModel? _pendingReportItem;
 
-    public RaporListViewModel(IUnitOfWork uow, IPdfService pdfService)
+    public RaporListViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null)
     {
         _uow = uow;
         _pdfService = pdfService;
+        _yearContext = yearContext ?? (uow as ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider)?.YearContext;
+
+        int activeYear = ActiveYear;
+        _startDate = new DateTime(activeYear, 1, 1);
+        _endDate = new DateTime(activeYear, 12, 31);
+        _dateRangeText = $"{activeYear} Yılı";
+
+        if (_yearContext != null)
+        {
+            _yearContext.YearChanged += newYear =>
+            {
+                _pdfService.ActiveReportYear = ActiveYear;
+                if (SelectedDateFilter == "Yearly")
+                {
+                    int yr = ActiveYear;
+                    StartDate = new DateTime(yr, 1, 1);
+                    EndDate = new DateTime(yr, 12, 31);
+                    DateRangeText = $"{yr} Yılı";
+                }
+            };
+        }
+
+        LoadSavedReportTheme();
+        _pdfService.ActiveReportYear = ActiveYear;
         InitializeReports();
     }
 
@@ -166,6 +279,11 @@ public abstract partial class RaporListViewModel : ViewModelBase
         Reports = new ObservableCollection<ReportItemViewModel>(GetAllReports());
     }
 
+    partial void OnSearchStringChanged(string value)
+    {
+        SearchReports();
+    }
+
     [RelayCommand]
     public void SearchReports()
     {
@@ -177,8 +295,8 @@ public abstract partial class RaporListViewModel : ViewModelBase
         }
 
         var filtered = all.Where(r => 
-            r.Title.Contains(SearchString, StringComparison.OrdinalIgnoreCase) || 
-            r.Category.Contains(SearchString, StringComparison.OrdinalIgnoreCase)).ToList();
+            ErmayMuhasebe.Shared.Helpers.TurkishSearchHelper.MatchSearch($"{r.Title} {r.Category} {r.Description}", SearchString)
+        ).ToList();
         
         Reports = new ObservableCollection<ReportItemViewModel>(filtered);
     }
@@ -249,6 +367,8 @@ public abstract partial class RaporListViewModel : ViewModelBase
         try 
         {
             IsGenerating = true;
+            _pdfService.ActiveReportTheme = SelectedReportTheme;
+            _pdfService.ActiveReportYear = ActiveYear;
             
             var start = StartDate ?? new DateTime(2000, 1, 1);
             var end = EndDate ?? new DateTime(2099, 12, 31);
@@ -342,7 +462,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
                     } catch { }
                 }
 
-                var pdfBytesMulti = await _pdfService.GenerateConsolidatedReportPdfBytesAsync("ERMAY MUHASEBE - GENEL RAPOR PAKETİ", sections);
+                var pdfBytesMulti = await _pdfService.GenerateConsolidatedReportPdfBytesAsync("GENEL RAPOR PAKETİ", sections);
                 string fName = "Genel_Ozet_Raporu.pdf";
                 if (isPrint) await HandleFilePrintAsync(pdfBytesMulti, fName);
                 else await HandleFileOpenAsync(pdfBytesMulti, fName);
@@ -406,7 +526,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
 
     protected async Task<(List<ChartDataItem> Annual, List<ChartDataItem> Monthly, List<ChartDataItem> Weekly)> GetBudgetDataAsync()
     {
-        int currentYear = DateTime.Now.Year;
+        int currentYear = ActiveYear;
         var yillikHedefler = await _uow.GetYillikSatisHedefleriAsync();
         var faturalar = await _uow.Faturalar.GetAllAsync();
         var satisFaturalari = faturalar.Where(f => f.Tur == "Satış" || f.Tur == "Satis").ToList();
@@ -520,7 +640,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
         else if (item.Title == "Nakit İşlem Detay Raporu")
         {
             var hareketler = (await _uow.Kasalar.GetAllHareketlerAsync()).Where(x => x.Tarih.Date >= startDay && x.Tarih.Date <= endDay);
-            var nakitHareketler = hareketler.Where(h => string.IsNullOrEmpty(h.IslemTuru) || h.IslemTuru.Contains("Nakit", StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.Tarih);
+            var nakitHareketler = hareketler.Where(IsNakitMovement).OrderByDescending(x => x.Tarih);
             headers = new[] { "Tarih", "Cari Ünvan", "İşlem", "Açıklama", "Giren", "Çıkan" };
             foreach (var h in nakitHareketler)
             {
@@ -1241,7 +1361,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
             // Only years created in the program
             List<int> programYears;
             try { programYears = _uow.GetAvailableYears() ?? new List<int>(); } catch { programYears = new List<int>(); }
-            if (programYears.Count == 0) programYears.Add(DateTime.Now.Year);
+            if (programYears.Count == 0) programYears.Add(ActiveYear);
             foreach (var year in programYears.Distinct().OrderBy(y => y))
             {
                 var s = faturalar.Where(f => (f.Tur == "Satış" || f.Tur == "Satis") && f.Tarih.Year == year).Sum(f => f.GenelToplam);
@@ -1249,11 +1369,13 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 data.Add(new[] { year.ToString(), s.ToString("C2"), a.ToString("C2"), (s - a).ToString("C2") });
             }
 
+            var refNow = AlignDateToActiveYear(DateTime.Now);
+
             // Aylık
             data.Add(new[] { "--- AYLIK ANALİZ (SON 6 AY) ---", "", "", "" });
             for (int i = 5; i >= 0; i--)
             {
-                var date = DateTime.Now.AddMonths(-i);
+                var date = refNow.AddMonths(-i);
                 var s = faturalar.Where(f => (f.Tur == "Satış" || f.Tur == "Satis") && f.Tarih.Year == date.Year && f.Tarih.Month == date.Month).Sum(f => f.GenelToplam);
                 var a = faturalar.Where(f => (f.Tur == "Alış" || f.Tur == "Alis") && f.Tarih.Year == date.Year && f.Tarih.Month == date.Month).Sum(f => f.GenelToplam);
                 data.Add(new[] { date.ToString("MM/yyyy"), s.ToString("C2"), a.ToString("C2"), (s - a).ToString("C2") });
@@ -1263,8 +1385,8 @@ public abstract partial class RaporListViewModel : ViewModelBase
             data.Add(new[] { "--- HAFTALIK ANALİZ (SON 4 HAFTA) ---", "", "", "" });
             for (int i = 3; i >= 0; i--)
             {
-                var hStart = DateTime.Now.AddDays(-((double)i * 7 + 7));
-                var hEnd = DateTime.Now.AddDays(-((double)i * 7));
+                var hStart = refNow.AddDays(-((double)i * 7 + 7));
+                var hEnd = refNow.AddDays(-((double)i * 7));
                 var s = faturalar.Where(f => (f.Tur == "Satış" || f.Tur == "Satis") && f.Tarih >= hStart && f.Tarih < hEnd).Sum(f => f.GenelToplam);
                 var a = faturalar.Where(f => (f.Tur == "Alış" || f.Tur == "Alis") && f.Tarih >= hStart && f.Tarih < hEnd).Sum(f => f.GenelToplam);
                 data.Add(new[] { $"{hStart:dd.MM} - {hEnd:dd.MM}", s.ToString("C2"), a.ToString("C2"), (s - a).ToString("C2") });
@@ -1759,9 +1881,9 @@ public abstract partial class RaporListViewModel : ViewModelBase
                         var items = new List<(string, decimal)>();
                         foreach (var row in rows.Take(10))
                         {
-                            if (row.Length >= 3)
+                            if (row.Length >= 4)
                             {
-                                items.Add((TruncStr(row[0], 18), ParseMoney(row[row.Length - 1])));
+                                items.Add((TruncStr(row[0], 18), ParseMoney(row[3])));
                             }
                         }
                         if (items.Any())
@@ -1880,10 +2002,10 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 {
                     if (row.Length >= 6)
                     {
-                        decimal.TryParse(row[1].Replace("₺", "").Replace(",", "").Trim(), out var d0_30);
-                        decimal.TryParse(row[2].Replace("₺", "").Replace(",", "").Trim(), out var d31_60);
-                        decimal.TryParse(row[3].Replace("₺", "").Replace(",", "").Trim(), out var d61_90);
-                        decimal.TryParse(row[4].Replace("₺", "").Replace(",", "").Trim(), out var d90plus);
+                        var d0_30 = ParseMoney(row[1]);
+                        var d31_60 = ParseMoney(row[2]);
+                        var d61_90 = ParseMoney(row[3]);
+                        var d90plus = ParseMoney(row[4]);
                         total0_30 += d0_30; total31_60 += d31_60; total61_90 += d61_90; total90plus += d90plus;
                     }
                 }
@@ -1899,7 +2021,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 {
                     if (row.Length >= 2)
                     {
-                        decimal.TryParse(row[1].Replace("₺", "").Replace(",", "").Trim(), out var amount);
+                        var amount = ParseMoney(row[1]);
                         chartData.Add(new ChartDataItem { Label = row[0], Target = amount, Actual = 0 });
                     }
                 }
@@ -1911,7 +2033,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 {
                     if (row.Length >= 2)
                     {
-                        decimal.TryParse(row[1].Replace("₺", "").Replace(",", "").Trim(), out var amount);
+                        var amount = ParseMoney(row[1]);
                         chartData.Add(new ChartDataItem { Label = row[0], Target = amount, Actual = 0 });
                     }
                 }
@@ -1946,7 +2068,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 {
                     if (row.Length >= 2)
                     {
-                        decimal.TryParse(row[1].Replace("₺", "").Replace(",", "").Trim(), out var sales);
+                        var sales = ParseMoney(row[1]);
                         chartData.Add(new ChartDataItem { Label = row[0], Target = sales, Actual = 0 });
                     }
                 }
@@ -1958,7 +2080,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 {
                     if (row.Length >= 6)
                     {
-                        decimal.TryParse(row[5].Replace("₺", "").Replace(",", "").Trim(), out var netFlow);
+                        var netFlow = ParseMoney(row[5]);
                         chartData.Add(new ChartDataItem { Label = row[0], Target = 0, Actual = netFlow });
                     }
                 }
@@ -1970,7 +2092,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 {
                     if (row.Length >= 3)
                     {
-                        decimal.TryParse(row[2].Replace(",", "").Trim(), out var qty);
+                        var qty = ParseMoney(row[2]);
                         chartData.Add(new ChartDataItem { Label = row[1].Length > 20 ? row[1].Substring(0, 20) : row[1], Target = qty, Actual = 0 });
                     }
                 }
@@ -1982,7 +2104,7 @@ public abstract partial class RaporListViewModel : ViewModelBase
                 {
                     if (row.Length >= 3)
                     {
-                        decimal.TryParse(row[2].Replace("₺", "").Replace(",", "").Trim(), out var sales);
+                        var sales = ParseMoney(row[2]);
                         chartData.Add(new ChartDataItem { Label = row[0], Target = sales, Actual = 0 });
                     }
                 }

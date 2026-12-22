@@ -16,7 +16,7 @@
         <TextBlock Text="Maliyet Hesaplama" 
                    FontSize="20" 
                    FontWeight="Bold" 
-                   Foreground="White" 
+                   Foreground="{DynamicResource TextBrush}" 
                    HorizontalAlignment="Center" 
                    Margin="0,0,0,5"/>
  
@@ -27,20 +27,20 @@
                     Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" 
                     CornerRadius="12" Padding="12" Margin="4">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Toplam KG Hesaplama" FontSize="15" FontWeight="Bold" Foreground="White" Margin="0,0,0,3"/>
+                    <TextBlock Text="Toplam KG Hesaplama" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,3"/>
                     
                     <StackPanel Spacing="1">
-                        <TextBlock Text="Gramaj (gr):" FontSize="10" Foreground="#88FFFFFF"/>
+                        <TextBlock Text="Gramaj (gr):" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBox Text="{Binding Gr}" Watermark="Gramaj girin" Height="32" VerticalContentAlignment="Center" FontSize="11"/>
                     </StackPanel>
  
                     <StackPanel Spacing="1">
-                        <TextBlock Text="En (cm):" FontSize="10" Foreground="#88FFFFFF"/>
+                        <TextBlock Text="En (cm):" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBox Text="{Binding En}" Watermark="En girin" Height="32" VerticalContentAlignment="Center" FontSize="11"/>
                     </StackPanel>
  
                     <StackPanel Spacing="1">
-                        <TextBlock Text="Sarım (metre):" FontSize="10" Foreground="#88FFFFFF"/>
+                        <TextBlock Text="Sarım (metre):" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBox Text="{Binding Sarim}" Watermark="Sarım girin" Height="32" VerticalContentAlignment="Center" FontSize="11"/>
                     </StackPanel>
  
@@ -59,15 +59,15 @@
                     Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" 
                     CornerRadius="12" Padding="12" Margin="4">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Top Fiyatı Hesaplama" FontSize="15" FontWeight="Bold" Foreground="White" Margin="0,0,0,3"/>
+                    <TextBlock Text="Top Fiyatı Hesaplama" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,3"/>
                     
                     <StackPanel Spacing="1">
-                        <TextBlock Text="Toplam KG:" FontSize="10" Foreground="#88FFFFFF"/>
+                        <TextBlock Text="Toplam KG:" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBox Text="{Binding ToplamKg}" Watermark="Toplam KG girin" Height="32" VerticalContentAlignment="Center" FontSize="11"/>
                     </StackPanel>
  
                     <StackPanel Spacing="1">
-                        <TextBlock Text="KG Fiyatı ($):" FontSize="10" Foreground="#88FFFFFF"/>
+                        <TextBlock Text="KG Fiyatı ($):" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBox Text="{Binding KgFiyati}" Watermark="KG fiyatı girin" Height="32" VerticalContentAlignment="Center" FontSize="11"/>
                     </StackPanel>
  
@@ -86,10 +86,10 @@
                     Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" 
                     CornerRadius="12" Padding="12" Margin="4">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Metrekare Hesaplama (160cm en için)" FontSize="15" FontWeight="Bold" Foreground="White" Margin="0,0,0,3"/>
+                    <TextBlock Text="Metrekare Hesaplama (160cm en için)" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,3"/>
                     
                     <StackPanel Spacing="1">
-                        <TextBlock Text="Top Boy (metre):" FontSize="10" Foreground="#88FFFFFF"/>
+                        <TextBlock Text="Top Boy (metre):" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBox Text="{Binding TopBoy}" Watermark="Top boy girin" Height="32" VerticalContentAlignment="Center" FontSize="11"/>
                     </StackPanel>
  
@@ -108,15 +108,15 @@
                     Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" 
                     CornerRadius="12" Padding="12" Margin="4">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Birim Metrekare Maliyeti Hesaplama" FontSize="15" FontWeight="Bold" Foreground="White" Margin="0,0,0,3"/>
+                    <TextBlock Text="Birim Metrekare Maliyeti Hesaplama" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,3"/>
                     
                     <StackPanel Spacing="1">
-                        <TextBlock Text="Toplam Metrekare:" FontSize="10" Foreground="#88FFFFFF"/>
+                        <TextBlock Text="Toplam Metrekare:" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBox Text="{Binding ToplamMetrekare}" Watermark="Toplam metrekare girin" Height="32" VerticalContentAlignment="Center" FontSize="11"/>
                     </StackPanel>
  
                     <StackPanel Spacing="1">
-                        <TextBlock Text="Top Fiyatı ($):" FontSize="10" Foreground="#88FFFFFF"/>
+                        <TextBlock Text="Top Fiyatı ($):" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <TextBox Text="{Binding TopFiyatiInput}" Watermark="Top fiyatı girin" Height="32" VerticalContentAlignment="Center" FontSize="11"/>
                     </StackPanel>
  

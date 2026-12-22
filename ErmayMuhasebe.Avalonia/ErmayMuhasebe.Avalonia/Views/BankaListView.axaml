@@ -10,23 +10,24 @@
              x:DataType="vm:BankaListViewModel"
              x:Name="root">
 
+  <Grid>
   <Grid RowDefinitions="Auto, *" Margin="20">
     <!-- Header -->
     <Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto" Margin="0,0,0,25">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="15">
             <Border Background="{StaticResource FluidBlueGradient}" Width="48" Height="48" CornerRadius="12">
-                <ic:SymbolIcon Symbol="BuildingBank" Foreground="White" FontSize="24" HorizontalAlignment="Center"/> 
+                <ic:SymbolIcon Symbol="BuildingBank" Foreground="White" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
             </Border>
             <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Banka / EFT / Havale Hesapları" FontSize="20" FontWeight="Bold" Foreground="White"/>
-                <TextBlock Text="Bankadaki vadesiz hesaplarınızı ve transferleri yönetin" FontSize="12" Foreground="#88FFFFFF"/>
+                <TextBlock Text="Banka / EFT / Havale Hesapları" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                <TextBlock Text="Bankadaki vadesiz hesaplarınızı ve transferleri yönetin" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
             </StackPanel>
         </StackPanel>
 
-        <Button Grid.Column="2" Command="{Binding OpenAddBankaDialogCommand}" Classes="SideButton Info" Width="200" Height="45">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
-                <ic:SymbolIcon Symbol="Add" FontSize="20"/> 
-                <TextBlock Text="Yeni Banka Hesabı" FontWeight="Bold"/>
+        <Button Grid.Column="2" Command="{Binding OpenAddBankaDialogCommand}" Classes="SideButton Info" Height="40" Padding="16,0" CornerRadius="8">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                <ic:SymbolIcon Symbol="Add" FontSize="18" VerticalAlignment="Center"/> 
+                <TextBlock Text="Yeni Banka Hesabı" FontWeight="Bold" VerticalAlignment="Center"/>
             </StackPanel>
         </Button>
     </Grid>
@@ -82,18 +83,18 @@
                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                  <Button Command="{ReflectionBinding #root.DataContext.NavigateToDetayCommand}" 
                          CommandParameter="{Binding}" Classes="SideButton Info" 
-                         Width="38" Height="36" Padding="0">
-                     <ic:SymbolIcon Symbol="History" FontSize="18" Foreground="White"/> 
+                         Width="36" Height="36" Padding="0" CornerRadius="8">
+                     <ic:SymbolIcon Symbol="History" FontSize="17" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/> 
                  </Button>
                  <Button Command="{ReflectionBinding #root.DataContext.OpenEditBankaDialogCommand}"
                          CommandParameter="{Binding}" Classes="SideButton Secondary" 
-                         Width="38" Height="36" Padding="0">
-                     <ic:SymbolIcon Symbol="Edit" FontSize="18" Foreground="White"/> 
+                         Width="36" Height="36" Padding="0" CornerRadius="8">
+                     <ic:SymbolIcon Symbol="Edit" FontSize="17" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/> 
                  </Button>
                  <Button Command="{ReflectionBinding #root.DataContext.DeleteBankaConfirmCommand}" 
                          CommandParameter="{Binding}" Classes="SideButton Danger" 
-                         Width="38" Height="36" Padding="0">
-                     <ic:SymbolIcon Symbol="Delete" FontSize="18" Foreground="White"/> 
+                         Width="36" Height="36" Padding="0" CornerRadius="8">
+                     <ic:SymbolIcon Symbol="Delete" FontSize="17" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/> 
                  </Button>
                </StackPanel>
              </DataTemplate>
@@ -101,46 +102,47 @@
         </DataGrid.Columns>
       </DataGrid>
     </Border>
+  </Grid>
 
     <!-- Banka Entry Dialog -->
-    <Grid Grid.RowSpan="2" IsVisible="{Binding IsEditDialogVisible}">
-        <Border Background="#CC000000" IsVisible="{Binding IsEditDialogVisible}"/>
+    <Grid IsVisible="{Binding IsEditDialogVisible}">
+        <Border Background="{DynamicResource ModalOverlayBrush}" IsVisible="{Binding IsEditDialogVisible}"/>
         <Border Background="{DynamicResource PanelBrush}" 
-                Width="550" VerticalAlignment="Center" HorizontalAlignment="Center" 
-                CornerRadius="24" Padding="0"
+                Width="550" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24"
+                CornerRadius="16" Padding="0"
                 BorderBrush="{DynamicResource BorderColor}" BorderThickness="1"
                 BoxShadow="0 10 30 0 #66000000">
             <Grid RowDefinitions="Auto, *, Auto">
                 <!-- Header -->
-                <Border Grid.Row="0" Background="#11FFFFFF" Padding="25,20" CornerRadius="24,24,0,0">
+                <Border Grid.Row="0" Background="{DynamicResource SubtleSurfaceBrush}" Padding="24,18" CornerRadius="16,16,0,0">
                     <StackPanel Spacing="5">
-                        <TextBlock Text="{Binding DialogTitle}" FontSize="20" FontWeight="Bold" Foreground="White"/>
-                        <TextBlock Text="Banka hesap bilgilerini güvenli bir şekilde yönetin" FontSize="12" Opacity="0.5"/>
+                        <TextBlock Text="{Binding DialogTitle}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock Text="Banka hesap bilgilerini güvenli bir şekilde yönetin" FontSize="12" Foreground="#94A3B8"/>
                     </StackPanel>
                 </Border>
 
                 <!-- Form -->
-                <Border Grid.Row="1" Padding="30">
-                    <StackPanel Spacing="20">
+                <Border Grid.Row="1" Padding="24">
+                    <StackPanel Spacing="18">
                         <Grid ColumnDefinitions="*, *">
-                            <StackPanel Grid.Column="0" Margin="0,0,10,0" Spacing="8">
-                                <TextBlock Text="BANKA ADI" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SystemAccentColor}" Opacity="0.8" Margin="2,0"/>
-                                <TextBox Text="{Binding EditBankaAdi}" Watermark="Banka adı..." Classes="Modern" Height="45"/>
+                            <StackPanel Grid.Column="0" Margin="0,0,10,0" Spacing="6">
+                                <TextBlock Text="BANKA ADI" FontSize="11" FontWeight="Bold" Foreground="#60A5FA" Margin="2,0"/>
+                                <TextBox Text="{Binding EditBankaAdi}" Watermark="Banka adı..." Classes="Modern" Height="40"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="8">
-                                <TextBlock Text="ŞUBE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SystemAccentColor}" Opacity="0.8" Margin="2,0"/>
-                                <TextBox Text="{Binding EditSubeAdi}" Watermark="Şube adı..." Classes="Modern" Height="45"/>
+                            <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock Text="ŞUBE" FontSize="11" FontWeight="Bold" Foreground="#60A5FA" Margin="2,0"/>
+                                <TextBox Text="{Binding EditSubeAdi}" Watermark="Şube adı..." Classes="Modern" Height="40"/>
                             </StackPanel>
                         </Grid>
 
                         <Grid ColumnDefinitions="2*, *">
-                            <StackPanel Grid.Column="0" Margin="0,0,10,0" Spacing="8">
-                                <TextBlock Text="HESAP NO" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SystemAccentColor}" Opacity="0.8" Margin="2,0"/>
-                                <TextBox Text="{Binding EditHesapNo}" Classes="Modern" Height="45"/>
+                            <StackPanel Grid.Column="0" Margin="0,0,10,0" Spacing="6">
+                                <TextBlock Text="HESAP NO" FontSize="11" FontWeight="Bold" Foreground="#60A5FA" Margin="2,0"/>
+                                <TextBox Text="{Binding EditHesapNo}" Classes="Modern" Height="40"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="8">
-                                <TextBlock Text="DÖVİZ" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SystemAccentColor}" Opacity="0.8" Margin="2,0"/>
-                                <ComboBox SelectedItem="{Binding EditDovizTuru}" HorizontalAlignment="Stretch" Height="45" VerticalContentAlignment="Center">
+                            <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock Text="DÖVİZ" FontSize="11" FontWeight="Bold" Foreground="#60A5FA" Margin="2,0"/>
+                                <ComboBox SelectedItem="{Binding EditDovizTuru}" HorizontalAlignment="Stretch" Height="40" VerticalContentAlignment="Center">
                                     <x:String>TL</x:String>
                                     <x:String>USD</x:String>
                                     <x:String>EUR</x:String>
@@ -148,19 +150,19 @@
                             </StackPanel>
                         </Grid>
 
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="IBAN" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SystemAccentColor}" Opacity="0.8" Margin="2,0"/>
-                            <TextBox Text="{Binding EditIban}" Classes="Modern" Height="45" Watermark="TR00..."/>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="IBAN" FontSize="11" FontWeight="Bold" Foreground="#60A5FA" Margin="2,0"/>
+                            <TextBox Text="{Binding EditIban}" Classes="Modern" Height="40" Watermark="TR00..."/>
                         </StackPanel>
 
                         <Grid ColumnDefinitions="*, *">
-                            <StackPanel Grid.Column="0" Margin="0,0,10,0" Spacing="8">
-                                <TextBlock Text="YETKİLİ" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SystemAccentColor}" Opacity="0.8" Margin="2,0"/>
-                                <TextBox Text="{Binding EditYetkili}" Classes="Modern" Height="45"/>
+                            <StackPanel Grid.Column="0" Margin="0,0,10,0" Spacing="6">
+                                <TextBlock Text="YETKİLİ" FontSize="11" FontWeight="Bold" Foreground="#60A5FA" Margin="2,0"/>
+                                <TextBox Text="{Binding EditYetkili}" Classes="Modern" Height="40"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="8">
-                                <TextBlock Text="AÇILIŞ BAKİYESİ" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SystemAccentColor}" Opacity="0.8" Margin="2,0"/>
-                                <NumericUpDown Value="{Binding EditAcilisBakiyesi}" HorizontalAlignment="Stretch" Height="45" 
+                            <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock Text="AÇILIŞ BAKİYESİ" FontSize="11" FontWeight="Bold" Foreground="#60A5FA" Margin="2,0"/>
+                                <NumericUpDown Value="{Binding EditAcilisBakiyesi}" HorizontalAlignment="Stretch" Height="40" 
                                                FormatString="N2"/>
                             </StackPanel>
                         </Grid>
@@ -168,16 +170,16 @@
                 </Border>
 
                 <!-- Footer -->
-                <Border Grid.Row="2" Background="#08FFFFFF" Padding="25,20" CornerRadius="0,0,24,24">
+                <Border Grid.Row="2" Background="{DynamicResource SubtleSurfaceBrush}" Padding="24,16" CornerRadius="0,0,16,16">
                     <Grid ColumnDefinitions="*, *">
                         <Button Grid.Column="0" Content="İptal" Command="{Binding CloseDialogCommand}" 
                                 HorizontalAlignment="Stretch" Margin="0,0,10,0"
-                                Height="45"
+                                Height="40" CornerRadius="8"
                                 Classes="SideButton Secondary"/>
                         <Button Grid.Column="1" Content="Değişiklikleri Kaydet" Command="{Binding SaveBankaCommand}" 
                                 HorizontalAlignment="Stretch"
-                                Height="45"
-                                Classes="SideButton Info"/>
+                                Height="40" CornerRadius="8"
+                                Classes="SaveButton"/>
                     </Grid>
                 </Border>
             </Grid>
@@ -185,32 +187,32 @@
     </Grid>
 
     <!-- DELETE CONFIRMATION OVERLAY -->
-    <Grid Grid.RowSpan="3" Background="#E6000000" IsVisible="{Binding IsConfirmVisible}">
-         <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="16" Width="400" VerticalAlignment="Center" HorizontalAlignment="Center" BoxShadow="0 20 60 0 #CC000000" ClipToBounds="True">
+    <Grid Background="{DynamicResource ModalOverlayBrush}" IsVisible="{Binding IsConfirmVisible}">
+         <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="16" Width="400" Margin="24" VerticalAlignment="Center" HorizontalAlignment="Center" BoxShadow="0 20 60 0 #CC000000" ClipToBounds="True">
              <Grid RowDefinitions="Auto, *">
                   <Border Grid.Row="0" Background="#26FF416C" Padding="20,12">
                       <StackPanel Orientation="Horizontal" Spacing="12">
-                          <ic:SymbolIcon Symbol="Delete" Foreground="White" FontSize="20"/> 
-                          <TextBlock Text="Onay Gerekiyor" FontWeight="Bold" FontSize="15" Foreground="White" VerticalAlignment="Center"/>
+                          <ic:SymbolIcon Symbol="Delete" Foreground="{DynamicResource TextBrush}" FontSize="20" VerticalAlignment="Center"/> 
+                          <TextBlock Text="Onay Gerekiyor" FontWeight="Bold" FontSize="15" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                       </StackPanel>
                   </Border>
 
                   <StackPanel Grid.Row="1" Margin="30" Spacing="25">
                       <ic:SymbolIcon Symbol="Warning" Foreground="#FF416C" FontSize="48" HorizontalAlignment="Center"/> 
                       <StackPanel Spacing="8">
-                          <TextBlock Text="{Binding ConfirmTitle}" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" FontSize="18"/>
-                          <TextBlock Text="{Binding ConfirmMessage}" Foreground="#BBB" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" FontSize="13"/>
+                          <TextBlock Text="{Binding ConfirmTitle}" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" FontSize="18"/>
+                          <TextBlock Text="{Binding ConfirmMessage}" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" FontSize="13"/>
                       </StackPanel>
                       
                       <Grid ColumnDefinitions="*,*" Margin="0,10,0,0">
-                          <Button Grid.Column="0" Classes="SideButton Danger" Command="{Binding ConfirmYesCommand}" Margin="0,0,5,0" Height="45">
-                              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                          <Button Grid.Column="0" Classes="SideButton Danger" Command="{Binding ConfirmYesCommand}" Margin="0,0,5,0" Height="40" CornerRadius="8">
+                              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                                   <ic:SymbolIcon Symbol="Checkmark" FontSize="18" VerticalAlignment="Center"/> 
                                   <TextBlock Text="EVET, SİL" FontWeight="Bold" VerticalAlignment="Center" FontSize="12"/>
                               </StackPanel>
                           </Button>
-                          <Button Grid.Column="1" Classes="SideButton Secondary" Command="{Binding ConfirmNoCommand}" Margin="5,0,0,0" Height="45">
-                               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                          <Button Grid.Column="1" Classes="SideButton Secondary" Command="{Binding ConfirmNoCommand}" Margin="5,0,0,0" Height="40" CornerRadius="8">
+                               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                                   <ic:SymbolIcon Symbol="Dismiss" FontSize="18" VerticalAlignment="Center"/> 
                                   <TextBlock Text="VAZGEÇ" FontWeight="Bold" VerticalAlignment="Center" FontSize="12"/>
                                </StackPanel>

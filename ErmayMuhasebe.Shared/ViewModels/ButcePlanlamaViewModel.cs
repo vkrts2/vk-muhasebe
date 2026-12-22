@@ -180,13 +180,41 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
         AvailableYears = new ObservableCollection<int>(years.OrderByDescending(x => x));
     }
 
+    private async Task LoadAvailableYearsAsync()
+    {
+        int currentSysYear = _yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : DateTime.Now.Year;
+        var merged = new HashSet<int>(AvailableYears);
+        merged.Add(currentSysYear);
+
+        try
+        {
+            var cloudYears = await _uow.GetAvailableYearsAsync();
+            if (cloudYears != null)
+            {
+                foreach (var y in cloudYears)
+                {
+                    if (y >= 2000 && y <= 2100) merged.Add(y);
+                }
+            }
+        }
+        catch { }
+
+        var sorted = merged.OrderByDescending(x => x).ToList();
+        await InvokeOnUIThreadAsync(() =>
+        {
+            AvailableYears = new ObservableCollection<int>(sorted);
+        });
+    }
+
     [RelayCommand]
     public async Task LoadDataAsync()
     {
+        if (IsBusy || IsEditMode) return;
         try
         {
-            // Update years from filesystem on each load
+            // Update years from filesystem and Supabase mali_yillar on each load
             ScanAvailableYears();
+            await LoadAvailableYearsAsync();
             
             // Just ensure selection is synced
             SelectedYear = _yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : DateTime.Now.Year;
@@ -209,13 +237,16 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
             var currentYillik = yillikTable.FirstOrDefault(x => x.Yil == year);
             YillikHedef = currentYillik?.HedefTutari ?? 0;
 
-            // B. Faturalar (Gerceklesen)
-            var s1 = await _uow.Faturalar.GetByTurAsync("Satis");
-            var s2 = await _uow.Faturalar.GetByTurAsync("Satış");
-            var sales = s1.Concat(s2).Where(f => f.Tarih.Year == year).ToList();
+            // B. Faturalar (Gerceklesen - iptal edilmeyen satışlar eksi satış iadeleri)
+            var sales = (await _uow.Faturalar.GetByTurAsync("Satış"))
+                .Where(f => !f.IsDeleted && !f.IptalMi && f.Tarih.Year == year)
+                .ToList();
+            var returns = (await _uow.Faturalar.GetByTurAsync("Satış İade"))
+                .Where(f => !f.IsDeleted && !f.IptalMi && f.Tarih.Year == year)
+                .ToList();
             
-            YillikGerceklesen = sales.Sum(x => x.GenelToplam);
-            YillikYuzde = YillikHedef > 0 ? (YillikGerceklesen / YillikHedef) * 100 : 0;
+            YillikGerceklesen = Math.Max(0, sales.Sum(x => x.GenelToplam) - returns.Sum(x => x.GenelToplam));
+            YillikYuzde = YillikHedef > 0 ? Math.Round((YillikGerceklesen / YillikHedef) * 100m, 2, MidpointRounding.AwayFromZero) : 0;
 
             // C. Aylik Hedefler (Alt Kirilim)
             var aylikHedeflerTable = await _uow.Hedefler.GetAllAylikHedeflerAsync();
@@ -228,7 +259,9 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
             for (int m = 1; m <= 12; m++)
             {
                 decimal target = yearMonthlyTargets.FirstOrDefault(x => x.Ay == m)?.HedefTutari ?? 0;
-                decimal actual = sales.Where(x => x.Tarih.Month == m).Sum(x => x.GenelToplam);
+                decimal actual = Math.Max(0,
+                    sales.Where(x => x.Tarih.Month == m).Sum(x => x.GenelToplam) -
+                    returns.Where(x => x.Tarih.Month == m).Sum(x => x.GenelToplam));
                 
                 list.Add(new AylikPlanWrapper(m, target, actual));
                 
@@ -324,10 +357,11 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
 
         // 2. Fetch Data
         var weeklyTargets = await _uow.Hedefler.GetAllHaftalikHedeflerAsync();
-        var i1 = await _uow.Faturalar.GetByTurAsync("Satis");
-        var i2 = await _uow.Faturalar.GetByTurAsync("Satış");
-        var sales = i1.Concat(i2)
-            .Where(f => f.Tarih.Year == year)
+        var sales = (await _uow.Faturalar.GetByTurAsync("Satış"))
+            .Where(f => !f.IsDeleted && !f.IptalMi && f.Tarih.Year == year)
+            .ToList();
+        var returns = (await _uow.Faturalar.GetByTurAsync("Satış İade"))
+            .Where(f => !f.IsDeleted && !f.IptalMi && f.Tarih.Year == year)
             .ToList();
 
             var list = new List<HaftalikPlanWrapper>();
@@ -357,10 +391,10 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
                     targetVal = autoPerWeek;
                 }
 
-                // Actual Sales for this week
-                decimal actual = sales
-                    .Where(f => ISOWeek.GetWeekOfYear(f.Tarih) == wk)
-                    .Sum(x => x.GenelToplam);
+                // Actual Sales for this week (net of returns)
+                decimal actual = Math.Max(0,
+                    sales.Where(f => ISOWeek.GetWeekOfYear(f.Tarih) == wk).Sum(x => x.GenelToplam) -
+                    returns.Where(f => ISOWeek.GetWeekOfYear(f.Tarih) == wk).Sum(x => x.GenelToplam));
 
                 list.Add(new HaftalikPlanWrapper(wk, year, targetVal, actual));
             }
@@ -387,36 +421,45 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
     [RelayCommand]
     public async Task UpdateYillikHedef()
     {
-        try 
+        try
         {
             // --- UI-ONLY UPDATE FOR IMMEDIATE FEEDBACK ---
-            if (YillikHedef <= 0) return;
-            
-            decimal monthlyTarget = Math.Round(YillikHedef / 12, 2);
-            
-            await InvokeOnUIThreadAsync(() => {
-                foreach (var item in AylikPlanlar)
+            if (YillikHedef <= 0)
+            {
+                StatusMessage = "Önce yıllık hedef tutarı giriniz.";
+                return;
+            }
+
+            decimal perMonth = Math.Round(YillikHedef / 12m, 2);
+            decimal first11Total = perMonth * 11m;
+            decimal lastMonthTarget = Math.Max(0m, YillikHedef - first11Total);
+
+            await InvokeOnUIThreadAsync(() =>
+            {
+                for (int i = 0; i < AylikPlanlar.Count; i++)
                 {
-                    item.Hedef = monthlyTarget;
+                    AylikPlanlar[i].Hedef = (i == AylikPlanlar.Count - 1) ? lastMonthTarget : perMonth;
                 }
+                TrendLabels = GetMonthNames();
+                TrendValuesA = AylikPlanlar.Select(x => (double)x.Hedef).ToList();
+                StatusMessage = "Hedef 12 aya dağıtıldı — Kaydet'e basın.";
             });
-            
-            // Note: We don't save to DB here yet. The user will see the change 
-            // and can then click "Kaydet" to persist everything.
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"UpdateYillikHedef Error: {ex.Message}");
         }
     }
-    
+
+    protected virtual void OnBudgetSaved() { }
+
     [ObservableProperty] private bool _isEditMode;
     [RelayCommand]
     public void ToggleEditMode()
     {
         IsEditMode = !IsEditMode;
     }
-    
+
     [ObservableProperty] private string _statusMessage;
     [ObservableProperty] private bool _isBusy;
 
@@ -426,17 +469,14 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
         if (IsBusy) return;
         IsBusy = true;
         StatusMessage = "Kayıt Başlatılıyor...";
-        await Task.Delay(100);
+        await Task.Delay(50);
 
-        try 
+        try
         {
-            var year = SelectedYear;
-            var targetToSave = YillikHedef; 
-            var currentPlans = AylikPlanlar.ToList(); 
-            
-            // 0. Tablo/Veri Kontrolü
-            // Note: Tables are created in DatabaseService.InitializeAsync. 
-            // We rely on service methods which strictly call EnsureInitializedAsync internally.
+            var year = SelectedYear > 0 ? SelectedYear : (_yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : DateTime.Now.Year);
+            var targetToSave = YillikHedef;
+            // Mutable wrapper yerine immutable değer kopyası al (WebSocket/background yenilemeden etkilenmez)
+            var planSnapshot = AylikPlanlar.Select(x => (x.Ay, x.AyAdi, x.Hedef)).ToList();
 
             // 1. Yıllık Hedef
             StatusMessage = "Yıllık hedef kaydediliyor...";
@@ -449,34 +489,39 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
             StatusMessage = "Veriler işleniyor...";
             var monthlyDbList = await _uow.Hedefler.GetAllAylikHedeflerAsync();
             var weeklyDbList = await _uow.Hedefler.GetAllHaftalikHedeflerAsync();
-            
-            // 3. Aylık ve Haftalık Kayıt (Sıralı)
+
+            // 3. Aylık ve Haftalık Kayıt (Snapshot üzerinden sıralı)
             int count = 0;
-            foreach(var item in currentPlans)
+            foreach (var item in planSnapshot)
             {
-                 count++;
-                 StatusMessage = $"Kaydediliyor: {item.AyAdi} ({count}/12)...";
+                count++;
+                StatusMessage = $"Kaydediliyor: {item.AyAdi} ({count}/{planSnapshot.Count})...";
 
-                 // Ay Kayıt
-                 var mItem = monthlyDbList.FirstOrDefault(x => x.Yil == year && x.Ay == item.Ay) ?? new SatisHedefi { Yil = year, Ay = item.Ay };
-                 mItem.HedefTutari = item.Hedef;
-                  await _uow.Hedefler.SaveAylikHedefAsync(mItem);
-                 
-                 // Hafta Dağıtımı (Cache passed to avoid re-fetch but we modify objects in memory too)
-                 await DistributeMonthlyToWeeklyInternal(year, item.Ay, item.Hedef, weeklyDbList);
+                var mItem = monthlyDbList.FirstOrDefault(x => x.Yil == year && x.Ay == item.Ay)
+                    ?? new SatisHedefi { Yil = year, Ay = item.Ay };
+                mItem.HedefTutari = item.Hedef;
+                await _uow.Hedefler.SaveAylikHedefAsync(mItem);
+
+                await DistributeMonthlyToWeeklyInternal(year, item.Ay, item.Hedef, weeklyDbList);
             }
-            
-            // 4. Bitiş
-            StatusMessage = "Tamamlandı, sayfa yenileniyor...";
-            await Task.Delay(500); 
 
+            // 4. Bitiş — önce edit modunu kapat, sonra DB'den taze veriyi yükle ve Dashboard'u uyar
+            StatusMessage = "Tamamlandı, sayfa yenileniyor...";
             IsEditMode = false;
-            await LoadYearData(year); 
-            
-            if (SelectedAylikPlan != null) 
+            await LoadYearData(year);
+
+            if (SelectedAylikPlan != null)
             {
                 await LoadWeeklyData(SelectedAylikPlan.Ay);
             }
+
+            OnBudgetSaved();
+
+            _ = Task.Run(async () =>
+            {
+                try { await _uow.SyncToCloudAsync(); } catch { }
+            });
+
             StatusMessage = "Kayıt Başarılı!";
             await Task.Delay(2000);
             StatusMessage = "";
@@ -485,7 +530,6 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
         {
             StatusMessage = $"HATA: {ex.Message}";
             System.Diagnostics.Debug.WriteLine($"SAVE ERROR: {ex}");
-            // Log to console explicitly
             Console.WriteLine($"[SaveError] {ex}");
         }
         finally
@@ -580,19 +624,20 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
     {
         // Save Weekly Grid Changes
         if (SelectedAylikPlan == null) return;
-        
-        foreach(var w in HaftalikPlanlar)
+
+        var allTargets = await _uow.Hedefler.GetAllHaftalikHedeflerAsync();
+        foreach (var w in HaftalikPlanlar)
         {
-             var allTargets = await _uow.Hedefler.GetAllHaftalikHedeflerAsync();
-             var existing = allTargets.FirstOrDefault(x => x.Yil == SelectedYear && x.Hafta == w.Hafta);
-             
-             if (existing == null) existing = new HaftalikSatisHedefi { Yil = SelectedYear, Hafta = w.Hafta };
-             existing.HedefTutari = w.Hedef;
-             
-             await _uow.Hedefler.SaveHaftalikHedefAsync(existing);
+            var existing = allTargets.FirstOrDefault(x => x.Yil == SelectedYear && x.Hafta == w.Hafta);
+
+            if (existing == null) existing = new HaftalikSatisHedefi { Yil = SelectedYear, Hafta = w.Hafta };
+            existing.HedefTutari = w.Hedef;
+
+            await _uow.Hedefler.SaveHaftalikHedefAsync(existing);
         }
-        
+
         // Refresh
         await LoadWeeklyData(SelectedAylikPlan.Ay);
+        OnBudgetSaved();
     }
 }

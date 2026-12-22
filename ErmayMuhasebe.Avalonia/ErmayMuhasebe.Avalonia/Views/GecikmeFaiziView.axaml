@@ -10,22 +10,22 @@
         <Border Width="50" Height="50" CornerRadius="15" Background="#26EF4444">
           <ic:SymbolIcon Symbol="Receipt" Foreground="#EF4444" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
         </Border>
-        <TextBlock Text="Gecikme Faizi Hesaplayıcı" FontSize="28" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <TextBlock Text="Gecikme Faizi Hesaplayıcı" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Text="Vadesi geçmiş borçlar için yasal veya akdi gecikme faizi hesaplaması yapın." FontSize="15" Foreground="#9CA3AF" Margin="65,0,0,0"/>
+      <TextBlock Text="Vadesi geçmiş borçlar için yasal veya akdi gecikme faizi hesaplaması yapın." FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}" Margin="65,0,0,0"/>
     </StackPanel>
 
     <Grid Grid.Row="1" ColumnDefinitions="400, *">
       <!-- Calculator -->
-      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="#22FFFFFF" BorderThickness="1" Margin="0,0,20,0" VerticalAlignment="Top">
+      <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="30" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,20,0" VerticalAlignment="Top">
         <StackPanel Spacing="25">
            <StackPanel Spacing="8">
-             <TextBlock Text="Ana Para Tutarı" Foreground="#9CA3AF" FontSize="13"/>
+             <TextBlock Text="Ana Para Tutarı" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13"/>
              <NumericUpDown Value="{Binding AnaPara}"  Increment="1000"/>
            </StackPanel>
 
            <StackPanel Spacing="8">
-             <TextBlock Text="Yıllık Faiz Oranı (%)" Foreground="#9CA3AF" FontSize="13"/>
+             <TextBlock Text="Yıllık Faiz Oranı (%)" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13"/>
              <Grid ColumnDefinitions="*, 1.3*">
                <NumericUpDown Grid.Column="0" Value="{Binding FaizOrani}" Increment="1" Minimum="0" Maximum="500" Margin="0,0,10,0"/>
                <ComboBox Grid.Column="1" SelectedIndex="{Binding SeciliFaizIndex}" HorizontalAlignment="Stretch" Height="40" VerticalContentAlignment="Center" CornerRadius="8">
@@ -38,36 +38,36 @@
            </StackPanel>
 
            <StackPanel Spacing="8">
-             <TextBlock Text="Gecikme Günü" Foreground="#9CA3AF" FontSize="13"/>
+             <TextBlock Text="Gecikme Günü" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13"/>
              <NumericUpDown Value="{Binding GecikmeGunu}" Minimum="1" Maximum="3650"/>
            </StackPanel>
 
-           <Button Command="{Binding HesaplaCommand}" Classes="SideButton Info" Height="50" HorizontalAlignment="Stretch" Background="#EF4444">
-              <TextBlock Text="HESAPLA" FontWeight="Bold"/>
+           <Button Command="{Binding HesaplaCommand}" Classes="SideButton Danger" Height="44" CornerRadius="8" HorizontalAlignment="Stretch">
+              <TextBlock Text="HESAPLA" FontWeight="Bold" VerticalAlignment="Center"/>
            </Button>
         </StackPanel>
       </Border>
 
       <!-- Results -->
-      <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="40" BorderBrush="#22FFFFFF" BorderThickness="1">
+      <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="40" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
          <StackPanel Spacing="40" VerticalAlignment="Center" HorizontalAlignment="Center">
             
             <StackPanel Spacing="10" HorizontalAlignment="Center">
-               <TextBlock Text="FAİZ DAHİL TOPLAM TUTAR" FontSize="16" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
-               <TextBlock Text="{Binding ToplamTutar, StringFormat={}{0:N2} TL}" FontSize="50" FontWeight="Black" Foreground="White" HorizontalAlignment="Center"/>
+               <TextBlock Text="FAİZ DAHİL TOPLAM TUTAR" FontSize="16" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center"/>
+               <TextBlock Text="{Binding ToplamTutar, StringFormat={}{0:N2} TL}" FontSize="50" FontWeight="Black" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
             </StackPanel>
 
-            <Separator Background="#15FFFFFF" Width="300"/>
+            <Separator Background="{DynamicResource SectionHeaderBrush}" Width="300"/>
 
             <StackPanel Spacing="5" HorizontalAlignment="Center">
-               <TextBlock Text="SADECE FAİZ TUTARI" FontSize="15" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
+               <TextBlock Text="SADECE FAİZ TUTARI" FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center"/>
                <TextBlock Text="{Binding FaizTutari, StringFormat={}{0:N2} TL}" FontSize="30" FontWeight="Bold" Foreground="#EF4444" HorizontalAlignment="Center"/>
             </StackPanel>
 
             <Border Background="#10EF4444" CornerRadius="15" Padding="25" MaxWidth="450">
                <StackPanel Spacing="10">
                   <TextBlock Text="Faiz Detayı" FontWeight="Bold" Foreground="#EF4444"/>
-                  <TextBlock Foreground="#9CA3AF" FontSize="13" TextWrapping="Wrap" TextAlignment="Center">
+                  <TextBlock Foreground="{DynamicResource SecondaryTextBrush}" FontSize="13" TextWrapping="Wrap" TextAlignment="Center">
                     Hesaplama yıllık basit faiz formülü (AnaPara * Oran * Gün / 365) kullanılarak yapılmıştır.
                   </TextBlock>
                </StackPanel>

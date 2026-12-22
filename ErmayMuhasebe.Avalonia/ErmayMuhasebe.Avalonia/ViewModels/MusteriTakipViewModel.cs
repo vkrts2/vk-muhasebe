@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using ErmayMuhasebe.Avalonia.Messages;
@@ -61,6 +61,8 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
     {
         private readonly IUnitOfWork _uow;
         private readonly IPdfService _pdfService;
+        private readonly IYearContext? _yearContext;
+        private bool _isTransferringAday;
 
         [ObservableProperty] private ObservableCollection<MusteriTakipKlasorCardViewModel> _klasorler = new();
         [ObservableProperty] private ObservableCollection<MusteriTakipKlasorCardViewModel> _filteredKlasorler = new();
@@ -77,6 +79,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         [ObservableProperty] private ObservableCollection<CariKart> _cariler = new();
         [ObservableProperty] private ObservableCollection<CariKart> _filteredCariler = new();
         [ObservableProperty] private string _cariSearchText = string.Empty;
+        [ObservableProperty] private string _aktarimDurumMesaji = string.Empty;
         [ObservableProperty] private MusteriAdayItem? _selectedAdayForAdd;
         [ObservableProperty] private CariKart? _selectedCariForAdd;
 
@@ -88,10 +91,11 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         public Func<Task<string?>>? ImagePickerAction { get; set; }
         public Action<string>? OpenImageExternalAction { get; set; }
 
-        public MusteriTakipViewModel(IUnitOfWork uow, IPdfService pdfService)
+        public MusteriTakipViewModel(IUnitOfWork uow, IPdfService pdfService, IYearContext? yearContext = null)
         {
             _uow = uow;
             _pdfService = pdfService;
+            _yearContext = yearContext;
             WeakReferenceMessenger.Default.Register<FinancialDataChangedMessage>(this, (r, m) => 
             {
                 if (IsCariSelectionOpen || IsInFolderDetail) return;
@@ -263,6 +267,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
                 Adaylar = new ObservableCollection<MusteriAdayItem>(orderedAdaylar);
                 FilteredAdaylar = new ObservableCollection<MusteriAdayItem>(Adaylar);
                 CariSearchText = string.Empty;
+                AktarimDurumMesaji = string.Empty;
                 IsCariSelectionOpen = true;
             }
             catch (Exception ex)
@@ -275,6 +280,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         public void CloseCariSelection()
         {
             IsCariSelectionOpen = false;
+            AktarimDurumMesaji = string.Empty;
             SelectedAdayForAdd = null;
             SelectedCariForAdd = null;
         }
@@ -282,17 +288,11 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         [RelayCommand]
         public async Task SelectAdayAndCreateKlasorAsync(MusteriAdayItem aday)
         {
-            if (aday == null) return;
+            if (aday == null || _isTransferringAday) return;
+            _isTransferringAday = true;
 
             try
             {
-                // Seçilen adayı modal listesinden kaldır
-                var itemInAll = Adaylar.FirstOrDefault(a => a.Id == aday.Id && a.Kaynak == aday.Kaynak);
-                if (itemInAll != null) Adaylar.Remove(itemInAll);
-
-                var itemInFiltered = FilteredAdaylar.FirstOrDefault(a => a.Id == aday.Id && a.Kaynak == aday.Kaynak);
-                if (itemInFiltered != null) FilteredAdaylar.Remove(itemInFiltered);
-
                 int targetCariId = 0;
                 string targetUnvan = aday.Unvan;
                 string? targetKod = aday.CariKod;
@@ -337,7 +337,11 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
 
                 if (existing != null)
                 {
-                    CloseCariSelection();
+                    var existingInAll = Adaylar.FirstOrDefault(a => a.Id == aday.Id && a.Kaynak == aday.Kaynak);
+                    if (existingInAll != null) Adaylar.Remove(existingInAll);
+                    var existingInFiltered = FilteredAdaylar.FirstOrDefault(a => a.Id == aday.Id && a.Kaynak == aday.Kaynak);
+                    if (existingInFiltered != null) FilteredAdaylar.Remove(existingInFiltered);
+                    AktarimDurumMesaji = $"'{targetUnvan}' zaten takip listesinde.";
                     return;
                 }
 
@@ -355,15 +359,25 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
                 };
 
                 await _uow.MusteriTakip.SaveAsync(yeniKlasor);
-                CloseCariSelection();
-                await LoadKlasorlerAsync();
 
-                // 2. Sorun Çözümü: Müşteri eklendiğinde detay sayfası otomatik açılmasın!
-                // Kullanıcı ana listeden istediği zaman klasörün üzerine tıklayarak açabilir.
+                // Seçilen adayı modal listesinden kaldır ama modalı KAPATMA (birden fazla aktarım yapılabilsin)
+                var itemInAll = Adaylar.FirstOrDefault(a => a.Id == aday.Id && a.Kaynak == aday.Kaynak);
+                if (itemInAll != null) Adaylar.Remove(itemInAll);
+
+                var itemInFiltered = FilteredAdaylar.FirstOrDefault(a => a.Id == aday.Id && a.Kaynak == aday.Kaynak);
+                if (itemInFiltered != null) FilteredAdaylar.Remove(itemInFiltered);
+
+                AktarimDurumMesaji = $"✓ '{targetUnvan}' takip listesine aktarıldı.";
+                await LoadKlasorlerAsync();
             }
             catch (Exception ex)
             {
+                AktarimDurumMesaji = $"Aktarım hatası: {ex.Message}";
                 System.Diagnostics.Debug.WriteLine($"[MusteriTakipViewModel] SelectAdayAndCreateKlasorAsync Error: {ex.Message}");
+            }
+            finally
+            {
+                _isTransferringAday = false;
             }
         }
 
@@ -390,7 +404,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
             if (card == null) return;
             SelectedKlasor = card;
 
-            var detailVm = new MusteriTakipDetayViewModel(_uow, _pdfService, card.Model, OnBackFromDetail);
+            var detailVm = new MusteriTakipDetayViewModel(_uow, _pdfService, card.Model, OnBackFromDetail, _yearContext);
             detailVm.ImagePickerAction = ImagePickerAction;
             detailVm.OpenImageExternalAction = OpenImageExternalAction;
             detailVm.RequestClose += OnBackFromDetail;
@@ -401,7 +415,14 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
 
         private async void OnBackFromDetail()
         {
-            await LoadKlasorlerAsync();
+            try
+            {
+                await LoadKlasorlerAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MusteriTakipViewModel] OnBackFromDetail Error: {ex.Message}");
+            }
         }
 
         [RelayCommand]

@@ -7,11 +7,14 @@ using System.Linq;
 using System;
 using System.Threading.Tasks;
 using ErmayMuhasebe.Models;
+using ErmayMuhasebe.Services;
 
 namespace ErmayMuhasebe.Shared.ViewModels;
 
 public partial class FinansDashboardViewModel : DashboardViewModel
 {
+    protected readonly IFinansService? _finansService;
+
     [ObservableProperty] private decimal _musteriTahsilat;
     [ObservableProperty] private decimal _tedarikciOdeme;
     [ObservableProperty] private decimal _kasaToplam;
@@ -88,7 +91,7 @@ public partial class FinansDashboardViewModel : DashboardViewModel
         _isFilterUpdating = true;
         ActivePeriodFilter = period;
 
-        var today = DateTime.Today;
+        var today = AlignDateToActiveYear(DateTime.Today);
         switch (period)
         {
             case "Haftalık":
@@ -132,8 +135,32 @@ public partial class FinansDashboardViewModel : DashboardViewModel
         }
     }
 
-    public FinansDashboardViewModel(IUnitOfWork uow) : base(uow)
+    public FinansDashboardViewModel(IUnitOfWork uow, IFinansService? finansService = null, IYearContext? yearContext = null) : base(uow, yearContext)
     {
+        _finansService = finansService;
+        var alignedToday = AlignDateToActiveYear(DateTime.Today);
+        var alignedNow = AlignDateToActiveYear(DateTime.Now);
+        _isFilterUpdating = true;
+        _filterStartDate = alignedToday.AddDays(-30);
+        _filterEndDate = alignedToday;
+        _quickDate = alignedNow;
+        _quickDateStr = alignedNow.ToString("dd.MM.yyyy");
+        _isFilterUpdating = false;
+
+        if (_yearContext != null)
+        {
+            _yearContext.YearChanged += newYear =>
+            {
+                if (ActivePeriodFilter != "Özel")
+                {
+                    SetPeriodFilter(ActivePeriodFilter);
+                }
+                else
+                {
+                    _ = LoadFinansStatsAsync();
+                }
+            };
+        }
     }
 
     public override void OnNavigatedTo()
@@ -156,136 +183,327 @@ public partial class FinansDashboardViewModel : DashboardViewModel
     {
         try
         {
-            var start = FilterStartDate ?? DateTime.Today.AddDays(-30);
-            var end = FilterEndDate ?? DateTime.Today;
+            var refToday = AlignDateToActiveYear(DateTime.Today).Date;
+            var startDate = (FilterStartDate ?? refToday.AddDays(-30)).Date;
+            var endDate = (FilterEndDate ?? refToday).Date;
+            if (endDate < startDate)
+            {
+                (startDate, endDate) = (endDate, startDate);
+            }
 
-            var today = DateTime.Now;
-            var startOfMonth = new DateTime(today.Year, today.Month, 1);
+            var monthStart = new DateTime(refToday.Year, refToday.Month, 1);
 
-            // Fetch Cari Harekets for specific stats
-            var allHarekets = await _uow.Cariler.GetAllHareketlerAsync();
-            var monthHarekets = allHarekets.Where(h => h.Tarih >= startOfMonth).ToList();
+            var hareketsTask = _uow.Cariler.GetAllHareketlerAsync();
+            var bankalarTask = _uow.Bankalar.GetAllAsync();
+            var kasaHareketsTask = _uow.Kasalar.GetAllHareketlerAsync();
+            var kkTask = _uow.KrediKartlari.GetAllAsync();
+            var eftTask = _uow.EftIslemleri.GetAllAsync();
+            var cekTask = _uow.Cekler.GetAllAsync();
+            var senetTask = _uow.Senetler.GetAllAsync();
+            var faturaTask = _uow.Faturalar.GetAllAsync();
 
-            MusteriTahsilat = monthHarekets
-                .Where(h => h.IslemTuru != null && h.IslemTuru.Contains("Tahsilat"))
+            await Task.WhenAll(hareketsTask, bankalarTask, kasaHareketsTask, kkTask, eftTask, cekTask, senetTask, faturaTask);
+
+            var allHarekets = (hareketsTask.Result ?? new List<CariHareket>()).Where(h => !h.IsDeleted).ToList();
+            var bankalar = (bankalarTask.Result ?? new List<BankaKart>()).Where(b => !b.IsDeleted).ToList();
+            var kasaHarekets = (kasaHareketsTask.Result ?? new List<KasaHareket>()).Where(k => !k.IsDeleted).ToList();
+            var kkIslemler = (kkTask.Result ?? new List<KrediKartiIslem>()).Where(k => !k.IsDeleted).ToList();
+            var eftIslemler = (eftTask.Result ?? new List<EftIslem>()).Where(e => !e.IsDeleted).ToList();
+            var ceks = (cekTask.Result ?? new List<Cek>()).Where(c => !c.IsDeleted).ToList();
+            var senets = (senetTask.Result ?? new List<Senet>()).Where(s => !s.IsDeleted).ToList();
+            var faturalar = (faturaTask.Result ?? new List<Fatura>()).Where(f => !f.IsDeleted).ToList();
+
+            var monthHarekets = allHarekets.Where(h => h.Tarih.Date >= monthStart).ToList();
+            decimal musteriTahsilat = monthHarekets
+                .Where(h => h.IslemTuru != null && h.IslemTuru.Contains("Tahsilat", StringComparison.OrdinalIgnoreCase) && h.Alacak > 0)
                 .Sum(h => h.Alacak);
-
-            TedarikciOdeme = monthHarekets
-                .Where(h => h.IslemTuru != null && h.IslemTuru.Contains("Ödeme"))
+            decimal tedarikciOdeme = monthHarekets
+                .Where(h => h.IslemTuru != null && h.IslemTuru.Contains("Ödeme", StringComparison.OrdinalIgnoreCase) && h.Borc > 0)
                 .Sum(h => h.Borc);
 
-            // Account Totals (Current balance states)
-            var bankalar = await _uow.Bankalar.GetAllAsync();
-            KasaToplam = bankalar.Where(b => b.KartTuru == "Kasa").Sum(b => b.GuncelBakiye);
-            BankaToplam = bankalar.Where(b => b.KartTuru != "Kasa").Sum(b => b.GuncelBakiye);
+            // Güncel Hesap Bakiyeleri
+            decimal kasaToplam = bankalar.Where(b => string.Equals(b.KartTuru, "Kasa", StringComparison.OrdinalIgnoreCase)).Sum(b => b.GuncelBakiye);
+            decimal bankaToplam = bankalar.Where(b => !string.Equals(b.KartTuru, "Kasa", StringComparison.OrdinalIgnoreCase)).Sum(b => b.GuncelBakiye);
+            decimal cekToplam = ceks.Where(c =>
+                (string.Equals(c.Durum, "Portföyde", StringComparison.OrdinalIgnoreCase) || string.Equals(c.Durum, "Portfoyde", StringComparison.OrdinalIgnoreCase)) &&
+                !(c.YonlendirilenCariId.HasValue && c.YonlendirilenCariId.Value > 0) &&
+                string.IsNullOrWhiteSpace(c.YonlendirilenCariUnvan)).Sum(c => c.Tutar);
+            decimal senetToplam = senets.Where(s =>
+                string.Equals(s.Durum, "Portföyde", StringComparison.OrdinalIgnoreCase) || string.Equals(s.Durum, "Portfoyde", StringComparison.OrdinalIgnoreCase)).Sum(s => s.Tutar);
+            decimal netBakiye = kasaToplam + bankaToplam;
 
-            var ceks = await _uow.Cekler.GetAllAsync();
-            CekToplam = ceks.Where(c => c.Durum == "Portföyde" || c.Durum == "Portfoyde").Sum(c => c.Tutar);
+            // 1. Kendi Kasamızda Kalan Net Paralar vs Tedarikçiye Yönlendirilen Paralar (Ciro)
+            static bool IsCancelled(string? durum) =>
+                !string.IsNullOrWhiteSpace(durum) &&
+                (durum.Equals("İptal", StringComparison.OrdinalIgnoreCase) || durum.Equals("Iptal", StringComparison.OrdinalIgnoreCase));
 
-            var senets = await _uow.Senetler.GetAllAsync();
-            SenetToplam = senets.Where(s => s.Durum == "Portföyde" || s.Durum == "Portfoyde").Sum(s => s.Tutar);
+            static bool IsDevirRow(string? islemTuru, string? refId, string? evrakNo) =>
+                (!string.IsNullOrWhiteSpace(islemTuru) && (islemTuru.Contains("Devir", StringComparison.OrdinalIgnoreCase) || islemTuru.Contains("Açılış", StringComparison.OrdinalIgnoreCase) || islemTuru.Contains("Acilis", StringComparison.OrdinalIgnoreCase))) ||
+                (!string.IsNullOrWhiteSpace(refId) && refId.StartsWith("YIL_DEVIR_", StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(evrakNo) && evrakNo.StartsWith("YIL-DEVIR-", StringComparison.OrdinalIgnoreCase));
 
-            NetBakiye = KasaToplam + BankaToplam;
+            static bool IsRedirected(int? yonId, string? yonUnvan, string? durum) =>
+                (yonId.HasValue && yonId.Value > 0) ||
+                !string.IsNullOrWhiteSpace(yonUnvan) ||
+                (!string.IsNullOrWhiteSpace(durum) && (
+                    durum.Equals("Tedarikçide", StringComparison.OrdinalIgnoreCase) ||
+                    durum.Equals("Ciro Edildi", StringComparison.OrdinalIgnoreCase) ||
+                    durum.Equals("Tedarikçiye Verildi", StringComparison.OrdinalIgnoreCase) ||
+                    durum.Equals("Tedarikçiye Yönlendirildi", StringComparison.OrdinalIgnoreCase) ||
+                    durum.Equals("Yönlendirildi", StringComparison.OrdinalIgnoreCase)));
 
-            // 1. Ciro / Kasada Kalan Analizi Hesaplamaları (Filtered by date range)
-            var tahsilatHarekets = allHarekets.Where(h => h.Tarih >= start && h.Tarih <= end && h.Alacak > 0 && h.IslemTuru != null && !h.IslemTuru.Contains("Fatura")).ToList();
-
-            KendiNakit = tahsilatHarekets.Where(h => h.YonlendirilenCariId == null && (h.IslemTuru ?? "").Contains("Nakit")).Sum(h => h.Alacak);
-            KendiKK = tahsilatHarekets.Where(h => h.YonlendirilenCariId == null && (h.IslemTuru ?? "").Contains("KK")).Sum(h => h.Alacak);
-            KendiEFT = tahsilatHarekets.Where(h => h.YonlendirilenCariId == null && ((h.IslemTuru ?? "").Contains("EFT") || (h.IslemTuru ?? "").Contains("Havale"))).Sum(h => h.Alacak);
-            KendiCek = ceks.Where(c => c.VadeTarihi >= start && c.VadeTarihi <= end && c.YonlendirilenCariId == null && c.CekTuru != "Verilen" && c.Durum != "Kayıp" && c.Durum != "Iptal" && c.Durum != "İptal").Sum(c => c.Tutar);
-
-            YonlendirilenNakit = tahsilatHarekets.Where(h => h.YonlendirilenCariId != null && (h.IslemTuru ?? "").Contains("Nakit")).Sum(h => h.Alacak);
-            YonlendirilenKK = tahsilatHarekets.Where(h => h.YonlendirilenCariId != null && (h.IslemTuru ?? "").Contains("KK")).Sum(h => h.Alacak);
-            YonlendirilenEFT = tahsilatHarekets.Where(h => h.YonlendirilenCariId != null && ((h.IslemTuru ?? "").Contains("EFT") || (h.IslemTuru ?? "").Contains("Havale"))).Sum(h => h.Alacak);
-            YonlendirilenCek = ceks.Where(c => c.VadeTarihi >= start && c.VadeTarihi <= end && c.YonlendirilenCariId != null && c.CekTuru != "Verilen").Sum(c => c.Tutar);
-
-            // 2. Alış Faturaları Kapatma Durumu (Filtered by date range)
-            var faturalar = await _uow.Faturalar.GetAllAsync();
-            
-            // Recalculate invoice closure matches for caris with active invoices
-            var activeInvoiceCariIds = faturalar.Where(f => !f.IsDeleted).Select(f => f.CariId).Distinct().ToList();
-            foreach (var cid in activeInvoiceCariIds)
+            static string NormalizeBaseKey(string? val)
             {
-                await _uow.Cariler.MatchInvoicePaymentsAsync(cid);
-            }
-            if (activeInvoiceCariIds.Any())
-            {
-                faturalar = await _uow.Faturalar.GetAllAsync();
+                if (string.IsNullOrWhiteSpace(val)) return "";
+                string t = val.Trim();
+                return t.EndsWith("-SUP", StringComparison.OrdinalIgnoreCase) && t.Length > 4 ? t[..^4] : t;
             }
 
-            var alisFaturalari = faturalar.Where(f => !f.IsDeleted && (f.Tur == "Alış" || f.Tur == "Alis")).ToList();
+            var kasaInRange = kasaHarekets
+                .Where(k => k.Tarih.Date >= startDate && k.Tarih.Date <= endDate && k.Giren > 0 && !IsDevirRow(k.IslemTuru, k.RefId, k.EvrakNo))
+                .ToList();
 
-            AlisFaturaToplam = alisFaturalari.Sum(f => f.GenelToplam);
-            AlisFaturaOdenen = alisFaturalari.Sum(f => f.Odenen);
-            AlisFaturaKalan = alisFaturalari.Sum(f => f.Kalan);
-            AlisFaturaKapatmaOrani = AlisFaturaToplam > 0 ? (double)(AlisFaturaOdenen / AlisFaturaToplam) * 100.0 : 0.0;
-            AlisFaturaGecikmis = alisFaturalari.Where(f => f.VadeTarihi.Date < DateTime.Today && f.Kalan > 0).Sum(f => f.Kalan);
-            AlisFaturaOndenOdenen = alisFaturalari.Where(f => f.VadeTarihi.Date >= DateTime.Today && f.Odenen > 0).Sum(f => f.Odenen);
+            decimal kendiNakit = kasaInRange
+                .Where(k => !IsRedirected(k.YonlendirilenCariId, k.YonlendirilenCariUnvan, null))
+                .Sum(k => k.Giren);
+            decimal yonlendirilenNakit = kasaInRange
+                .Where(k => IsRedirected(k.YonlendirilenCariId, k.YonlendirilenCariUnvan, null))
+                .Sum(k => k.Giren);
 
-            // 3. Ortalama Vade Hızları (Filtered by date range)
-            var satisInvoices = faturalar.Where(f => !f.IsDeleted && (f.Tur == "Satış" || f.Tur == "Satis") && f.Tarih >= start && f.Tarih <= end).ToList();
-            var customerPayments = allHarekets.Where(h => h.Tarih >= start && h.Tarih <= end && h.Alacak > 0 && h.IslemTuru != null && !h.IslemTuru.Contains("Fatura")).ToList();
-            OrtalamaTahsilatGunu = CalculateAverageDays(satisInvoices, customerPayments);
+            // Eski sürümden (kasa_hareketler'e yazılmayan) yönlendirmeli nakit kayıtları için fallback
+            var recordedKasaKeys = new HashSet<string>(
+                kasaInRange.SelectMany(k => new[] { NormalizeBaseKey(k.RefId), NormalizeBaseKey(k.EvrakNo) })
+                    .Where(s => !string.IsNullOrWhiteSpace(s)),
+                StringComparer.OrdinalIgnoreCase);
 
-            var supplierPayments = allHarekets.Where(h => h.Tarih >= start && h.Tarih <= end && h.Borc > 0 && h.IslemTuru != null && !h.IslemTuru.Contains("Fatura")).ToList();
-            OrtalamaOdemeGunu = CalculateAverageDays(alisFaturalari, supplierPayments);
-
-            // 4. 30 Günlük Gelecek Projeksiyon Takvimi (Next 30 days starting from today, or start from the filter end date if that is in the future)
-            var projectionList = new List<VadeItem>();
-            var startLimit = DateTime.Today;
-            var endLimit = DateTime.Today.AddDays(30);
-
-            // Gelecek Faturalar
-            foreach (var f in faturalar.Where(x => !x.IsDeleted && x.Kalan > 0 && x.VadeTarihi >= startLimit && x.VadeTarihi <= endLimit))
+            foreach (var h in allHarekets.Where(h =>
+                h.Tarih.Date >= startDate && h.Tarih.Date <= endDate &&
+                h.Alacak > 0 &&
+                h.YonlendirilenCariId.HasValue && h.YonlendirilenCariId.Value > 0 &&
+                !IsDevirRow(h.IslemTuru, h.RefId, h.EvrakNo)))
             {
-                projectionList.Add(new VadeItem
+                string tur = h.IslemTuru ?? "";
+                string odeme = h.OdemeSekli ?? "";
+                string aciklama = h.Aciklama ?? "";
+                bool isFatura = (h.FaturaId.HasValue && h.FaturaId.Value > 0) || tur.Contains("Fatura", StringComparison.OrdinalIgnoreCase) || tur.Equals("Satış", StringComparison.OrdinalIgnoreCase) || tur.Equals("Alış", StringComparison.OrdinalIgnoreCase);
+                bool isCekOrSenet = tur.Contains("Çek", StringComparison.OrdinalIgnoreCase) || tur.Contains("Cek", StringComparison.OrdinalIgnoreCase) || tur.Contains("Senet", StringComparison.OrdinalIgnoreCase) || (h.RefId ?? "").StartsWith("cek-", StringComparison.OrdinalIgnoreCase) || (h.EvrakNo ?? "").StartsWith("CK-", StringComparison.OrdinalIgnoreCase) || (h.EvrakNo ?? "").Contains("CEK-", StringComparison.OrdinalIgnoreCase);
+                bool isKk = odeme.Contains("Kredi", StringComparison.OrdinalIgnoreCase) || tur.Contains("Kredi", StringComparison.OrdinalIgnoreCase) || tur.Contains("KK", StringComparison.OrdinalIgnoreCase) || aciklama.Contains("[Kredi Kartı]", StringComparison.OrdinalIgnoreCase) || (h.EvrakNo ?? "").StartsWith("KK-", StringComparison.OrdinalIgnoreCase) || (h.EvrakNo ?? "").Contains("-KK-", StringComparison.OrdinalIgnoreCase);
+                bool isEft = odeme.Contains("EFT", StringComparison.OrdinalIgnoreCase) || odeme.Contains("Havale", StringComparison.OrdinalIgnoreCase) || tur.Contains("EFT", StringComparison.OrdinalIgnoreCase) || tur.Contains("Havale", StringComparison.OrdinalIgnoreCase) || aciklama.Contains("[EFT", StringComparison.OrdinalIgnoreCase) || aciklama.Contains("[Havale", StringComparison.OrdinalIgnoreCase) || (h.EvrakNo ?? "").StartsWith("EFT-", StringComparison.OrdinalIgnoreCase) || (h.EvrakNo ?? "").StartsWith("HVL-", StringComparison.OrdinalIgnoreCase) || (h.EvrakNo ?? "").Contains("-HVL-", StringComparison.OrdinalIgnoreCase);
+
+                if (isFatura || isCekOrSenet || isKk || isEft) continue;
+
+                string rKey = NormalizeBaseKey(h.RefId);
+                string eKey = NormalizeBaseKey(h.EvrakNo);
+                if ((!string.IsNullOrEmpty(rKey) && recordedKasaKeys.Contains(rKey)) ||
+                    (!string.IsNullOrEmpty(eKey) && recordedKasaKeys.Contains(eKey)))
                 {
-                    Type = "Fatura",
-                    SourceId = f.Id,
-                    CariId = f.CariId,
-                    Tur = f.Tur == "Satis" || f.Tur == "Satış" ? "Alacak (Fatura)" : "Borç (Fatura)",
-                    CariAdi = f.CariUnvan ?? "Bilinmeyen",
-                    VadeTarihi = f.VadeTarihi,
-                    Tutar = f.Kalan,
-                    IsIncoming = f.Tur == "Satis" || f.Tur == "Satış"
-                });
+                    continue;
+                }
+
+                yonlendirilenNakit += h.Alacak;
             }
 
-            // Gelecek Çekler
-            foreach (var c in ceks.Where(x => (x.Durum == "Portföyde" || x.Durum == "Portfoyde") && x.VadeTarihi >= startLimit && x.VadeTarihi <= endLimit))
+            var kkInRange = kkIslemler
+                .Where(k => k.Tarih.Date >= startDate && k.Tarih.Date <= endDate &&
+                            !IsCancelled(k.Durum) &&
+                            !(k.IslemTuru ?? "").Contains("Ödeme", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            decimal kendiKK = kkInRange.Where(k => !IsRedirected(k.YonlendirilenCariId, k.YonlendirilenCariUnvan, k.Durum)).Sum(k => k.Tutar);
+            decimal yonlendirilenKK = kkInRange.Where(k => IsRedirected(k.YonlendirilenCariId, k.YonlendirilenCariUnvan, k.Durum)).Sum(k => k.Tutar);
+
+            var eftInRange = eftIslemler
+                .Where(e => e.Tarih.Date >= startDate && e.Tarih.Date <= endDate &&
+                            !IsCancelled(e.Durum) &&
+                            !(e.IslemTuru ?? "").Contains("Ödeme", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            decimal kendiEFT = eftInRange.Where(e => !IsRedirected(e.YonlendirilenCariId, e.YonlendirilenCariUnvan, e.Durum)).Sum(e => e.Tutar);
+            decimal yonlendirilenEFT = eftInRange.Where(e => IsRedirected(e.YonlendirilenCariId, e.YonlendirilenCariUnvan, e.Durum)).Sum(e => e.Tutar);
+
+            var ceksInRange = ceks.Where(c =>
+            {
+                if (string.Equals(c.CekTuru, "Verilen", StringComparison.OrdinalIgnoreCase)) return false;
+                if (IsCancelled(c.Durum) || string.Equals(c.Durum, "Kayıp", StringComparison.OrdinalIgnoreCase)) return false;
+                var d = (c.IslemTarihi.Year >= 2000 ? c.IslemTarihi : c.VadeTarihi).Date;
+                return d >= startDate && d <= endDate;
+            }).ToList();
+
+            decimal kendiCek = ceksInRange.Where(c => !IsRedirected(c.YonlendirilenCariId, c.YonlendirilenCariUnvan, c.Durum)).Sum(c => c.Tutar)
+                             + senets.Where(s => !string.Equals(s.SenetTuru, "Verilen", StringComparison.OrdinalIgnoreCase) && !IsCancelled(s.Durum) && s.VadeTarihi.Date >= startDate && s.VadeTarihi.Date <= endDate).Sum(s => s.Tutar);
+            decimal yonlendirilenCek = ceksInRange.Where(c => IsRedirected(c.YonlendirilenCariId, c.YonlendirilenCariUnvan, c.Durum)).Sum(c => c.Tutar);
+
+            // 2. Alış ve Satış Faturalarında Gerçek Cari Bazlı FIFO Ödeme/Tahsilat Eşleştirme
+            static bool IsAlisFatura(Fatura f)
+            {
+                if (f.IptalMi || f.IsDeleted) return false;
+                string tur = f.Tur ?? "";
+                if (tur.Contains("İade", StringComparison.OrdinalIgnoreCase) || tur.Contains("Iade", StringComparison.OrdinalIgnoreCase)) return false;
+                return tur.Contains("Alış", StringComparison.OrdinalIgnoreCase) || tur.Contains("Alis", StringComparison.OrdinalIgnoreCase);
+            }
+
+            static bool IsSatisFatura(Fatura f)
+            {
+                if (f.IptalMi || f.IsDeleted) return false;
+                string tur = f.Tur ?? "";
+                if (tur.Contains("İade", StringComparison.OrdinalIgnoreCase) || tur.Contains("Iade", StringComparison.OrdinalIgnoreCase)) return false;
+                return tur.Contains("Satış", StringComparison.OrdinalIgnoreCase) || tur.Contains("Satis", StringComparison.OrdinalIgnoreCase) ||
+                       tur.Contains("Perakende", StringComparison.OrdinalIgnoreCase) || tur.Contains("İhracat", StringComparison.OrdinalIgnoreCase);
+            }
+
+            static bool IsSupplierPaymentMovement(CariHareket h)
+            {
+                if (h.Borc <= 0 || IsDevirRow(h.IslemTuru, h.RefId, h.EvrakNo)) return false;
+                string tur = h.IslemTuru ?? "";
+                if (tur.Contains("Satış", StringComparison.OrdinalIgnoreCase) || tur.Contains("Satis", StringComparison.OrdinalIgnoreCase)) return false;
+                if (h.FaturaId.HasValue && h.FaturaId.Value > 0 && !tur.Contains("Ödeme", StringComparison.OrdinalIgnoreCase) && !tur.Contains("Odeme", StringComparison.OrdinalIgnoreCase)) return false;
+                return true;
+            }
+
+            static bool IsCustomerCollectionMovement(CariHareket h)
+            {
+                if (h.Alacak <= 0 || IsDevirRow(h.IslemTuru, h.RefId, h.EvrakNo)) return false;
+                string tur = h.IslemTuru ?? "";
+                if (tur.Contains("Alış", StringComparison.OrdinalIgnoreCase) || tur.Contains("Alis", StringComparison.OrdinalIgnoreCase)) return false;
+                if (h.FaturaId.HasValue && h.FaturaId.Value > 0 && !tur.Contains("Tahsilat", StringComparison.OrdinalIgnoreCase)) return false;
+                return true;
+            }
+
+            List<(Fatura Fatura, decimal Odenen, decimal Kalan)> AllocateInvoicesFifo(List<Fatura> invList, Func<CariHareket, bool> paymentSelector)
+            {
+                var result = new List<(Fatura, decimal, decimal)>();
+                foreach (var group in invList.GroupBy(f => f.CariId))
+                {
+                    var orderedInv = group.OrderBy(f => f.Tarih).ThenBy(f => f.Id).ToList();
+                    decimal cariMoveTotal = allHarekets
+                        .Where(h => h.CariId == group.Key && paymentSelector(h))
+                        .Sum(h => h.Borc > 0 ? h.Borc : h.Alacak);
+                    decimal invStoredTotal = orderedInv.Sum(f => Math.Max(0m, f.Odenen));
+                    decimal pool = Math.Max(cariMoveTotal, invStoredTotal);
+
+                    foreach (var inv in orderedInv)
+                    {
+                        decimal total = Math.Max(0m, inv.GenelToplam);
+                        decimal paid = Math.Min(total, pool);
+                        pool = Math.Max(0m, pool - paid);
+                        decimal remaining = Math.Max(0m, total - paid);
+                        result.Add((inv, paid, remaining));
+                    }
+                }
+                return result;
+            }
+
+            var alisFaturalari = faturalar.Where(IsAlisFatura).ToList();
+            var satisFaturalari = faturalar.Where(IsSatisFatura).ToList();
+
+            var alisEvaluated = AllocateInvoicesFifo(alisFaturalari, IsSupplierPaymentMovement);
+            var satisEvaluated = AllocateInvoicesFifo(satisFaturalari, IsCustomerCollectionMovement);
+
+            decimal alisFaturaToplam = alisEvaluated.Sum(x => x.Fatura.GenelToplam);
+            decimal alisFaturaOdenen = alisEvaluated.Sum(x => x.Odenen);
+            decimal alisFaturaKalan = alisEvaluated.Sum(x => x.Kalan);
+            double alisFaturaKapatmaOrani = alisFaturaToplam > 0 ? (double)(alisFaturaOdenen / alisFaturaToplam) * 100.0 : 0.0;
+            decimal alisFaturaGecikmis = alisEvaluated.Where(x => x.Fatura.VadeTarihi.Date < refToday && x.Kalan > 0).Sum(x => x.Kalan);
+            decimal alisFaturaOndenOdenen = alisEvaluated.Where(x => x.Fatura.VadeTarihi.Date >= refToday && x.Odenen > 0).Sum(x => x.Odenen);
+
+            // 3. Ortalama Vade Hızları (CariId bazlı FIFO, .Date sınırlarıyla)
+            double ortalamaTahsilatGunu = CalculateAverageDaysByCari(
+                satisFaturalari.Where(f => f.Tarih.Date >= startDate && f.Tarih.Date <= endDate).ToList(),
+                allHarekets.Where(h => h.Tarih.Date >= startDate && h.Tarih.Date <= endDate && IsCustomerCollectionMovement(h)).ToList());
+
+            double ortalamaOdemeGunu = CalculateAverageDaysByCari(
+                alisFaturalari.Where(f => f.Tarih.Date >= startDate && f.Tarih.Date <= endDate).ToList(),
+                allHarekets.Where(h => h.Tarih.Date >= startDate && h.Tarih.Date <= endDate && IsSupplierPaymentMovement(h)).ToList());
+
+            // 4. 30 Günlük Gelecek Projeksiyon Takvimi
+            var projectionList = new List<VadeItem>();
+            var startLimit = refToday;
+            var endLimit = refToday.AddDays(30);
+
+            foreach (var item in satisEvaluated.Concat(alisEvaluated))
+            {
+                var f = item.Fatura;
+                if (item.Kalan > 0 && f.VadeTarihi.Date >= startLimit && f.VadeTarihi.Date <= endLimit)
+                {
+                    bool isIncoming = IsSatisFatura(f);
+                    projectionList.Add(new VadeItem
+                    {
+                        Type = "Fatura",
+                        SourceId = f.Id,
+                        CariId = f.CariId,
+                        Tur = isIncoming ? "Alacak (Fatura)" : "Borç (Fatura)",
+                        CariAdi = f.CariUnvan ?? "Bilinmeyen",
+                        VadeTarihi = f.VadeTarihi,
+                        Tutar = item.Kalan,
+                        IsIncoming = isIncoming
+                    });
+                }
+            }
+
+            foreach (var c in ceks.Where(x =>
+                (string.Equals(x.Durum, "Portföyde", StringComparison.OrdinalIgnoreCase) || string.Equals(x.Durum, "Portfoyde", StringComparison.OrdinalIgnoreCase)) &&
+                !(x.YonlendirilenCariId.HasValue && x.YonlendirilenCariId.Value > 0) &&
+                string.IsNullOrWhiteSpace(x.YonlendirilenCariUnvan) &&
+                x.VadeTarihi.Date >= startLimit && x.VadeTarihi.Date <= endLimit))
             {
                 projectionList.Add(new VadeItem
                 {
                     Type = "Cek",
                     SourceId = c.Id,
                     CariId = c.CariId ?? 0,
-                    Tur = c.CekTuru == "Verilen" ? "Borç (Çek)" : "Alacak (Çek)",
+                    Tur = string.Equals(c.CekTuru, "Verilen", StringComparison.OrdinalIgnoreCase) ? "Borç (Çek)" : "Alacak (Çek)",
                     CariAdi = c.CariUnvan ?? c.AsilBorclu ?? "Bilinmeyen",
                     VadeTarihi = c.VadeTarihi,
                     Tutar = c.Tutar,
-                    IsIncoming = c.CekTuru != "Verilen"
+                    IsIncoming = !string.Equals(c.CekTuru, "Verilen", StringComparison.OrdinalIgnoreCase)
                 });
             }
 
-            // Gelecek Senetler
-            foreach (var s in senets.Where(x => (x.Durum == "Portföyde" || x.Durum == "Portfoyde") && x.VadeTarihi >= startLimit && x.VadeTarihi <= endLimit))
+            foreach (var s in senets.Where(x =>
+                (string.Equals(x.Durum, "Portföyde", StringComparison.OrdinalIgnoreCase) || string.Equals(x.Durum, "Portfoyde", StringComparison.OrdinalIgnoreCase)) &&
+                x.VadeTarihi.Date >= startLimit && x.VadeTarihi.Date <= endLimit))
             {
                 projectionList.Add(new VadeItem
                 {
                     Type = "Senet",
                     SourceId = s.Id,
                     CariId = s.CariId ?? 0,
-                    Tur = s.SenetTuru == "Verilen" ? "Borç (Senet)" : "Alacak (Senet)",
+                    Tur = string.Equals(s.SenetTuru, "Verilen", StringComparison.OrdinalIgnoreCase) ? "Borç (Senet)" : "Alacak (Senet)",
                     CariAdi = s.CariUnvan ?? s.AsilBorclu ?? "Bilinmeyen",
                     VadeTarihi = s.VadeTarihi,
                     Tutar = s.Tutar,
-                    IsIncoming = s.SenetTuru != "Verilen"
+                    IsIncoming = !string.Equals(s.SenetTuru, "Verilen", StringComparison.OrdinalIgnoreCase)
                 });
             }
 
             await InvokeOnUIThreadAsync(() =>
             {
+                MusteriTahsilat = musteriTahsilat;
+                TedarikciOdeme = tedarikciOdeme;
+                KasaToplam = kasaToplam;
+                BankaToplam = bankaToplam;
+                CekToplam = cekToplam;
+                SenetToplam = senetToplam;
+                NetBakiye = netBakiye;
+
+                KendiNakit = kendiNakit;
+                KendiKK = kendiKK;
+                KendiEFT = kendiEFT;
+                KendiCek = kendiCek;
+
+                YonlendirilenNakit = yonlendirilenNakit;
+                YonlendirilenKK = yonlendirilenKK;
+                YonlendirilenEFT = yonlendirilenEFT;
+                YonlendirilenCek = yonlendirilenCek;
+
+                AlisFaturaToplam = alisFaturaToplam;
+                AlisFaturaOdenen = alisFaturaOdenen;
+                AlisFaturaKalan = alisFaturaKalan;
+                AlisFaturaKapatmaOrani = alisFaturaKapatmaOrani;
+                AlisFaturaGecikmis = alisFaturaGecikmis;
+                AlisFaturaOndenOdenen = alisFaturaOndenOdenen;
+
+                OrtalamaTahsilatGunu = ortalamaTahsilatGunu;
+                OrtalamaOdemeGunu = ortalamaOdemeGunu;
+
                 GelecekHareketiListesi = new ObservableCollection<VadeItem>(projectionList.OrderBy(x => x.VadeTarihi));
             });
 
@@ -297,40 +515,46 @@ public partial class FinansDashboardViewModel : DashboardViewModel
         }
     }
 
-    private double CalculateAverageDays(List<Fatura> invoices, List<CariHareket> payments)
+    private double CalculateAverageDaysByCari(List<Fatura> invoices, List<CariHareket> payments)
     {
         if (!invoices.Any() || !payments.Any()) return 0;
-
-        var sortedInvoices = invoices.OrderBy(f => f.Tarih).Select(f => new { f.Tarih, f.GenelToplam }).ToList();
-        var sortedPayments = payments.OrderBy(p => p.Tarih).Select(p => new { p.Tarih, Amount = p.Alacak > 0 ? p.Alacak : p.Borc }).ToList();
 
         double totalWeightedDays = 0;
         double totalMatchedAmount = 0;
 
-        int invoiceIndex = 0;
-        decimal invoiceRemaining = invoiceIndex < sortedInvoices.Count ? sortedInvoices[invoiceIndex].GenelToplam : 0;
-
-        foreach (var payment in sortedPayments)
+        foreach (var group in invoices.GroupBy(f => f.CariId))
         {
-            decimal paymentRemaining = payment.Amount;
-            while (paymentRemaining > 0 && invoiceIndex < sortedInvoices.Count)
+            var sortedInvoices = group.OrderBy(f => f.Tarih).ThenBy(f => f.Id).Select(f => new { f.Tarih, f.GenelToplam }).ToList();
+            var sortedPayments = payments.Where(p => p.CariId == group.Key).OrderBy(p => p.Tarih).ThenBy(p => p.Id)
+                .Select(p => new { p.Tarih, Amount = p.Alacak > 0 ? p.Alacak : p.Borc }).ToList();
+
+            if (!sortedPayments.Any()) continue;
+
+            int invoiceIndex = 0;
+            decimal invoiceRemaining = sortedInvoices[0].GenelToplam;
+
+            foreach (var payment in sortedPayments)
             {
-                decimal matched = Math.Min(paymentRemaining, invoiceRemaining);
-                double days = (payment.Tarih - sortedInvoices[invoiceIndex].Tarih).TotalDays;
-                if (days < 0) days = 0;
-
-                totalWeightedDays += days * (double)matched;
-                totalMatchedAmount += (double)matched;
-
-                paymentRemaining -= matched;
-                invoiceRemaining -= matched;
-
-                if (invoiceRemaining <= 0)
+                decimal paymentRemaining = payment.Amount;
+                while (paymentRemaining > 0 && invoiceIndex < sortedInvoices.Count)
                 {
-                    invoiceIndex++;
-                    if (invoiceIndex < sortedInvoices.Count)
+                    decimal matched = Math.Min(paymentRemaining, invoiceRemaining);
+                    double days = (payment.Tarih.Date - sortedInvoices[invoiceIndex].Tarih.Date).TotalDays;
+                    if (days < 0) days = 0;
+
+                    totalWeightedDays += days * (double)matched;
+                    totalMatchedAmount += (double)matched;
+
+                    paymentRemaining -= matched;
+                    invoiceRemaining -= matched;
+
+                    if (invoiceRemaining <= 0)
                     {
-                        invoiceRemaining = sortedInvoices[invoiceIndex].GenelToplam;
+                        invoiceIndex++;
+                        if (invoiceIndex < sortedInvoices.Count)
+                        {
+                            invoiceRemaining = sortedInvoices[invoiceIndex].GenelToplam;
+                        }
                     }
                 }
             }
@@ -409,10 +633,11 @@ public partial class FinansDashboardViewModel : DashboardViewModel
 
     private void ResetQuickTransaction()
     {
+        var alignedNow = AlignDateToActiveYear(DateTime.Now);
         QuickAmount = 0;
         QuickDescription = "";
-        QuickDate = DateTime.Now;
-        QuickDateStr = DateTime.Now.ToString("dd.MM.yyyy");
+        QuickDate = alignedNow;
+        QuickDateStr = alignedNow.ToString("dd.MM.yyyy");
         QuickPaymentMethod = "Nakit";
         SelectedQuickCari = null;
         SelectedAccount = null;
@@ -542,77 +767,106 @@ public partial class FinansDashboardViewModel : DashboardViewModel
         try
         {
             var tarih = DateTime.TryParseExact(QuickDateStr, "dd.MM.yyyy", null,
-                System.Globalization.DateTimeStyles.None, out var dt) ? dt : DateTime.Now;
-            
-            string methodAbbr = QuickPaymentMethod switch
-            {
-                "Kredi Kartı" => "KK",
-                "Havale / EFT" => "EFT",
-                _ => "Nakit"
-            };
-            string prefix = QuickPaymentMethod switch
-            {
-                "Kredi Kartı" => "KK-",
-                "Havale / EFT" => "EFT-",
-                _ => "TS-"
-            };
-            var evrakNo = prefix + DateTime.Now.ToString("yyMMddHHmmss");
+                System.Globalization.DateTimeStyles.None, out var dt) ? dt : AlignDateToActiveYear(DateTime.Now);
 
-            // 1. Create CariHareket
-            var hareket = new CariHareket
+            IFinansService? finansService = _finansService;
+            if (finansService == null && _uow is ErmayMuhasebe.Repositories.Supabase.SupabaseDataProvider supaProvider)
             {
-                CariId = SelectedQuickCari.Id,
-                CariUnvan = SelectedQuickCari.Unvan,
-                Tarih = tarih,
-                Aciklama = $"[{QuickPaymentMethod}] {QuickDescription}".Trim(),
-                IslemTuru = $"{QuickTransactionType} ({methodAbbr})",
-                EvrakNo = evrakNo,
-                Alacak = QuickTransactionType == "Tahsilat" ? QuickAmount : 0,
-                Borc = QuickTransactionType == "Ödeme" ? QuickAmount : 0
-            };
-            await _uow.Cariler.SaveHareketAsync(hareket);
+                finansService = new SupabaseFinansService(supaProvider.Client, _yearContext ?? supaProvider.YearContext);
+            }
 
-            // 2. Create Kasa/Banka Hareket
-            if (QuickPaymentMethod == "Nakit")
+            if (finansService != null)
             {
-                var kasaHareket = new KasaHareket
+                var request = new FinancialTransactionRequest
                 {
-                    KasaId = SelectedAccount.Id,
-                    Tarih = tarih,
-                    Aciklama = $"{SelectedQuickCari.Unvan} - {QuickTransactionType} ({QuickDescription})",
-                    EvrakNo = evrakNo,
-                    IslemTuru = $"{QuickTransactionType} ({methodAbbr})",
-                    Giren = QuickTransactionType == "Tahsilat" ? QuickAmount : 0,
-                    Cikan = QuickTransactionType == "Ödeme" ? QuickAmount : 0,
-                    CariUnvan = SelectedQuickCari.Unvan
+                    Cari = SelectedQuickCari,
+                    TransactionType = QuickTransactionType,
+                    Amount = QuickAmount,
+                    Method = QuickPaymentMethod,
+                    Description = QuickDescription,
+                    Date = tarih,
+                    SelectedKasaOrBanka = SelectedAccount,
+                    BankaAdi = SelectedAccount.BankaAdi,
+                    KartHesapNo = SelectedAccount.HesapNo
                 };
-                await _uow.Kasalar.SaveAsync(kasaHareket);
-                SelectedAccount.GuncelBakiye += (kasaHareket.Giren - kasaHareket.Cikan);
-                await _uow.Bankalar.SaveAsync(SelectedAccount);
+
+                bool saved = await finansService.SaveTransactionAsync(request);
+                if (!saved)
+                {
+                    ErrorMessage = "İşlem kaydedilemedi!";
+                    return;
+                }
             }
             else
             {
-                var bankaHareket = new BankaHareket
+                string methodAbbr = QuickPaymentMethod switch
                 {
-                    BankaId = SelectedAccount.Id,
-                    BankaAdi = SelectedAccount.BankaAdi,
-                    IBAN = SelectedAccount.IBAN,
-                    Tarih = tarih,
-                    Aciklama = $"{SelectedQuickCari.Unvan} - {QuickTransactionType} ({QuickDescription})",
-                    EvrakNo = evrakNo,
-                    IslemTuru = $"{QuickTransactionType} ({methodAbbr})",
-                    Giren = QuickTransactionType == "Tahsilat" ? QuickAmount : 0,
-                    Cikan = QuickTransactionType == "Ödeme" ? QuickAmount : 0,
-                    Tutar = QuickAmount,
-                    CariUnvan = SelectedQuickCari.Unvan
+                    "Kredi Kartı" => "KK",
+                    "Havale / EFT" => "HVL",
+                    _ => "Nakit"
                 };
-                await _uow.Bankalar.SaveHareketAsync(bankaHareket);
-                SelectedAccount.GuncelBakiye += (bankaHareket.Giren - bankaHareket.Cikan);
-                await _uow.Bankalar.SaveAsync(SelectedAccount);
-            }
+                string prefix = ErmayMuhasebe.Shared.Helpers.DeviceIdentityHelper.DevicePrefix + (QuickPaymentMethod switch
+                {
+                    "Kredi Kartı" => "KK-",
+                    "Havale / EFT" => "HVL-",
+                    _ => "NKT-"
+                });
+                var evrakNo = prefix + DateTime.Now.ToString("yyMMddHHmmss");
 
-            // 3. Recalculate Cari Balance
-            await _uow.Cariler.RecalculateBalanceAsync(SelectedQuickCari.Id);
+                // 1. Create CariHareket
+                var hareket = new CariHareket
+                {
+                    CariId = SelectedQuickCari.Id,
+                    CariUnvan = SelectedQuickCari.Unvan,
+                    Tarih = tarih,
+                    Aciklama = $"[{QuickPaymentMethod}] {QuickDescription}".Trim(),
+                    IslemTuru = $"{QuickTransactionType} ({methodAbbr})",
+                    EvrakNo = evrakNo,
+                    Alacak = QuickTransactionType == "Tahsilat" ? QuickAmount : 0,
+                    Borc = QuickTransactionType == "Ödeme" ? QuickAmount : 0
+                };
+                await _uow.Cariler.SaveHareketAsync(hareket);
+
+                // 2. Create Kasa/Banka Hareket (bakiyeyi trigger hesaplar)
+                if (QuickPaymentMethod == "Nakit")
+                {
+                    var kasaHareket = new KasaHareket
+                    {
+                        KasaId = SelectedAccount.Id,
+                        Tarih = tarih,
+                        Aciklama = $"{SelectedQuickCari.Unvan} - {QuickTransactionType} ({QuickDescription})",
+                        EvrakNo = evrakNo,
+                        IslemTuru = $"{QuickTransactionType} ({methodAbbr})",
+                        Giren = QuickTransactionType == "Tahsilat" ? QuickAmount : 0,
+                        Cikan = QuickTransactionType == "Ödeme" ? QuickAmount : 0,
+                        CariUnvan = SelectedQuickCari.Unvan
+                    };
+                    await _uow.Kasalar.SaveAsync(kasaHareket);
+                    SelectedAccount.GuncelBakiye += (kasaHareket.Giren - kasaHareket.Cikan);
+                }
+                else
+                {
+                    var bankaHareket = new BankaHareket
+                    {
+                        BankaId = SelectedAccount.Id,
+                        BankaAdi = SelectedAccount.BankaAdi,
+                        IBAN = SelectedAccount.IBAN,
+                        Tarih = tarih,
+                        Aciklama = $"{SelectedQuickCari.Unvan} - {QuickTransactionType} ({QuickDescription})",
+                        EvrakNo = evrakNo,
+                        IslemTuru = $"{QuickTransactionType} ({methodAbbr})",
+                        Giren = QuickTransactionType == "Tahsilat" ? QuickAmount : 0,
+                        Cikan = QuickTransactionType == "Ödeme" ? QuickAmount : 0,
+                        Tutar = QuickAmount,
+                        CariUnvan = SelectedQuickCari.Unvan
+                    };
+                    await _uow.Bankalar.SaveHareketAsync(bankaHareket);
+                    SelectedAccount.GuncelBakiye += (bankaHareket.Giren - bankaHareket.Cikan);
+                }
+
+                // 3. Recalculate Cari Balance
+                await _uow.Cariler.RecalculateBalanceAsync(SelectedQuickCari.Id);
+            }
 
             // 4. Refresh Dashboard
             IsQuickTransactionVisible = false;

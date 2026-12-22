@@ -16,8 +16,8 @@ public partial class FaturaListViewModel : ErmayMuhasebe.Shared.ViewModels.Fatur
 {
     private readonly IFileService _fileService;
 
-    public FaturaListViewModel(IUnitOfWork uow, IExcelService excelService, IPdfService pdfService, IFileService fileService) 
-        : base(uow, excelService, pdfService)
+    public FaturaListViewModel(IUnitOfWork uow, IExcelService excelService, IPdfService pdfService, IFileService fileService, IYearContext? yearContext = null) 
+        : base(uow, excelService, pdfService, yearContext)
     {
         _fileService = fileService;
         // Listen for financial changes
@@ -72,9 +72,18 @@ public partial class FaturaListViewModel : ErmayMuhasebe.Shared.ViewModels.Fatur
     {
         if (fatura == null) return;
         
-        var vm = new FaturaDetayViewModel(_uow, _pdfService, null, fatura.Tur ?? "Satış");
+        CariKart? cari = null;
+        if (fatura.CariId > 0)
+        {
+            cari = await _uow.Cariler.GetByIdAsync(fatura.CariId);
+        }
+        if (cari == null && !string.IsNullOrEmpty(fatura.CariUuid))
+        {
+            cari = await _uow.Cariler.GetByUuidAsync(fatura.CariUuid);
+        }
+
         var detaylar = await _uow.Faturalar.GetDetaylarAsync(fatura.Id);
-        vm.LoadFromExisting(fatura, detaylar);
+        var vm = new FaturaDetayViewModel(_uow, _pdfService, cari, fatura, detaylar, _yearContext);
         
         vm.RequestClose += () => {
              _ = LoadFaturalarAsync();
@@ -87,7 +96,7 @@ public partial class FaturaListViewModel : ErmayMuhasebe.Shared.ViewModels.Fatur
     public override void OpenCreateInvoice(string type)
     {
         var tur = type == "Satis" ? "Satış" : (type == "Alis" ? "Alış" : type);
-        var vm = new FaturaDetayViewModel(_uow, _pdfService, null, tur);
+        var vm = new FaturaDetayViewModel(_uow, _pdfService, null, tur, _yearContext);
         vm.RequestClose += () => {
              _ = LoadFaturalarAsync();
              WeakReferenceMessenger.Default.Send(new NavigateViewModelMessage(this));

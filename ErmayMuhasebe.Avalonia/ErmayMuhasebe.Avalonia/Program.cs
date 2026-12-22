@@ -31,17 +31,6 @@ namespace ErmayMuhasebe.Avalonia
                 e.SetObserved();
             };
 
-            // Initialize SQLite SQLCipher native library at the very beginning
-            try
-            {
-                SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_e_sqlcipher());
-                SQLitePCL.Batteries_V2.Init();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[CRITICAL PROGRAM SQLITE INIT ERROR]: {ex}");
-            }
-
             try
             {
                 BuildAvaloniaApp()

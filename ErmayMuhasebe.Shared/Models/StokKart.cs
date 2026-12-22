@@ -1,4 +1,3 @@
-using SQLite;
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -16,11 +15,9 @@ namespace ErmayMuhasebe.Models
         
         public long Version { get; set; } = 1;
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
-        [Indexed]
         public string Uuid { get; set; } = Guid.NewGuid().ToString();
 
         private int _id;
-        [PrimaryKey]
         public int Id { get => _id; set { _id = value; OnPropertyChanged(); } }
 
         private string? _stokKodu;
@@ -66,15 +63,15 @@ namespace ErmayMuhasebe.Models
         public DateTime KayitTarihi { get => _kayitTarihi; set { _kayitTarihi = value; OnPropertyChanged(); } }
 
         // Compatibility Aliases (Not stored in DB)
-        [Ignore] public string? Grup { get => Kategori; set => Kategori = value; }
-        [Ignore] public int KdvOrani { get => KDV; set => KDV = value; }
-        [Ignore] public decimal KritikSeviye { get => MinSeviye; set => MinSeviye = value; }
+        public string? Grup { get => Kategori; set => Kategori = value; }
+        public int KdvOrani { get => KDV; set => KDV = value; }
+        public decimal KritikSeviye { get => MinSeviye; set => MinSeviye = value; }
         
         public bool IsDeleted { get; set; }
-        [Ignore] public string? StokGrubu { get => Kategori; set => Kategori = value; }
+        public DateTime? DeletedAt { get; set; }
+        public string? StokGrubu { get => Kategori; set => Kategori = value; }
         
         private bool _isSelected;
-        [Ignore]
         public bool IsSelected { get => _isSelected; set { _isSelected = value; OnPropertyChanged(); } }
 
         public override string ToString() => StokAdi ?? string.Empty;

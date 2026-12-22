@@ -11,30 +11,30 @@
         <Border Width="50" Height="50" CornerRadius="15" Background="#268B5CF6">
           <ic:SymbolIcon Symbol="DocumentFolder" Foreground="#8B5CF6" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/> 
         </Border>
-        <TextBlock Text="Belge Arşivleme (DMS)" FontSize="28" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <TextBlock Text="Belge Arşivleme (DMS)" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Text="Fatura, dekont ve diğer tüm resmi evraklarınızı dijital ortamda saklayın." FontSize="15" Foreground="#9CA3AF" Margin="65,0,0,0"/>
+      <TextBlock Text="Fatura, dekont ve diğer tüm resmi evraklarınızı dijital ortamda saklayın." FontSize="15" Foreground="{DynamicResource SecondaryTextBrush}" Margin="65,0,0,0"/>
     </StackPanel>
 
     <Grid Grid.Row="1" RowDefinitions="Auto, *">
         <!-- Toolbar -->
-        <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" CornerRadius="15" Padding="15" Margin="0,0,0,15" BorderBrush="#22FFFFFF" BorderThickness="1">
+        <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" CornerRadius="15" Padding="15" Margin="0,0,0,15" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <Grid ColumnDefinitions="*, Auto, Auto">
                 <TextBox Grid.Column="0" Text="{Binding SearchQuery}" Watermark="Belge adında ara..." Classes="SearchBox" Margin="0,0,10,0"/>
                 
-                <TextBlock Grid.Column="1" Text="{Binding StorageInfo}" VerticalAlignment="Center" Foreground="#9CA3AF" Margin="20,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding StorageInfo}" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" Margin="20,0"/>
 
-                <Button Grid.Column="2" Command="{Binding YeniBelgeEkleCommand}" Classes="SideButton Info" Background="#8B5CF6">
+                <Button Grid.Column="2" Command="{Binding YeniBelgeEkleCommand}" Classes="SideButton Info" Background="#8B5CF6" Foreground="White">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <ic:SymbolIcon Symbol="Add" FontSize="18"/> 
-                        <TextBlock Text="YENİ BELGE YÜKLE"/>
+                        <ic:SymbolIcon Symbol="Add" FontSize="18" Foreground="White"/> 
+                        <TextBlock Text="YENİ BELGE YÜKLE" Foreground="White"/>
                     </StackPanel>
                 </Button>
             </Grid>
         </Border>
 
         <!-- Document List -->
-        <Border Grid.Row="1" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="10" BorderBrush="#22FFFFFF" BorderThickness="1">
+        <Border Grid.Row="1" Background="{DynamicResource PanelBrush}" CornerRadius="20" Padding="10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <DataGrid ItemsSource="{Binding Documents}" AutoGenerateColumns="False" IsReadOnly="True" Cursor="Hand">
                 <DataGrid.Columns>
                     <DataGridTemplateColumn Width="50">
