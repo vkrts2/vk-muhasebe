@@ -57,6 +57,12 @@
                 <Border Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="10,0,0,0">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                          <!-- Normal State -->
+                         <Button Classes="SideButton Warning" Command="{Binding RedistributeShortfallCommand}" IsVisible="{Binding !IsEditMode}" MinWidth="130" Height="34" CornerRadius="8" Padding="12,0" ToolTip.Tip="Kapanan aylarda tutturulamayan hedef farkını kalan aylara eşit dağıtır.">
+                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                 <ic:SymbolIcon Symbol="ArrowSync" FontSize="14" VerticalAlignment="Center"/>
+                                 <TextBlock Text="Farkı Dağıt" VerticalAlignment="Center" FontSize="12"/>
+                             </StackPanel>
+                         </Button>
                          <Button Classes="SideButton Info" Command="{Binding ToggleEditModeCommand}" IsVisible="{Binding !IsEditMode}" MinWidth="155" Height="34" CornerRadius="8" Padding="12,0">
                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                  <ic:SymbolIcon Symbol="Edit" FontSize="15" VerticalAlignment="Center"/>

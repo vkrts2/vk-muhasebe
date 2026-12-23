@@ -1581,10 +1581,12 @@ public struct AraclarView: View {
                 toolInput("Yıllık Toplam Satış Hedefi (₺)", text: $yillikHedefStr)
                 Button {
                     let yVal = Double(yillikHedefStr.replacingOccurrences(of: ",", with: ".")) ?? 0.0
-                    let perMonth = yVal / 12.0
+                    let perMonth = (yVal / 12.0 * 100.0).rounded() / 100.0
+                    let lastMonth = max(0.0, yVal - (perMonth * 11.0))
                     for idx in aylikButceler.indices {
-                        aylikButceler[idx].hedef = perMonth
+                        aylikButceler[idx].hedef = (idx == aylikButceler.count - 1) ? lastMonth : perMonth
                     }
+                    _ = applyShortfallRedistributionLocally(annualTarget: yVal)
                     saveBudgetTargetsToSupabase(annualTarget: yVal)
                 } label: {
                     Text("12 Aya Dağıt & Kaydet")
@@ -1595,6 +1597,29 @@ public struct AraclarView: View {
                         .background(Color(hex: "10B981"))
                         .cornerRadius(10)
                 }
+            }
+
+            Button {
+                let yVal = Double(yillikHedefStr.replacingOccurrences(of: ",", with: ".")) ?? aylikButceler.reduce(0.0) { $0 + $1.hedef }
+                let info = applyShortfallRedistributionLocally(annualTarget: yVal)
+                if info.shortfall > 0.01, info.remainingCount > 0 {
+                    saveBudgetTargetsToSupabase(annualTarget: yVal)
+                    statusBanner = String(format: "Tamamlanan %d aydan kalan %.0f ₺ fark %d aya dağıtıldı.", info.closedUpto, info.shortfall, info.remainingCount)
+                } else {
+                    statusBanner = "Tutturulamayan hedef farkı bulunmuyor."
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                    Text("Eksik Farkı Kalan Aylara Dağıt")
+                }
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(Color(hex: "F59E0B"))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Color(hex: "F59E0B").opacity(0.14))
+                .cornerRadius(10)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "F59E0B").opacity(0.35), lineWidth: 1))
             }
             
             ForEach(aylikButceler) { item in
@@ -1627,6 +1652,41 @@ public struct AraclarView: View {
         }
     }
     
+    private func resolveClosedUptoMonth(year: Int, months: [AylikButceItem]) -> Int {
+        let cal = Calendar.current
+        let curYear = cal.component(.year, from: Date())
+        guard year == curYear else { return 0 }
+        let curMonth = cal.component(.month, from: Date())
+        let lastActive = months.filter { $0.gerceklesen > 0 }.map { $0.id }.max() ?? 0
+        if curMonth == 12 && lastActive > 0 && lastActive < 12 {
+            return lastActive
+        }
+        return max(0, curMonth - 1)
+    }
+
+    @discardableResult
+    private func applyShortfallRedistributionLocally(annualTarget: Double) -> (closedUpto: Int, shortfall: Double, remainingCount: Int) {
+        let closedUpto = resolveClosedUptoMonth(year: seciliButceYili, months: aylikButceler)
+        guard closedUpto >= 1, closedUpto < 12 else { return (0, 0, 0) }
+        let closedTarget = aylikButceler.filter { $0.id <= closedUpto }.reduce(0.0) { $0 + $1.hedef }
+        let closedActual = aylikButceler.filter { $0.id <= closedUpto }.reduce(0.0) { $0 + $1.gerceklesen }
+        let shortfall = max(0.0, closedTarget - closedActual)
+        let remainingIndices = aylikButceler.indices.filter { aylikButceler[$0].id > closedUpto }
+        guard closedActual > 0.01, shortfall > 0.01, !remainingIndices.isEmpty else { return (closedUpto, 0, remainingIndices.count) }
+
+        let remainingTotal = annualTarget > 0
+            ? max(0.0, annualTarget - closedActual)
+            : (remainingIndices.reduce(0.0) { $0 + aylikButceler[$1].hedef } + shortfall)
+        let count = Double(remainingIndices.count)
+        let perMonth = ((remainingTotal / count) * 100.0).rounded() / 100.0
+        let lastMonthVal = max(0.0, remainingTotal - (perMonth * Double(remainingIndices.count - 1)))
+
+        for (pos, idx) in remainingIndices.enumerated() {
+            aylikButceler[idx].hedef = (pos == remainingIndices.count - 1) ? lastMonthVal : perMonth
+        }
+        return (closedUpto, shortfall, remainingIndices.count)
+    }
+
     private func saveBudgetTargetsToSupabase(annualTarget: Double) {
         isSavingBudget = true
         Task {
@@ -2491,6 +2551,33 @@ public struct AraclarView: View {
         let matchedYHedef = yillikHedeflerList.first { $0.yil == seciliButceYili }
         let sumAylikHedef = builtMonths.reduce(0.0) { (sum: Double, item: AylikButceItem) in sum + item.hedef }
         let yHedef = matchedYHedef?.effectiveHedef ?? sumAylikHedef
+
+        let closedUpto = resolveClosedUptoMonth(year: seciliButceYili, months: builtMonths)
+        if closedUpto >= 1 && closedUpto < 12 && yHedef > 0 {
+            let closedTarget = builtMonths.filter { $0.id <= closedUpto }.reduce(0.0) { $0 + $1.hedef }
+            let closedActual = builtMonths.filter { $0.id <= closedUpto }.reduce(0.0) { $0 + $1.gerceklesen }
+            let shortfall = max(0.0, closedTarget - closedActual)
+            let remIndices = builtMonths.indices.filter { builtMonths[$0].id > closedUpto }
+            if closedActual > 0.01 && shortfall > 0.01 && !remIndices.isEmpty {
+                let remainingTotal = max(0.0, yHedef - closedActual)
+                let currentRemainingSum = remIndices.reduce(0.0) { $0 + builtMonths[$1].hedef }
+                if abs(currentRemainingSum - remainingTotal) >= 1.0 {
+                    let perMonth = ((remainingTotal / Double(remIndices.count)) * 100.0).rounded() / 100.0
+                    let lastVal = max(0.0, remainingTotal - (perMonth * Double(remIndices.count - 1)))
+                    for (pos, idx) in remIndices.enumerated() {
+                        builtMonths[idx].hedef = (pos == remIndices.count - 1) ? lastVal : perMonth
+                    }
+                    let rpcParams: [String: Any] = [
+                        "p_yil": seciliButceYili,
+                        "p_tenant_id": SupabaseService.shared.tenantId,
+                        "p_reference_month": closedUpto
+                    ]
+                    Task {
+                        _ = try? await SupabaseService.shared.rpcRaw(function: "api_redistribute_budget_shortfall", params: rpcParams)
+                    }
+                }
+            }
+        }
         
         // Risk Hesaplama (CekRiskAnalizViewModel Birebir)
         let cekList = cRes ?? []

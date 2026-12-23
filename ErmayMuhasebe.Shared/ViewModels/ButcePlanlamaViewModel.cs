@@ -103,6 +103,10 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
     [ObservableProperty] private ObservableCollection<HaftalikPlanWrapper> _haftalikPlanlar = new();
     [ObservableProperty] private bool _isWeeklyVisible;
 
+    // Kapanan aylardan kalan fark özeti
+    [ObservableProperty] private string _shortfallInfoText = "";
+    [ObservableProperty] private bool _hasShortfallInfo;
+
     // Chart Data (Generic for both platforms)
     [ObservableProperty] private List<double> _trendValuesA = new();
     [ObservableProperty] private List<double> _trendValuesB = new();
@@ -269,7 +273,47 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
                 actualValues.Add((double)actual);
             }
 
+            // Tutturulamayan aylık hedef farkını kalan aylara otomatik dağıt
+            int closedUpto = ResolveClosedUptoMonth(year, list);
+            string shortfallBanner = "";
+            if (closedUpto >= 1 && closedUpto < 12 && YillikHedef > 0)
+            {
+                decimal closedTarget = list.Where(x => x.Ay <= closedUpto).Sum(x => x.Hedef);
+                decimal closedActual = list.Where(x => x.Ay <= closedUpto).Sum(x => x.Gerceklesen);
+                decimal shortfall = Math.Max(0m, closedTarget - closedActual);
+                var remaining = list.Where(x => x.Ay > closedUpto).ToList();
+
+                if (closedActual > 0.01m && shortfall > 0.01m && remaining.Count > 0)
+                {
+                    decimal remainingTotal = Math.Max(0m, YillikHedef - closedActual);
+                    decimal currentRemainingSum = remaining.Sum(x => x.Hedef);
+                    if (Math.Abs(currentRemainingSum - remainingTotal) >= 1m)
+                    {
+                        decimal perMonth = Math.Round(remainingTotal / remaining.Count, 2);
+                        decimal lastMonthVal = Math.Max(0m, remainingTotal - (perMonth * (remaining.Count - 1)));
+                        var weeklyDbList = await _uow.Hedefler.GetAllHaftalikHedeflerAsync();
+                        for (int idx = 0; idx < remaining.Count; idx++)
+                        {
+                            var rem = remaining[idx];
+                            decimal newVal = (idx == remaining.Count - 1) ? lastMonthVal : perMonth;
+                            rem.Hedef = newVal;
+                            targetValues[rem.Ay - 1] = (double)newVal;
+
+                            var mItem = yearMonthlyTargets.FirstOrDefault(x => x.Ay == rem.Ay)
+                                ?? new SatisHedefi { Yil = year, Ay = rem.Ay };
+                            mItem.HedefTutari = newVal;
+                            await _uow.Hedefler.SaveAylikHedefAsync(mItem);
+                            await DistributeMonthlyToWeeklyInternal(year, rem.Ay, newVal, weeklyDbList);
+                        }
+                        _ = Task.Run(async () => { try { await _uow.SyncToCloudAsync(); } catch { } });
+                    }
+                    shortfallBanner = $"Tamamlanan {closedUpto} aydan {shortfall:N0} ₺ fark kalan {remaining.Count} aya otomatik dağıtıldı.";
+                }
+            }
+
             await InvokeOnUIThreadAsync(() => {
+                ShortfallInfoText = shortfallBanner;
+                HasShortfallInfo = !string.IsNullOrEmpty(shortfallBanner);
                 // Ensure we have exactly 12 items
                 if (AylikPlanlar.Count != 12)
                 {
@@ -418,6 +462,90 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
     }
 
     // --- Actions ---
+    private static int ResolveClosedUptoMonth(int year, IReadOnlyList<AylikPlanWrapper> months)
+    {
+        int curYear = DateTime.Now.Year;
+        if (year != curYear) return 0;
+        int curMonth = DateTime.Now.Month;
+        int lastActive = months.Where(x => x.Gerceklesen > 0).Select(x => x.Ay).DefaultIfEmpty(0).Max();
+        if (curMonth == 12 && lastActive > 0 && lastActive < 12)
+        {
+            return lastActive;
+        }
+        return Math.Max(0, curMonth - 1);
+    }
+
+    [RelayCommand]
+    public async Task RedistributeShortfallAsync()
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            var year = SelectedYear > 0 ? SelectedYear : (_yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : DateTime.Now.Year);
+            int closedUpto = ResolveClosedUptoMonth(year, AylikPlanlar);
+            if (closedUpto < 1 || closedUpto >= 12)
+            {
+                StatusMessage = "Fark dağıtımı için tamamlanmış ay ve kalan ay gerekir.";
+                return;
+            }
+
+            decimal closedTarget = AylikPlanlar.Where(x => x.Ay <= closedUpto).Sum(x => x.Hedef);
+            decimal closedActual = AylikPlanlar.Where(x => x.Ay <= closedUpto).Sum(x => x.Gerceklesen);
+            decimal shortfall = Math.Max(0m, closedTarget - closedActual);
+            var remaining = AylikPlanlar.Where(x => x.Ay > closedUpto).ToList();
+
+            if (shortfall <= 0.01m || remaining.Count == 0)
+            {
+                StatusMessage = "Tutturulamayan hedef farkı bulunmuyor.";
+                return;
+            }
+
+            decimal remainingTotal = YillikHedef > 0
+                ? Math.Max(0m, YillikHedef - closedActual)
+                : remaining.Sum(x => x.Hedef) + shortfall;
+
+            decimal perMonth = Math.Round(remainingTotal / remaining.Count, 2);
+            decimal lastMonthVal = Math.Max(0m, remainingTotal - (perMonth * (remaining.Count - 1)));
+
+            var monthlyDbList = await _uow.Hedefler.GetAllAylikHedeflerAsync();
+            var weeklyDbList = await _uow.Hedefler.GetAllHaftalikHedeflerAsync();
+
+            for (int idx = 0; idx < remaining.Count; idx++)
+            {
+                var rem = remaining[idx];
+                decimal newVal = (idx == remaining.Count - 1) ? lastMonthVal : perMonth;
+                rem.Hedef = newVal;
+
+                var mItem = monthlyDbList.FirstOrDefault(x => x.Yil == year && x.Ay == rem.Ay)
+                    ?? new SatisHedefi { Yil = year, Ay = rem.Ay };
+                mItem.HedefTutari = newVal;
+                await _uow.Hedefler.SaveAylikHedefAsync(mItem);
+                await DistributeMonthlyToWeeklyInternal(year, rem.Ay, newVal, weeklyDbList);
+            }
+
+            await InvokeOnUIThreadAsync(() =>
+            {
+                TrendLabels = GetMonthNames();
+                TrendValuesA = AylikPlanlar.Select(x => (double)x.Hedef).ToList();
+                ShortfallInfoText = $"Tamamlanan {closedUpto} aydan {shortfall:N0} ₺ fark kalan {remaining.Count} aya otomatik dağıtıldı.";
+                HasShortfallInfo = true;
+                StatusMessage = $"{shortfall:N0} ₺ fark kalan {remaining.Count} aya dağıtıldı!";
+            });
+
+            OnBudgetSaved();
+            _ = Task.Run(async () => { try { await _uow.SyncToCloudAsync(); } catch { } });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"HATA: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     [RelayCommand]
     public async Task UpdateYillikHedef()
     {
@@ -434,15 +562,41 @@ public partial class ButcePlanlamaViewModel : ViewModelBase
             decimal first11Total = perMonth * 11m;
             decimal lastMonthTarget = Math.Max(0m, YillikHedef - first11Total);
 
+            var year = SelectedYear > 0 ? SelectedYear : (_yearContext.CurrentYear > 0 ? _yearContext.CurrentYear : DateTime.Now.Year);
+            int closedUpto = ResolveClosedUptoMonth(year, AylikPlanlar);
+
             await InvokeOnUIThreadAsync(() =>
             {
                 for (int i = 0; i < AylikPlanlar.Count; i++)
                 {
                     AylikPlanlar[i].Hedef = (i == AylikPlanlar.Count - 1) ? lastMonthTarget : perMonth;
                 }
+
+                string msg = "Hedef 12 aya dağıtıldı — Kaydet'e basın.";
+                if (closedUpto >= 1 && closedUpto < 12)
+                {
+                    decimal closedTarget = AylikPlanlar.Where(x => x.Ay <= closedUpto).Sum(x => x.Hedef);
+                    decimal closedActual = AylikPlanlar.Where(x => x.Ay <= closedUpto).Sum(x => x.Gerceklesen);
+                    decimal shortfall = Math.Max(0m, closedTarget - closedActual);
+                    var remaining = AylikPlanlar.Where(x => x.Ay > closedUpto).ToList();
+                    if (closedActual > 0.01m && shortfall > 0.01m && remaining.Count > 0)
+                    {
+                        decimal remTotal = Math.Max(0m, YillikHedef - closedActual);
+                        decimal remPerMonth = Math.Round(remTotal / remaining.Count, 2);
+                        decimal remLast = Math.Max(0m, remTotal - (remPerMonth * (remaining.Count - 1)));
+                        for (int idx = 0; idx < remaining.Count; idx++)
+                        {
+                            remaining[idx].Hedef = (idx == remaining.Count - 1) ? remLast : remPerMonth;
+                        }
+                        ShortfallInfoText = $"Tamamlanan {closedUpto} aydan {shortfall:N0} ₺ fark kalan {remaining.Count} aya otomatik dağıtıldı.";
+                        HasShortfallInfo = true;
+                        msg = $"Hedef dağıtıldı ({shortfall:N0} ₺ fark kalan {remaining.Count} aya eklendi) — Kaydet'e basın.";
+                    }
+                }
+
                 TrendLabels = GetMonthNames();
                 TrendValuesA = AylikPlanlar.Select(x => (double)x.Hedef).ToList();
-                StatusMessage = "Hedef 12 aya dağıtıldı — Kaydet'e basın.";
+                StatusMessage = msg;
             });
         }
         catch (Exception ex)
