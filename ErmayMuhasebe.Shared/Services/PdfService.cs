@@ -389,8 +389,8 @@ namespace ErmayMuhasebe.Services
                                 row.RelativeItem().Border(0.4f).BorderColor("#000000").PaddingVertical(4).PaddingHorizontal(6).Column(c =>
                                 {
                                     c.Item().Text("ERMAY TEKNİK TEKSTİL SAN. VE TİC. A.Ş.").ExtraBold().FontSize(9);
-                                    c.Item().PaddingTop(1).Text("Adres: ORUCREİS MAH. TEKSTİLKENT SAN. SİT.").FontSize(8);
-                                    c.Item().Text("G2 BLOK KAT:3 NO:407 ESENLER/ İSTANBUL").FontSize(8);
+                                    c.Item().PaddingTop(1).Text("Adres: ORUCREİS MAH. GİYİMKENT SAN. SİT.").FontSize(8);
+                                    c.Item().Text("12.SOKAK NO:52 ESENLER/ İSTANBUL").FontSize(8);
                                     c.Item().Text("VKN: 3640652611").FontSize(8);
                                     c.Item().Text("Vergi Dairesi: ATISALANI VERGİ DAİRESİ").FontSize(8);
                                     c.Item().Text("Telefon: (850) 762 60 05").FontSize(8);
@@ -558,6 +558,10 @@ namespace ErmayMuhasebe.Services
                                 AddInfoRow(footerCol, "SWIFT CODE", ":KTEFTRSXXX");
                                 AddInfoRow(footerCol, "BANKA ADRESİ", ":Oruçreis Mah. Tekstilkent Cad. Tekstilkent Ticaret Merkezi Çarşı Blok No:10-U/Z-02-03-04");
                                 footerCol.Item().PaddingLeft(128).Text("ESENLER / İstanbul").FontSize(8);
+                                AddInfoRow(footerCol, "VAKIFBANK TL", ":TR 47 0001 5001 5800 7388 9496 36");
+                                AddInfoRow(footerCol, "GARANTİ BANKASI TL", ":TR 71 0006 2000 4170 0006 2882 93");
+                                AddInfoRow(footerCol, "KUVEYTTÜRK TL", ":TR 34 0020 5000 0998 0123 4000 01");
+                                AddInfoRow(footerCol, "VAKIFKATILIM", ":TR 72 0021 0000 0014 4353 9000 01");
                             });
                         }
 

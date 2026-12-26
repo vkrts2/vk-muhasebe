@@ -245,7 +245,7 @@ public struct FirmaProfili: Codable {
         telefon: "",
         email: "",
         web: "",
-        adres: "",
-        sehir: ""
+        adres: "ORUCREİS MAH. GİYİMKENT SAN. SİT. 12.SOKAK NO:52 ESENLER/ İSTANBUL",
+        sehir: "İSTANBUL"
     )
 }

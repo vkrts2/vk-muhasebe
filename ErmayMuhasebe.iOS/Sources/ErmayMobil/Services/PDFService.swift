@@ -1126,8 +1126,11 @@ public final class PDFService {
             let titleAttributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: UIColor.black]
             (firma.firmaAdi as NSString).draw(at: CGPoint(x: 36, y: 36), withAttributes: titleAttributes)
             
-            let firmaSub = "\(firma.unvan)\nVergi No: \(firma.vergiNo ?? "-") | VD: \(firma.vergiDairesi ?? "-")\nTel: \(firma.telefon ?? "-")"
-            (firmaSub as NSString).draw(at: CGPoint(x: 36, y: 64), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.darkGray])
+            let resolvedAdres = (firma.adres ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "ORUCREİS MAH. GİYİMKENT SAN. SİT. 12.SOKAK NO:52 ESENLER/ İSTANBUL"
+                : (firma.adres ?? "")
+            let firmaSub = "\(firma.unvan)\nAdres: \(resolvedAdres)\nVergi No: \(firma.vergiNo ?? "-") | VD: \(firma.vergiDairesi ?? "-")\nTel: \(firma.telefon ?? "-")"
+            (firmaSub as NSString).draw(in: CGRect(x: 36, y: 60, width: 300, height: 64), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.darkGray])
             
             // Belge Bilgileri
             let docInfo = "FATURA NO: \(fatura.faturaNo)\nTARİH: \(fatura.tarih)\nVADE: \(fatura.vadeTarihi ?? "-")\nTÜR: \(fatura.faturaTuru)"
@@ -1178,6 +1181,16 @@ public final class PDFService {
             ("Ara Toplam: ₺\(String(format: "%.2f", fatura.araToplam))" as NSString).draw(at: CGPoint(x: 360, y: totalsY + 12), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.black])
             ("KDV Toplamı: ₺\(String(format: "%.2f", fatura.kdvToplami))" as NSString).draw(at: CGPoint(x: 360, y: totalsY + 32), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.black])
             ("GENEL TOPLAM: ₺\(String(format: "%.2f", fatura.genelToplam))" as NSString).draw(at: CGPoint(x: 360, y: totalsY + 56), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 12), .foregroundColor: UIColor(red: 0/255, green: 97/255, blue: 255/255, alpha: 1.0)])
+
+            let bankInfo = """
+            BANKA BİLGİLERİ & IBANLAR
+            BANKA ADRESİ: Oruçreis Mah. Tekstilkent Cad. Tekstilkent Ticaret Merkezi Çarşı Blok No:10-U/Z-02-03-04 ESENLER / İstanbul
+            VAKIFBANK TL       : TR 47 0001 5001 5800 7388 9496 36
+            GARANTİ BANKASI TL : TR 71 0006 2000 4170 0006 2882 93
+            KUVEYTTÜRK TL      : TR 34 0020 5000 0998 0123 4000 01
+            VAKIFKATILIM       : TR 72 0021 0000 0014 4353 9000 01
+            """
+            (bankInfo as NSString).draw(in: CGRect(x: 36, y: totalsY, width: 304, height: 95), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: UIColor.darkGray])
         }
         
         return data
