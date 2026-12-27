@@ -930,6 +930,7 @@ public struct DashboardView: View {
     private func syncWithCloud() async {
         isSyncing = true
         await supabaseService.fetchFiscalYears()
+        await NotificationManager.shared.refreshDesktopParityNotifications()
         
         do {
             // 1. Cariler tablosundan canlı bakiye ve toplamları çek

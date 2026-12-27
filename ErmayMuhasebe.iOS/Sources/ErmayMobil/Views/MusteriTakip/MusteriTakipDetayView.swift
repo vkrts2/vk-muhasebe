@@ -87,7 +87,7 @@ public struct MusteriTakipDetayView: View {
     
     public var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            LiquidGlassWallpaperView()
             
             VStack(spacing: 0) {
                 // 1. Header Bar
@@ -124,46 +124,49 @@ public struct MusteriTakipDetayView: View {
                     
                     Spacer()
                     
-                    // PDF / Rapor Butonu
-                    Button {
-                        generateAndShareCRMReport()
-                    } label: {
-                        HStack(spacing: 4) {
-                            if isPdfGenerating {
-                                ProgressView().scaleEffect(0.7).tint(Color(hex: "FF453A"))
-                            } else {
-                                Image(systemName: "arrow.down.doc.fill")
-                                    .font(.system(size: 12))
+                    HStack(spacing: 6) {
+                        // PDF / Rapor Butonu
+                        Button {
+                            generateAndShareCRMReport()
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isPdfGenerating {
+                                    ProgressView().scaleEffect(0.7).tint(Color(hex: "FF453A"))
+                                } else {
+                                    Image(systemName: "arrow.down.doc.fill")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(Color(hex: "FF453A"))
+                                }
+                                Text("PDF")
+                                    .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(Color(hex: "FF453A"))
                             }
-                            Text("PDF")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(Color(hex: "FF453A"))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(Color(hex: "FF453A").opacity(0.12))
+                            .cornerRadius(8)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color(hex: "FF453A").opacity(0.12))
-                        .cornerRadius(8)
-                    }
-                    
-                    // Etiket / Renk Değiştir Butonu
-                    Button {
-                        isEtiketModalOpen = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(Color(hex: klasorRenk))
-                                .frame(width: 8, height: 8)
-                            Text(klasorEtiket)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.white)
-                                .lineLimit(1)
+                        
+                        // Etiket / Renk Değiştir Butonu
+                        Button {
+                            isEtiketModalOpen = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(Color(hex: klasorRenk))
+                                    .frame(width: 8, height: 8)
+                                Text(klasorEtiket)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: 115)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(Color.white.opacity(0.06))
+                            .cornerRadius(8)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: klasorRenk).opacity(0.4), lineWidth: 1))
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.06))
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: klasorRenk).opacity(0.4), lineWidth: 1))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -276,11 +279,15 @@ public struct MusteriTakipDetayView: View {
         return Button {
             withAnimation(.easeInOut(duration: 0.15)) { activeTab = key }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 11))
-                Text(title).font(.system(size: 11, weight: isSel ? .bold : .medium))
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 10.5))
+                Text(title)
+                    .font(.system(size: 10.5, weight: isSel ? .bold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text("\(count)")
                     .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(isSel ? .white : Color(hex: "94A3B8"))
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
                     .background(isSel ? color : Color.white.opacity(0.1))
@@ -288,6 +295,7 @@ public struct MusteriTakipDetayView: View {
             }
             .foregroundColor(isSel ? color : Color(hex: "8E8E93"))
             .frame(maxWidth: .infinity)
+            .padding(.horizontal, 4)
             .padding(.vertical, 8)
             .background(isSel ? color.opacity(0.15) : Color.white.opacity(0.04))
             .cornerRadius(10)

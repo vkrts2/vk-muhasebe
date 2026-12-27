@@ -9,9 +9,10 @@
              x:DataType="vm:FinansViewModel">
 
   <Grid RowDefinitions="Auto, *">
-    <!-- Sub Navigation Tabs -->
+    <!-- Sub Navigation Tabs + PDF -->
     <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" Margin="20,20,20,0" Padding="5" CornerRadius="12">
-        <StackPanel Orientation="Horizontal" Spacing="5">
+      <Grid ColumnDefinitions="*, Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5">
             <RadioButton Classes="TabButton" 
                          IsChecked="True"
                          Command="{Binding SetPageCommand}" 
@@ -59,6 +60,14 @@
                 </StackPanel>
             </RadioButton>
         </StackPanel>
+
+        <Button Grid.Column="1" Classes="SideButton Info" Command="{Binding ExportFinansPdfCommand}" Height="34" Padding="14,0" Margin="0,0,6,0" CornerRadius="8" VerticalAlignment="Center" ToolTip.Tip="Aktif finans sekmesinin PDF raporunu oluşturur">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ic:SymbolIcon Symbol="DocumentPdf" FontSize="16" VerticalAlignment="Center"/>
+                <TextBlock Text="PDF" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Button>
+      </Grid>
     </Border>
 
     <!-- Page Content -->

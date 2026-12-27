@@ -157,7 +157,7 @@ public struct FaturaDetailView: View {
                     
                     // PDF Oluştur ve Paylaş Butonu (QuestPDF Destekli)
                     ActionButton(
-                        title: isGeneratingPDF ? "PDF Hazırlanıyor..." : "QuestPDF Resmi Fatura Aç",
+                        title: isGeneratingPDF ? "PDF Hazırlanıyor..." : "Resmi Fatura PDF Aç",
                         icon: "doc.text.fill",
                         color: AppTheme.primary
                     ) {

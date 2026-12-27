@@ -108,7 +108,7 @@ public struct CariDetailView: View {
                     ProgressView()
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                         .scaleEffect(1.2)
-                    Text("QuestPDF Ekstresi Hazırlanıyor...")
+                    Text("Ekstre PDF Hazırlanıyor...")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.white)
                 }

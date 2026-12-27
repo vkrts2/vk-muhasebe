@@ -17,6 +17,20 @@ public struct CarilerView: View {
     @State private var showFormSheet: Bool = false
     @State private var editingCari: CariKart? = nil
     
+    // Hızlı İşlem Menüsü (Alış / Satış / Tahsilat / Ödeme / Ekstre / Detaylı Ekstre)
+    @State private var actionCari: CariKart? = nil
+    @State private var showCariActionMenu: Bool = false
+    @State private var detailTargetCari: CariKart? = nil
+    @State private var navigateToCariDetail: Bool = false
+    @State private var quickFaturaCari: CariKart? = nil
+    @State private var quickFaturaTur: String = "Satış"
+    @State private var showQuickFatura: Bool = false
+    @State private var quickTxCari: CariKart? = nil
+    @State private var quickTxType: String = "Tahsilat"
+    @State private var showQuickTx: Bool = false
+    @State private var pdfPreviewItem: PDFPreviewItem? = nil
+    @State private var isGeneratingPDF: Bool = false
+    
     // Rotating Apple icon colors
     private let iconColors: [Color] = [
         Color(hex: "FF9500"),
@@ -28,6 +42,21 @@ public struct CarilerView: View {
     
     public init() {}
     
+    private func isMusteri(_ c: CariKart) -> Bool {
+        let combined = "\(c.grupAdi ?? "") \(c.cariTuru ?? "")"
+        return combined.localizedCaseInsensitiveContains("müşteri") ||
+               combined.localizedCaseInsensitiveContains("musteri") ||
+               combined.localizedCaseInsensitiveContains("alıcı") ||
+               combined.localizedCaseInsensitiveContains("alici")
+    }
+
+    private func isTedarikci(_ c: CariKart) -> Bool {
+        let combined = "\(c.grupAdi ?? "") \(c.cariTuru ?? "")"
+        return combined.localizedCaseInsensitiveContains("tedarik") ||
+               combined.localizedCaseInsensitiveContains("satıcı") ||
+               combined.localizedCaseInsensitiveContains("satici")
+    }
+
     // Filtrelenmiş ve Sıralanmış Liste (SQLite Search Pushdown destekli)
     public var filteredCariler: [CariKart] {
         let baseList: [CariKart]
@@ -43,10 +72,10 @@ public struct CarilerView: View {
             }
             
             if selectedGrupFilter == "Müşteri" {
-                return (c.cariTuru ?? "").localizedCaseInsensitiveContains("müşteri") || (c.cariTuru ?? "").localizedCaseInsensitiveContains("musteri")
+                return isMusteri(c)
             }
             if selectedGrupFilter == "Tedarikçi" {
-                return (c.cariTuru ?? "").localizedCaseInsensitiveContains("tedarik")
+                return isTedarikci(c)
             }
             return true
         }
@@ -59,15 +88,15 @@ public struct CarilerView: View {
             }
         } else if grupSortState == 1 {
             list.sort { a, b in
-                let aIsM = (a.cariTuru ?? "").localizedCaseInsensitiveContains("müşteri") ? 0 : 1
-                let bIsM = (b.cariTuru ?? "").localizedCaseInsensitiveContains("müşteri") ? 0 : 1
+                let aIsM = isMusteri(a) ? 0 : 1
+                let bIsM = isMusteri(b) ? 0 : 1
                 if aIsM != bIsM { return aIsM < bIsM }
                 return a.unvan.localizedCompare(b.unvan) == .orderedAscending
             }
         } else if grupSortState == 2 {
             list.sort { a, b in
-                let aIsT = (a.cariTuru ?? "").localizedCaseInsensitiveContains("tedarik") ? 0 : 1
-                let bIsT = (b.cariTuru ?? "").localizedCaseInsensitiveContains("tedarik") ? 0 : 1
+                let aIsT = isTedarikci(a) ? 0 : 1
+                let bIsT = isTedarikci(b) ? 0 : 1
                 if aIsT != bIsT { return aIsT < bIsT }
                 return a.unvan.localizedCompare(b.unvan) == .orderedAscending
             }
@@ -232,26 +261,13 @@ public struct CarilerView: View {
                                     .padding(.top, 40)
                             } else {
                                 ForEach(Array(filteredCariler.enumerated()), id: \.element.id) { index, item in
-                                    NavigationLink(destination: CariDetailView(
-                                        cari: item,
-                                        onUpdate: { updated in
-                                            if let idx = cariler.firstIndex(where: {
-                                                $0.id == updated.id ||
-                                                ($0.syncGuid != nil && $0.syncGuid == updated.syncGuid) ||
-                                                ($0.cariKodu != nil && !$0.cariKodu!.isEmpty && $0.cariKodu == updated.cariKodu)
-                                            }) {
-                                                cariler[idx] = updated
-                                            }
-                                            cariler = deduplicatedCariler(cariler)
-                                        },
-                                        onDelete: { deleted in
-                                            let cariUuid = deleted.syncGuid ?? deleted.id
-                                            cariler.removeAll { $0.id == deleted.id || $0.syncGuid == cariUuid }
-                                            dataStore.cariler.removeAll { $0.id == deleted.id || $0.syncGuid == cariUuid }
-                                        }
-                                    )) {
+                                    Button {
+                                        actionCari = item
+                                        showCariActionMenu = true
+                                    } label: {
                                         renderAppleListRow(item: item, index: index)
                                     }
+                                    .buttonStyle(.plain)
                                 }
                             }
                             
@@ -265,6 +281,89 @@ public struct CarilerView: View {
                 }
             }
             .navigationBarHidden(true)
+            .navigationDestination(isPresented: $navigateToCariDetail) {
+                if let target = detailTargetCari {
+                    CariDetailView(
+                        cari: target,
+                        onUpdate: { updated in
+                            if let idx = cariler.firstIndex(where: {
+                                $0.id == updated.id ||
+                                ($0.syncGuid != nil && $0.syncGuid == updated.syncGuid) ||
+                                ($0.cariKodu != nil && !$0.cariKodu!.isEmpty && $0.cariKodu == updated.cariKodu)
+                            }) {
+                                cariler[idx] = updated
+                            }
+                            cariler = deduplicatedCariler(cariler)
+                        },
+                        onDelete: { deleted in
+                            let cariUuid = deleted.syncGuid ?? deleted.id
+                            cariler.removeAll { $0.id == deleted.id || $0.syncGuid == cariUuid }
+                            dataStore.cariler.removeAll { $0.id == deleted.id || $0.syncGuid == cariUuid }
+                        }
+                    )
+                }
+            }
+            .confirmationDialog(actionCari?.unvan ?? "Cari İşlemleri", isPresented: $showCariActionMenu, titleVisibility: .visible) {
+                Button("Alış Faturası") {
+                    if let c = actionCari {
+                        quickFaturaCari = c
+                        quickFaturaTur = "Alış"
+                        showQuickFatura = true
+                    }
+                }
+                Button("Satış Faturası") {
+                    if let c = actionCari {
+                        quickFaturaCari = c
+                        quickFaturaTur = "Satış"
+                        showQuickFatura = true
+                    }
+                }
+                Button("Tahsilat") {
+                    if let c = actionCari {
+                        quickTxCari = c
+                        quickTxType = "Tahsilat"
+                        showQuickTx = true
+                    }
+                }
+                Button("Ödeme") {
+                    if let c = actionCari {
+                        quickTxCari = c
+                        quickTxType = "Ödeme"
+                        showQuickTx = true
+                    }
+                }
+                Button("Ekstre (Cari Detay)") {
+                    if let c = actionCari {
+                        detailTargetCari = c
+                        navigateToCariDetail = true
+                    }
+                }
+                Button("Detaylı Ekstre (PDF)") {
+                    if let c = actionCari {
+                        openCariEkstrePDF(for: c, detayli: true)
+                    }
+                }
+                Button("Vazgeç", role: .cancel) {}
+            }
+            .sheet(isPresented: $showQuickFatura) {
+                if let c = quickFaturaCari {
+                    FaturaFormView(initialTur: quickFaturaTur, initialCari: c) { _ in
+                        Task { await loadLiveCariler() }
+                    }
+                }
+            }
+            .sheet(isPresented: $showQuickTx) {
+                if let c = quickTxCari {
+                    CariTransactionDialogView(initialCari: c, transactionType: quickTxType) { _, _ in
+                        Task { await loadLiveCariler() }
+                    }
+                }
+            }
+            .sheet(item: $pdfPreviewItem) { item in
+                #if canImport(UIKit)
+                PDFViewerModal(title: item.title, pdfData: item.data, fileName: item.fileName)
+                #endif
+            }
             .sheet(isPresented: $showFormSheet) {
                 CariFormView(cariToEdit: editingCari) { saved in
                     if let idx = cariler.firstIndex(where: {
@@ -392,5 +491,37 @@ public struct CarilerView: View {
         .background(Color(hex: "121216"))
         .cornerRadius(16)
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private func openCariEkstrePDF(for cari: CariKart, detayli: Bool) {
+        #if canImport(UIKit)
+        Task { @MainActor in
+            isGeneratingPDF = true
+            let hareketler: [CariHareket]
+            if Int(cari.id) != nil {
+                hareketler = (try? await SupabaseService.shared.fetchCariHareketler(cariId: cari.id)) ?? []
+            } else {
+                hareketler = (try? await SupabaseService.shared.fetch(
+                    from: "cari_hareketler",
+                    filters: ["cari_uuid": "eq.\(cari.id)"],
+                    orderBy: "tarih.desc",
+                    limit: 2000
+                )) ?? []
+            }
+            let data = await PDFService.shared.fetchOrGenerateCariEkstrePDF(
+                cari: cari,
+                hareketler: hareketler.filter { !$0.isDeleted },
+                detayli: detayli
+            )
+            isGeneratingPDF = false
+            if let d = data {
+                pdfPreviewItem = PDFPreviewItem(
+                    title: detayli ? "\(cari.unvan) — Detaylı Ekstre" : "\(cari.unvan) — Ekstre",
+                    data: d,
+                    fileName: "CariEkstre_\(cari.cariKodu ?? cari.id).pdf"
+                )
+            }
+        }
+        #endif
     }
 }

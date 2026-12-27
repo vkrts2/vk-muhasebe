@@ -711,7 +711,7 @@ public final class TransactionService: @unchecked Sendable {
     }
 
     // MARK: - Build Atomic Invoice Payload (Direct PostgreSQL)
-    public func buildAtomicInvoicePayload(req: InvoiceTransactionRequest) -> (fatura: Fatura, payload: AtomicInvoicePayload) {
+    public func buildAtomicInvoicePayload(req: InvoiceTransactionRequest) async -> (fatura: Fatura, payload: AtomicInvoicePayload) {
         let currentId: Int? = req.id
         let isPaid = req.odemeSekli != "Açık Hesap" && req.durum != "Açık"
         let upperTur = req.tur.uppercased(with: Locale(identifier: "tr_TR"))
@@ -766,7 +766,7 @@ public final class TransactionService: @unchecked Sendable {
 
         let kIdInt: Int? = req.kasaId != nil ? Int(req.kasaId!) : nil
         let bIdInt: Int? = req.bankaId != nil ? Int(req.bankaId!) : nil
-        let cachedStoklar = MainActor.assumeIsolated { DataStore.shared.stoklar }
+        let cachedStoklar = await MainActor.run { DataStore.shared.stoklar }
 
         let rpcPayload = AtomicInvoicePayload(
             id: currentId,
@@ -828,7 +828,7 @@ public final class TransactionService: @unchecked Sendable {
 
     // MARK: - Save Invoice Transaction (Çift Taraflı Tam Muhasebe Kaydı)
     public func saveInvoiceTransaction(req: InvoiceTransactionRequest) async throws -> Fatura {
-        let built = buildAtomicInvoicePayload(req: req)
+        let built = await buildAtomicInvoicePayload(req: req)
         let fatura = built.fatura
         let rpcPayload = built.payload
 

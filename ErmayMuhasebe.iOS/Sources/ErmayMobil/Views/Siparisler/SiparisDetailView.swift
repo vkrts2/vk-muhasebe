@@ -127,7 +127,7 @@ public struct SiparisDetailView: View {
                     // Aksiyon Butonları
                     VStack(spacing: 10) {
                         ActionButton(
-                            title: "QuestPDF Resmi Sipariş Aç",
+                            title: "Resmi Sipariş PDF Aç",
                             icon: "doc.text.fill",
                             color: AppTheme.primary
                         ) {

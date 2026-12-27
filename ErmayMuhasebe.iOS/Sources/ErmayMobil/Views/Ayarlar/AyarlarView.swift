@@ -264,19 +264,21 @@ public struct AyarlarView: View {
                 Text(currentCategory != nil ? (categories.first(where: { $0.id == currentCategory })?.title ?? "Ayarlar") : "Sistem Ayarları")
                     .font(.system(size: 20, weight: .black))
                     .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 
                 Spacer()
             }
             
             Text(currentCategory != nil ? (categories.first(where: { $0.id == currentCategory })?.description ?? "") : "Bulut veritabanı, masaüstü senkronizasyonu ve firma yapılandırması")
                 .font(.system(size: 12))
-                .foregroundColor(Color(hex: "64748B"))
-                .padding(.leading, 34)
+                .foregroundColor(Color(hex: "94A3B8"))
+                .lineLimit(2)
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 12)
-        .background(Color(hex: "0A0A0A"))
+        .background(Color(hex: "0A0A0A").opacity(0.65))
         .overlay(Divider().background(Color.white.opacity(0.08)), alignment: .bottom)
     }
     
@@ -298,9 +300,10 @@ public struct AyarlarView: View {
                             }
                             
                             Text(cat.title)
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 13.5, weight: .bold))
                                 .foregroundColor(.white)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                             
                             Text(cat.description)
                                 .font(.system(size: 11))
@@ -687,8 +690,8 @@ public struct AyarlarView: View {
                 }
             }
 
-            settingCard(title: "Bulut PDF Motoru (QuestPDF API)", icon: "doc.text.fill", color: Color(hex: "10B981")) {
-                inputField(label: "QuestPDF Bulut Servis URL'si", text: $pdfServerUrl, placeholder: "https://pdf-api.ornek.com")
+            settingCard(title: "Bulut PDF Motoru (API)", icon: "doc.text.fill", color: Color(hex: "10B981")) {
+                inputField(label: "Bulut PDF Servis URL'si", text: $pdfServerUrl, placeholder: "https://pdf-api.ornek.com")
                 inputField(label: "Bulut Web API Anahtarı (API Key)", text: $pdfApiKey, placeholder: "Web API Key", isSecure: true)
             }
 

@@ -138,7 +138,7 @@ public struct TeklifDetailView: View {
                     // Aksiyon Butonları
                     VStack(spacing: 10) {
                         ActionButton(
-                            title: "QuestPDF Resmi Teklif Aç",
+                            title: "Resmi Teklif PDF Aç",
                             icon: "doc.text.fill",
                             color: AppTheme.primary
                         ) {

@@ -391,22 +391,17 @@ public struct AraclarView: View {
     @State private var sayimMiktarStr: String = ""
 
     private let tools: [ToolMenuInfo] = [
-        ToolMenuInfo(id: "sistem", title: "Sistem Sağlığı", subtitle: "Donanım, bellek, bulut ping ve önbellek bakımı", icon: "cpu.fill", colorHex: "10B981"),
-        ToolMenuInfo(id: "belge", title: "Belge Arşivleme", subtitle: "Dijital evrak, sözleşme, dekont ve dosya kasası", icon: "archivebox.fill", colorHex: "3B82F6"),
-        ToolMenuInfo(id: "kurlar", title: "Döviz Kurları", subtitle: "TCMB/Piyasa canlı kur otomasyonu ve optimal fiyat", icon: "dollarsign.arrow.circlepath", colorHex: "F59E0B"),
-        ToolMenuInfo(id: "dovizDonusturucu", title: "Döviz Dönüştürücü", subtitle: "Anlık kur üzerinden TL, USD ve EUR hesaplama", icon: "arrow.triangle.2.circlepath.circle.fill", colorHex: "06B6D4"),
-        ToolMenuInfo(id: "cariBir", title: "Cari Birleştirme", subtitle: "Mükerrer cari kartları ve tüm hareketlerini birleştir", icon: "person.2.gobackward", colorHex: "8B5CF6"),
+        ToolMenuInfo(id: "sistem", title: "Sistem Sağlığı ve Bakımı", subtitle: "Sistem durumu izleme, temizlik ve yedekleme", icon: "cpu.fill", colorHex: "10B981"),
+        ToolMenuInfo(id: "belge", title: "Belge Arşivleme", subtitle: "Dijital evrak, sözleşme, dekont ve dosya kasası", icon: "archivebox.fill", colorHex: "8B5CF6"),
+        ToolMenuInfo(id: "kurlar", title: "Döviz Kurları & Otomasyon", subtitle: "Canlı kur ekranı ve otomatik çekme ayarları", icon: "dollarsign.arrow.circlepath", colorHex: "F59E0B"),
+        ToolMenuInfo(id: "cariBir", title: "Cari Birleştirme", subtitle: "Mükerrer cari kartları ve tüm hareketlerini birleştir", icon: "person.2.gobackward", colorHex: "3B82F6"),
         ToolMenuInfo(id: "urunBir", title: "Ürün Birleştirme", subtitle: "Çift açılmış stok kartlarını ve bakiyelerini birleştir", icon: "cube.transparent.fill", colorHex: "EC4899"),
         ToolMenuInfo(id: "faiz", title: "Gecikme Faizi", subtitle: "Yasal, ticari ve TCMB oranlarıyla vade farkı hesabı", icon: "percent", colorHex: "EF4444"),
-        ToolMenuInfo(id: "risk", title: "Risk Puanlayıcı", subtitle: "Çek, senet ve cari tahsilat güvenilirlik skoru & PDF", icon: "checkmark.shield.fill", colorHex: "06B6D4"),
+        ToolMenuInfo(id: "risk", title: "Risk Puanlayıcı", subtitle: "Ödeme analizi paneli & Cari Risk Analiz Raporu", icon: "checkmark.shield.fill", colorHex: "F59E0B"),
         ToolMenuInfo(id: "fiyat", title: "Toplu Fiyat Güncelleme", subtitle: "Kategori veya tüm stoklarda toplu zam/indirim", icon: "tag.circle.fill", colorHex: "10B981"),
-        ToolMenuInfo(id: "fiyatListesi", title: "Fiyat Listesi", subtitle: "Güncel ürün satış/alış fiyat kataloğu & PDF", icon: "list.bullet.rectangle.fill", colorHex: "3B82F6"),
-        ToolMenuInfo(id: "stokSayim", title: "Stok Sayım", subtitle: "Depo fiili sayım ve stok miktarı eşitleme", icon: "barcode.viewfinder", colorHex: "F59E0B"),
-        ToolMenuInfo(id: "borcHatirlatici", title: "Borç Hatırlatıcı", subtitle: "Vadesi geçmiş alacaklar için tek tıkla WhatsApp", icon: "bell.badge.fill", colorHex: "EF4444"),
-        ToolMenuInfo(id: "limit", title: "Limit Yönetimi", subtitle: "Müşteri kredi ve açık hesap risk limitleri kontrolü", icon: "creditcard.trianglebadge.exclamationmark", colorHex: "F97316"),
-        ToolMenuInfo(id: "hedef", title: "Bütçe Planlama Merkezi", subtitle: "Yıllık, aylık ve haftalık satış hedefi yönetimi", icon: "target", colorHex: "0061FF"),
-        ToolMenuInfo(id: "portfoy", title: "Portföy Listesi", subtitle: "Potansiyel müşteri adayları ve tek tıkla cariye aktarım", icon: "briefcase.fill", colorHex: "00FF87"),
-        ToolMenuInfo(id: "veriTemizlik", title: "Veri Temizlik & Onarım", subtitle: "Veritabanı bütünlük onarımı ve önbellek temizliği", icon: "wrench.and.screwdriver.fill", colorHex: "64748B")
+        ToolMenuInfo(id: "limit", title: "Limit Yönetimi", subtitle: "Müşteri kredi ve açık hesap risk limitleri kontrolü", icon: "creditcard.trianglebadge.exclamationmark", colorHex: "EF4444"),
+        ToolMenuInfo(id: "hedef", title: "Bütçe Planlama Merkezi", subtitle: "Yıllık, aylık ve haftalık satış hedefi yönetimi", icon: "target", colorHex: "60A5FA"),
+        ToolMenuInfo(id: "portfoy", title: "Portföy Listesi", subtitle: "Potansiyel müşteri adayları ve tek tıkla cariye aktarım", icon: "briefcase.fill", colorHex: "8B5CF6")
     ]
     
     public init(initialTab: String? = nil) {
@@ -621,16 +616,6 @@ public struct AraclarView: View {
             renderButcePlanlama()
         case "portfoy":
             renderPortfoyListesi()
-        case "dovizDonusturucu":
-            renderDovizDonusturucu()
-        case "fiyatListesi":
-            renderFiyatListesi()
-        case "stokSayim":
-            renderStokSayim()
-        case "borcHatirlatici":
-            renderBorcHatirlatici()
-        case "veriTemizlik":
-            renderVeriTemizlik()
         default:
             EmptyView()
         }
@@ -1258,20 +1243,48 @@ public struct AraclarView: View {
         }
     }
     
-    // MARK: - 7. RİSK PUANLAYICI (CekRiskAnalizViewModel Birebir + QuestPDF)
+    private struct CariRiskRow: Identifiable {
+        let id: String
+        let cariUnvan: String
+        let puan: Double
+        let durum: String
+        let renkHex: String
+    }
+
+    private func computeDesktopParityRiskRows() -> [CariRiskRow] {
+        var list: [CariRiskRow] = []
+        for c in dataStore.cariler.prefix(10) {
+            var puan = 85.0
+            let borc = c.borc ?? 0.0
+            let alacak = c.alacak ?? 0.0
+            if borc > alacak * 2.0 { puan -= 20.0 }
+            if let limit = c.riskLimiti, limit > 0, c.signedBakiye > limit { puan -= 25.0 }
+            let clamped = max(0.0, min(100.0, puan))
+            let durum = clamped > 70 ? "Güvenli" : (clamped > 40 ? "Dikkat" : "Riskli")
+            let renkHex = clamped > 70 ? "10B981" : (clamped > 40 ? "F59E0B" : "EF4444")
+            list.append(CariRiskRow(id: c.id, cariUnvan: c.unvan, puan: clamped, durum: durum, renkHex: renkHex))
+        }
+        return list.sorted { $0.puan < $1.puan }
+    }
+
+    // MARK: - 7. RİSK PUANLAYICI (CekRiskAnalizViewModel 1:1 Birebir)
     @ViewBuilder
     private func renderRiskPuanlayici() -> some View {
-        let scoreColor = genelRiskPuani >= 75 ? Color(hex: "10B981") : (genelRiskPuani >= 50 ? Color(hex: "F59E0B") : Color(hex: "EF4444"))
+        let riskRows = computeDesktopParityRiskRows()
+        let avgScore = riskRows.isEmpty ? 100.0 : (riskRows.reduce(0.0) { $0 + $1.puan } / Double(riskRows.count))
+        let highRiskCount = riskRows.filter { $0.puan < 50 }.count
+        let summaryText = "Portföyünüzde \(highRiskCount) yüksek riskli cari tespit edildi. Çek kabullerinde dikkatli olunmalıdır."
+        let scoreColor = avgScore >= 75 ? Color(hex: "10B981") : (avgScore >= 50 ? Color(hex: "F59E0B") : Color(hex: "EF4444"))
         
         VStack(alignment: .leading, spacing: 14) {
             VStack(spacing: 8) {
                 Text("GENEL PORTFÖY GÜVENİLİRLİK SKORU")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundColor(Color(hex: "8E8E93"))
-                Text("\(Int(genelRiskPuani)) / 100")
+                Text(String(format: "%.1f / 100", avgScore))
                     .font(.system(size: 32, weight: .black))
                     .foregroundColor(scoreColor)
-                Text(riskAnalizOzeti)
+                Text(summaryText)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.white)
                     .multilineTextAlignment(.center)
@@ -1287,7 +1300,7 @@ public struct AraclarView: View {
             } label: {
                 HStack {
                     Image(systemName: "doc.text.fill")
-                    Text("QuestPDF Çek & Risk Analiz Raporu İndir")
+                    Text("Cari Risk Analiz Raporu İndir (PDF)")
                 }
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(.white)
@@ -1297,32 +1310,32 @@ public struct AraclarView: View {
                 .cornerRadius(10)
             }
             
-            Text("Portföydeki Çeklerin Risk Dağılımı (\(ceklerList.count))")
+            Text("Cari Risk Analizi (\(riskRows.count))")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(.white)
             
-            if ceklerList.isEmpty {
-                emptyBox("Portföyde analiz edilecek çek bulunamadı.")
+            if riskRows.isEmpty {
+                emptyBox("Analiz edilecek cari kaydı bulunamadı.")
             } else {
-                ForEach(ceklerList) { c in
+                ForEach(riskRows) { r in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.cariUnvan ?? c.borclu ?? "Çek")
+                            Text(r.cariUnvan)
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundColor(.white)
-                            Text("Vade: \(String(c.vadeTarihi.prefix(10))) • \(c.banka ?? "-")")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(hex: "8E8E93"))
+                                .lineLimit(1)
+                            Text(r.durum)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Color(hex: r.renkHex))
                         }
                         Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(AppFormatters.money(c.tutar))
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(.white)
-                            Text(c.durum)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(c.durum.localizedCaseInsensitiveContains("karşılıksız") ? Color(hex: "EF4444") : Color(hex: "10B981"))
-                        }
+                        Text(String(format: "%.1f", r.puan))
+                            .font(.system(size: 14, weight: .black))
+                            .foregroundColor(Color(hex: r.renkHex))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color(hex: r.renkHex).opacity(0.15))
+                            .cornerRadius(8)
                     }
                     .padding(12)
                     .background(Color(hex: "121216"))
@@ -1336,23 +1349,27 @@ public struct AraclarView: View {
         #if canImport(UIKit)
         Task { @MainActor in
             isGeneratingPDF = true
-            let headers = ["Keşideci / Borçlu", "Banka", "Vade", "Tutar", "Durum"]
-            let rows = ceklerList.map { c in
-                [c.cariUnvan ?? c.borclu ?? "-", c.banka ?? "-", String(c.vadeTarihi.prefix(10)), AppFormatters.money(c.tutar), c.durum]
+            let riskRows = computeDesktopParityRiskRows()
+            let avgScore = riskRows.isEmpty ? 100.0 : (riskRows.reduce(0.0) { $0 + $1.puan } / Double(riskRows.count))
+            let highRiskCount = riskRows.filter { $0.puan < 50 }.count
+            let summaryText = "Portföyünüzde \(highRiskCount) yüksek riskli cari tespit edildi. Çek kabullerinde dikkatli olunmalıdır."
+            let headers = ["Cari Ünvan", "Risk Skoru", "Durum"]
+            let rows = riskRows.map { r in
+                [r.cariUnvan, String(format: "%.1f", r.puan), r.durum]
             }
             let data = await PDFService.shared.fetchRemoteGenericTablePDF(
-                title: "ÇEK RİSK ANALİZ RAPORU",
+                title: "CARİ RİSK ANALİZ RAPORU",
                 headers: headers,
                 rows: rows,
-                subtitle: "Genel Güvenilirlik Puanı: \(Int(genelRiskPuani))/100 - \(riskAnalizOzeti)"
+                subtitle: summaryText
             ) ?? PDFService.shared.generateGenericReportPDF(
-                title: "ÇEK RİSK ANALİZ RAPORU",
-                subtitle: "Genel Puan: \(Int(genelRiskPuani))/100",
+                title: "CARİ RİSK ANALİZ RAPORU",
+                subtitle: String(format: "Genel Puan: %.1f/100 — %@", avgScore, summaryText),
                 headers: headers,
                 rows: rows
             )
             isGeneratingPDF = false
-            pdfPreviewItem = PDFPreviewItem(title: "Çek Risk Analiz Raporu", data: data, fileName: "Cek_Risk_Raporu.pdf")
+            pdfPreviewItem = PDFPreviewItem(title: "Cari Risk Analiz Raporu", data: data, fileName: "RiskAnalizi.pdf")
         }
         #endif
     }
@@ -1561,7 +1578,7 @@ public struct AraclarView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "doc.text.fill")
-                        Text("QuestPDF")
+                        Text("PDF Rapor")
                     }
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(.white)

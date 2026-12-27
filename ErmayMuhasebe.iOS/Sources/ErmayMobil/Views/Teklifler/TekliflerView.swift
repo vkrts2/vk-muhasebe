@@ -5,6 +5,10 @@ public struct TekliflerView: View {
     @State private var searchText: String = ""
     @State private var showForm: Bool = false
     @State private var selectedTeklif: Teklif? = nil
+    @State private var actionTeklif: Teklif? = nil
+    @State private var showTeklifActionMenu: Bool = false
+    @State private var pdfPreviewItem: PDFPreviewItem? = nil
+    @State private var isGeneratingPDF: Bool = false
     @State private var editingTeklif: Teklif? = nil
     @State private var teklifToDelete: Teklif? = nil
     @State private var showDeleteConfirm: Bool = false
@@ -93,7 +97,8 @@ public struct TekliflerView: View {
                         List {
                             ForEach(filteredTeklifler) { teklif in
                                 Button {
-                                    selectedTeklif = teklif
+                                    actionTeklif = teklif
+                                    showTeklifActionMenu = true
                                 } label: {
                                     ExactTeklifCard(teklif: teklif)
                                 }
@@ -145,6 +150,29 @@ public struct TekliflerView: View {
                 }
             }
             .navigationBarHidden(true)
+            .confirmationDialog(actionTeklif?.teklifNo ?? "Teklif İşlemleri", isPresented: $showTeklifActionMenu, titleVisibility: .visible) {
+                Button("Detayları Gör") {
+                    if let t = actionTeklif { selectedTeklif = t }
+                }
+                Button("Düzenle") {
+                    if let t = actionTeklif { editingTeklif = t }
+                }
+                Button("Resmi Teklif PDF Aç") {
+                    if let t = actionTeklif { openTeklifPDF(t) }
+                }
+                Button("Sil", role: .destructive) {
+                    if let t = actionTeklif {
+                        teklifToDelete = t
+                        showDeleteConfirm = true
+                    }
+                }
+                Button("Vazgeç", role: .cancel) {}
+            }
+            .sheet(item: $pdfPreviewItem) { item in
+                #if canImport(UIKit)
+                PDFViewerModal(title: item.title, pdfData: item.data, fileName: item.fileName)
+                #endif
+            }
             .sheet(isPresented: $showForm) {
                 TeklifFormView { newTek in
                     teklifler.insert(newTek, at: 0)
@@ -201,6 +229,26 @@ public struct TekliflerView: View {
         }
     }
     
+    private func openTeklifPDF(_ teklif: Teklif) {
+        #if canImport(UIKit)
+        Task { @MainActor in
+            isGeneratingPDF = true
+            let kalemler: [TeklifKalem]
+            if let intId = Int(teklif.id) {
+                kalemler = (try? await SupabaseService.shared.fetch(from: "teklif_detaylar", filters: ["teklif_id": "eq.\(intId)"])) ?? []
+            } else {
+                kalemler = []
+            }
+            let cari = DataStore.shared.cariler.first(where: { $0.id == teklif.cariId })
+            let data = await PDFService.shared.fetchOrGenerateTeklifPDF(teklif: teklif, kalemler: kalemler, cari: cari)
+            isGeneratingPDF = false
+            if let d = data {
+                pdfPreviewItem = PDFPreviewItem(title: "\(teklif.teklifNo) — Teklif", data: d, fileName: "Teklif_\(teklif.teklifNo).pdf")
+            }
+        }
+        #endif
+    }
+
     private func loadTeklifler() async {
         isLoading = true
         do {

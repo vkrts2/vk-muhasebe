@@ -5,6 +5,10 @@ public struct SiparislerView: View {
     @State private var searchText: String = ""
     @State private var showForm: Bool = false
     @State private var selectedSiparis: Siparis? = nil
+    @State private var actionSiparis: Siparis? = nil
+    @State private var showSiparisActionMenu: Bool = false
+    @State private var pdfPreviewItem: PDFPreviewItem? = nil
+    @State private var isGeneratingPDF: Bool = false
     @State private var editingSiparis: Siparis? = nil
     @State private var siparisToDelete: Siparis? = nil
     @State private var showDeleteConfirm: Bool = false
@@ -93,7 +97,8 @@ public struct SiparislerView: View {
                         List {
                             ForEach(filteredSiparisler) { siparis in
                                 Button {
-                                    selectedSiparis = siparis
+                                    actionSiparis = siparis
+                                    showSiparisActionMenu = true
                                 } label: {
                                     ExactSiparisCard(siparis: siparis)
                                 }
@@ -145,6 +150,29 @@ public struct SiparislerView: View {
                 }
             }
             .navigationBarHidden(true)
+            .confirmationDialog(actionSiparis?.siparisNo ?? "Sipariş İşlemleri", isPresented: $showSiparisActionMenu, titleVisibility: .visible) {
+                Button("Detayları Gör") {
+                    if let s = actionSiparis { selectedSiparis = s }
+                }
+                Button("Düzenle") {
+                    if let s = actionSiparis { editingSiparis = s }
+                }
+                Button("Resmi Sipariş PDF Aç") {
+                    if let s = actionSiparis { openSiparisPDF(s) }
+                }
+                Button("Sil", role: .destructive) {
+                    if let s = actionSiparis {
+                        siparisToDelete = s
+                        showDeleteConfirm = true
+                    }
+                }
+                Button("Vazgeç", role: .cancel) {}
+            }
+            .sheet(item: $pdfPreviewItem) { item in
+                #if canImport(UIKit)
+                PDFViewerModal(title: item.title, pdfData: item.data, fileName: item.fileName)
+                #endif
+            }
             .sheet(isPresented: $showForm) {
                 SiparisFormView { newSip in
                     siparisler.insert(newSip, at: 0)
@@ -201,6 +229,26 @@ public struct SiparislerView: View {
         }
     }
     
+    private func openSiparisPDF(_ siparis: Siparis) {
+        #if canImport(UIKit)
+        Task { @MainActor in
+            isGeneratingPDF = true
+            let kalemler: [SiparisKalem]
+            if let intId = Int(siparis.id) {
+                kalemler = (try? await SupabaseService.shared.fetch(from: "siparis_detaylar", filters: ["siparis_id": "eq.\(intId)"])) ?? []
+            } else {
+                kalemler = []
+            }
+            let cari = DataStore.shared.cariler.first(where: { $0.id == siparis.cariId })
+            let data = await PDFService.shared.fetchOrGenerateSiparisPDF(siparis: siparis, kalemler: kalemler, cari: cari)
+            isGeneratingPDF = false
+            if let d = data {
+                pdfPreviewItem = PDFPreviewItem(title: "\(siparis.siparisNo) — Sipariş", data: d, fileName: "Siparis_\(siparis.siparisNo).pdf")
+            }
+        }
+        #endif
+    }
+
     private func loadSiparisler() async {
         isLoading = true
         do {

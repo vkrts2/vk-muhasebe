@@ -109,6 +109,9 @@ public struct BildirimlerView: View {
                                         }
                                     }
                                 }
+                                .onTapGesture {
+                                    manager.markAsRead(id: b.id)
+                                }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) {
                                         manager.delete(id: b.id)
@@ -122,10 +125,16 @@ public struct BildirimlerView: View {
                             }
                         }
                         .listStyle(.plain)
+                        .refreshable {
+                            await manager.refreshDesktopParityNotifications()
+                        }
                     }
                 }
             }
             .navigationBarHidden(true)
+            .task {
+                await manager.refreshDesktopParityNotifications()
+            }
             .alert("Tüm Bildirimleri Sil", isPresented: $showDeleteConfirm) {
                 Button("Tümünü Sil", role: .destructive) {
                     manager.deleteAll()

@@ -1099,100 +1099,193 @@ public final class PDFService {
         return nil
     }
     
-    // MARK: - Local Fallback PDF Renderers
+    // MARK: - Local Fallback PDF Renderers (Swiss Audit Official Document Design)
     public func generateFaturaPDF(fatura: Fatura, firma: FirmaProfili = FirmaProfili.varsayilan) -> Data? {
         let pdfMetaData = [
             kCGPDFContextCreator: "Ermay Muhasebe Mobil",
             kCGPDFContextAuthor: firma.firmaAdi,
-            kCGPDFContextTitle: "Fatura - \(fatura.faturaNo)"
+            kCGPDFContextTitle: "\(fatura.faturaTuru) - \(fatura.faturaNo)"
         ]
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = pdfMetaData as [String: Any]
-        
+
         let pageWidth: CGFloat = 595.2 // A4 portrait
         let pageHeight: CGFloat = 841.8
+        let margin: CGFloat = 31.18
+        let contentW = pageWidth - (margin * 2)
         let pageRect = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
-        
+
+        let palette = SwissAuditPalette()
+        let swissRed = palette.accentRed
+        let blackInk = palette.textDark
+        let mutedInk = palette.textMuted
+        let headerBg = UIColor(red: 17/255, green: 24/255, blue: 39/255, alpha: 1.0)
+        let altRowBg = UIColor(red: 248/255, green: 250/255, blue: 252/255, alpha: 1.0)
+        let borderGray = UIColor(red: 203/255, green: 213/255, blue: 225/255, alpha: 1.0)
+
+        let docTypeUpper = fatura.faturaTuru.uppercased(with: Locale(identifier: "tr_TR"))
+        let docTitle: String
+        if docTypeUpper.contains("TEKL") { docTitle = "FİYAT TEKLİFİ" }
+        else if docTypeUpper.contains("SİP") || docTypeUpper.contains("SIP") { docTitle = "SİPARİŞ FORMU" }
+        else if docTypeUpper.contains("ALIS") || docTypeUpper.contains("ALIŞ") { docTitle = "ALIŞ FATURASI" }
+        else { docTitle = "SATIŞ FATURASI" }
+
+        let activeYear = SupabaseService.shared.activeFiscalYear
+        let yrTop = String(activeYear.prefix(2))
+        let yrBot = String(activeYear.dropFirst(2))
+
         let renderer = UIGraphicsPDFRenderer(bounds: pageRect, format: format)
-        
-        let data = renderer.pdfData { (context) in
+        let data = renderer.pdfData { context in
             context.beginPage()
-            
-            let titleFont = UIFont.boldSystemFont(ofSize: 20)
-            let bodyFont = UIFont.systemFont(ofSize: 10)
-            let boldFont = UIFont.boldSystemFont(ofSize: 10)
-            
-            // Firma Başlığı
-            let titleAttributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: UIColor.black]
-            (firma.firmaAdi as NSString).draw(at: CGPoint(x: 36, y: 36), withAttributes: titleAttributes)
-            
+            var y: CGFloat = margin
+
+            // 1. Swiss Audit Header (Yıl + ER-MAY Logo + Belge Başlığı + Sağ Belge Kutu)
+            let yrAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 14, weight: .black), .foregroundColor: swissRed]
+            (yrTop as NSString).draw(at: CGPoint(x: margin, y: y), withAttributes: yrAttrs)
+            (yrBot as NSString).draw(at: CGPoint(x: margin, y: y + 14), withAttributes: yrAttrs)
+
+            let sepRect = CGRect(x: margin + 26, y: y + 2, width: 1.5, height: 28)
+            swissRed.setFill()
+            UIBezierPath(rect: sepRect).fill()
+
+            let brandName = firma.firmaAdi.isEmpty ? "ER-MAY SANAYİ" : firma.firmaAdi
+            (brandName as NSString).draw(at: CGPoint(x: margin + 35, y: y + 2), withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .black), .foregroundColor: blackInk])
+            (docTitle as NSString).draw(at: CGPoint(x: margin + 35, y: y + 17), withAttributes: [.font: UIFont.systemFont(ofSize: 10, weight: .bold), .foregroundColor: mutedInk])
+
+            // Sağ Meta Kutusu
+            let metaW: CGFloat = 175
+            let metaX = pageWidth - margin - metaW
+            let badgeRect = CGRect(x: metaX, y: y, width: metaW, height: 15)
+            UIColor(red: 254/255, green: 226/255, blue: 226/255, alpha: 1.0).setFill()
+            UIBezierPath(rect: badgeRect).fill()
+            ("BELGE NO: \(fatura.faturaNo)" as NSString).draw(in: CGRect(x: metaX + 5, y: y + 2, width: metaW - 10, height: 12), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5, weight: .bold), .foregroundColor: swissRed])
+            ("Tarih: \(fatura.tarih)" as NSString).draw(at: CGPoint(x: metaX + 5, y: y + 18), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: mutedInk])
+            ("Vade: \(fatura.vadeTarihi ?? fatura.tarih)" as NSString).draw(at: CGPoint(x: metaX + 5, y: y + 28), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: mutedInk])
+
+            y += 42
+            // Kırmızı + Siyah Çift Çizgi
+            swissRed.setFill()
+            UIBezierPath(rect: CGRect(x: margin, y: y, width: contentW, height: 1.5)).fill()
+            blackInk.setFill()
+            UIBezierPath(rect: CGRect(x: margin, y: y + 2.5, width: contentW, height: 0.8)).fill()
+            y += 10
+
+            // 2. Firma & Müşteri Bilgi Kutuları (Masaüstü PdfService.cs 1:1)
+            let boxGap: CGFloat = 10
+            let boxW = (contentW - boxGap) / 2.0
+            let boxH: CGFloat = 82
+            let leftBox = CGRect(x: margin, y: y, width: boxW, height: boxH)
+            let rightBox = CGRect(x: margin + boxW + boxGap, y: y, width: boxW, height: boxH)
+
+            UIColor.black.setStroke()
+            let leftPath = UIBezierPath(rect: leftBox)
+            leftPath.lineWidth = 0.6
+            leftPath.stroke()
+            let rightPath = UIBezierPath(rect: rightBox)
+            rightPath.lineWidth = 0.6
+            rightPath.stroke()
+
             let resolvedAdres = (firma.adres ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? "ORUCREİS MAH. GİYİMKENT SAN. SİT. 12.SOKAK NO:52 ESENLER/ İSTANBUL"
                 : (firma.adres ?? "")
-            let firmaSub = "\(firma.unvan)\nAdres: \(resolvedAdres)\nVergi No: \(firma.vergiNo ?? "-") | VD: \(firma.vergiDairesi ?? "-")\nTel: \(firma.telefon ?? "-")"
-            (firmaSub as NSString).draw(in: CGRect(x: 36, y: 60, width: 300, height: 64), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.darkGray])
-            
-            // Belge Bilgileri
-            let docInfo = "FATURA NO: \(fatura.faturaNo)\nTARİH: \(fatura.tarih)\nVADE: \(fatura.vadeTarihi ?? "-")\nTÜR: \(fatura.faturaTuru)"
-            let docInfoRect = CGRect(x: 350, y: 36, width: 210, height: 70)
-            (docInfo as NSString).draw(in: docInfoRect, withAttributes: [.font: boldFont, .foregroundColor: UIColor.black])
-            
-            // Müşteri Bilgileri
-            let cariBox = CGRect(x: 36, y: 130, width: 523, height: 60)
-            let path = UIBezierPath(roundedRect: cariBox, cornerRadius: 4)
-            UIColor.systemGray6.setFill()
-            path.fill()
-            
-            let cariTitle = "SAYIN: \(fatura.cariUnvan ?? "Perakende Müşteri")"
-            (cariTitle as NSString).draw(at: CGPoint(x: 48, y: 140), withAttributes: [.font: boldFont, .foregroundColor: UIColor.black])
-            
-            // Kalemler Tablosu
-            let tableHeaderY: CGFloat = 205
-            let headerBg = CGRect(x: 36, y: tableHeaderY, width: 523, height: 24)
-            UIColor(red: 0/255, green: 97/255, blue: 255/255, alpha: 1.0).setFill()
-            UIBezierPath(rect: headerBg).fill()
-            
-            let headerAttributes: [NSAttributedString.Key: Any] = [.font: boldFont, .foregroundColor: UIColor.white]
-            ("ÜRÜN / AÇIKLAMA" as NSString).draw(at: CGPoint(x: 44, y: tableHeaderY + 6), withAttributes: headerAttributes)
-            ("MİKTAR" as NSString).draw(at: CGPoint(x: 280, y: tableHeaderY + 6), withAttributes: headerAttributes)
-            ("B.FİYAT" as NSString).draw(at: CGPoint(x: 360, y: tableHeaderY + 6), withAttributes: headerAttributes)
-            ("KDV" as NSString).draw(at: CGPoint(x: 430, y: tableHeaderY + 6), withAttributes: headerAttributes)
-            ("TUTAR" as NSString).draw(at: CGPoint(x: 485, y: tableHeaderY + 6), withAttributes: headerAttributes)
-            
-            var currentY = tableHeaderY + 30
+            let firmTitle = firma.unvan.isEmpty ? "ERMAY TEKNİK TEKSTİL SAN. VE TİC. A.Ş." : firma.unvan
+            let firmVkn = (firma.vergiNo ?? "").isEmpty ? "3640652611" : (firma.vergiNo ?? "")
+            let firmVd = (firma.vergiDairesi ?? "").isEmpty ? "ATISALANI VERGİ DAİRESİ" : (firma.vergiDairesi ?? "")
+            let firmTel = (firma.telefon ?? "").isEmpty ? "(850) 762 60 05" : (firma.telefon ?? "")
+
+            (firmTitle as NSString).draw(in: CGRect(x: margin + 6, y: y + 5, width: boxW - 12, height: 14), withAttributes: [.font: UIFont.systemFont(ofSize: 8.5, weight: .bold), .foregroundColor: blackInk])
+            let firmDetails = "Adres: \(resolvedAdres)\nVKN: \(firmVkn)  •  VD: \(firmVd)\nTel: \(firmTel)  •  www.ermaysanayi.com"
+            (firmDetails as NSString).draw(in: CGRect(x: margin + 6, y: y + 20, width: boxW - 12, height: 58), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: blackInk])
+
+            let custX = margin + boxW + boxGap + 6
+            ("SAYIN / MÜŞTERİ" as NSString).draw(at: CGPoint(x: custX, y: y + 5), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5, weight: .bold), .foregroundColor: swissRed])
+            ((fatura.cariUnvan ?? "Perakende Müşteri") as NSString).draw(in: CGRect(x: custX, y: y + 17, width: boxW - 12, height: 26), withAttributes: [.font: UIFont.systemFont(ofSize: 9, weight: .bold), .foregroundColor: blackInk])
+            let custMeta = "Ödeme Şekli: \(fatura.odemeSekli)\nDurum: \(fatura.durum)\nAçıklama: \(fatura.aciklama ?? "-")"
+            (custMeta as NSString).draw(in: CGRect(x: custX, y: y + 44, width: boxW - 12, height: 34), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: mutedInk])
+
+            y += boxH + 12
+
+            // 3. Kalemler Tablosu (Siyah Başlık + Zebra Satırlar)
+            let tblHeaderH: CGFloat = 22
+            headerBg.setFill()
+            UIBezierPath(rect: CGRect(x: margin, y: y, width: contentW, height: tblHeaderH)).fill()
+
+            let hAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 8, weight: .bold), .foregroundColor: UIColor.white]
+            ("ÜRÜN / AÇIKLAMA" as NSString).draw(at: CGPoint(x: margin + 6, y: y + 6), withAttributes: hAttrs)
+            ("MİKTAR" as NSString).draw(at: CGPoint(x: margin + 265, y: y + 6), withAttributes: hAttrs)
+            ("B.FİYAT" as NSString).draw(at: CGPoint(x: margin + 335, y: y + 6), withAttributes: hAttrs)
+            ("KDV" as NSString).draw(at: CGPoint(x: margin + 405, y: y + 6), withAttributes: hAttrs)
+            ("TUTAR" as NSString).draw(at: CGPoint(x: margin + 455, y: y + 6), withAttributes: hAttrs)
+            y += tblHeaderH
+
+            let rowAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 8), .foregroundColor: blackInk]
+            let rowBoldAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 8, weight: .bold), .foregroundColor: blackInk]
+
             if let kalemler = fatura.kalemler {
-                for item in kalemler {
-                    (item.stokAdi as NSString).draw(at: CGPoint(x: 44, y: currentY), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.black])
-                    ("\(String(format: "%.2f", item.miktar)) \(item.birim ?? "Adet")" as NSString).draw(at: CGPoint(x: 280, y: currentY), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.black])
-                    ("₺\(String(format: "%.2f", item.birimFiyat))" as NSString).draw(at: CGPoint(x: 360, y: currentY), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.black])
-                    ("%\(Int(item.kdvOrani))" as NSString).draw(at: CGPoint(x: 430, y: currentY), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.black])
-                    ("₺\(String(format: "%.2f", item.toplamTutar))" as NSString).draw(at: CGPoint(x: 485, y: currentY), withAttributes: [.font: boldFont, .foregroundColor: UIColor.black])
-                    currentY += 20
+                for (idx, item) in kalemler.enumerated() {
+                    if y > pageHeight - 165 {
+                        context.beginPage()
+                        y = margin
+                    }
+                    let rowH: CGFloat = 20
+                    if idx % 2 == 1 {
+                        altRowBg.setFill()
+                        UIBezierPath(rect: CGRect(x: margin, y: y, width: contentW, height: rowH)).fill()
+                    }
+                    borderGray.setStroke()
+                    let linePath = UIBezierPath()
+                    linePath.move(to: CGPoint(x: margin, y: y + rowH))
+                    linePath.addLine(to: CGPoint(x: margin + contentW, y: y + rowH))
+                    linePath.lineWidth = 0.4
+                    linePath.stroke()
+
+                    (item.stokAdi as NSString).draw(in: CGRect(x: margin + 6, y: y + 5, width: 250, height: 12), withAttributes: rowAttrs)
+                    ("\(String(format: "%.2f", item.miktar)) \(item.birim ?? "Adet")" as NSString).draw(at: CGPoint(x: margin + 265, y: y + 5), withAttributes: rowAttrs)
+                    (AppFormatters.money(item.birimFiyat) as NSString).draw(at: CGPoint(x: margin + 335, y: y + 5), withAttributes: rowAttrs)
+                    ("%\(Int(item.kdvOrani))" as NSString).draw(at: CGPoint(x: margin + 405, y: y + 5), withAttributes: rowAttrs)
+                    (AppFormatters.money(item.toplamTutar) as NSString).draw(at: CGPoint(x: margin + 455, y: y + 5), withAttributes: rowBoldAttrs)
+                    y += rowH
                 }
             }
-            
-            // Dip Toplamlar
-            let totalsY = max(currentY + 20, 680)
-            let totalsBox = CGRect(x: 350, y: totalsY, width: 210, height: 90)
-            let tPath = UIBezierPath(roundedRect: totalsBox, cornerRadius: 4)
-            UIColor.systemGray6.setFill()
-            tPath.fill()
-            
-            ("Ara Toplam: ₺\(String(format: "%.2f", fatura.araToplam))" as NSString).draw(at: CGPoint(x: 360, y: totalsY + 12), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.black])
-            ("KDV Toplamı: ₺\(String(format: "%.2f", fatura.kdvToplami))" as NSString).draw(at: CGPoint(x: 360, y: totalsY + 32), withAttributes: [.font: bodyFont, .foregroundColor: UIColor.black])
-            ("GENEL TOPLAM: ₺\(String(format: "%.2f", fatura.genelToplam))" as NSString).draw(at: CGPoint(x: 360, y: totalsY + 56), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 12), .foregroundColor: UIColor(red: 0/255, green: 97/255, blue: 255/255, alpha: 1.0)])
 
+            // 4. Alt Banka Bilgileri & Dip Toplamlar (Sayfa altı)
+            let footerY = max(y + 20, pageHeight - 145)
+            let bankBox = CGRect(x: margin, y: footerY, width: 325, height: 105)
+            borderGray.setStroke()
+            let bankPath = UIBezierPath(rect: bankBox)
+            bankPath.lineWidth = 0.6
+            bankPath.stroke()
+
+            ("BANKA BİLGİLERİ & IBANLAR" as NSString).draw(at: CGPoint(x: margin + 6, y: footerY + 5), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5, weight: .bold), .foregroundColor: swissRed])
             let bankInfo = """
-            BANKA BİLGİLERİ & IBANLAR
-            BANKA ADRESİ: Oruçreis Mah. Tekstilkent Cad. Tekstilkent Ticaret Merkezi Çarşı Blok No:10-U/Z-02-03-04 ESENLER / İstanbul
+            BANKA ADI: KUVEYTTÜRK • TEKSTİLKENT ŞUBE (KOD: 485) • SWIFT: KTEFTRSXXX
+            BANKA ADRESİ: Oruçreis Mah. Tekstilkent Cad. Tekstilkent Tic. Mrk. Çarşı Blok No:10-U/Z-02-03-04 ESENLER / İstanbul
             VAKIFBANK TL       : TR 47 0001 5001 5800 7388 9496 36
             GARANTİ BANKASI TL : TR 71 0006 2000 4170 0006 2882 93
             KUVEYTTÜRK TL      : TR 34 0020 5000 0998 0123 4000 01
             VAKIFKATILIM       : TR 72 0021 0000 0014 4353 9000 01
             """
-            (bankInfo as NSString).draw(in: CGRect(x: 36, y: totalsY, width: 304, height: 95), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: UIColor.darkGray])
+            (bankInfo as NSString).draw(in: CGRect(x: margin + 6, y: footerY + 18, width: 313, height: 82), withAttributes: [.font: UIFont.systemFont(ofSize: 6.8), .foregroundColor: blackInk])
+
+            let totalsX = margin + 335
+            let totalsW = contentW - 335
+            let totalsBox = CGRect(x: totalsX, y: footerY, width: totalsW, height: 105)
+            altRowBg.setFill()
+            UIBezierPath(rect: totalsBox).fill()
+            UIColor.black.setStroke()
+            let tStroke = UIBezierPath(rect: totalsBox)
+            tStroke.lineWidth = 0.6
+            tStroke.stroke()
+
+            ("Ara Toplam: \(AppFormatters.money(fatura.araToplam))" as NSString).draw(at: CGPoint(x: totalsX + 10, y: footerY + 12), withAttributes: [.font: UIFont.systemFont(ofSize: 8.5), .foregroundColor: blackInk])
+            ("İskonto: \(AppFormatters.money(fatura.iskontoToplami))" as NSString).draw(at: CGPoint(x: totalsX + 10, y: footerY + 30), withAttributes: [.font: UIFont.systemFont(ofSize: 8.5), .foregroundColor: blackInk])
+            ("KDV Toplamı: \(AppFormatters.money(fatura.kdvToplami))" as NSString).draw(at: CGPoint(x: totalsX + 10, y: footerY + 48), withAttributes: [.font: UIFont.systemFont(ofSize: 8.5), .foregroundColor: blackInk])
+            swissRed.setFill()
+            UIBezierPath(rect: CGRect(x: totalsX + 10, y: footerY + 67, width: totalsW - 20, height: 1)).fill()
+            ("GENEL TOPLAM:" as NSString).draw(at: CGPoint(x: totalsX + 10, y: footerY + 73), withAttributes: [.font: UIFont.systemFont(ofSize: 8, weight: .bold), .foregroundColor: mutedInk])
+            (AppFormatters.money(fatura.genelToplam) as NSString).draw(at: CGPoint(x: totalsX + 10, y: footerY + 86), withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .black), .foregroundColor: swissRed])
         }
-        
+
         return data
     }
     
@@ -3065,7 +3158,7 @@ public final class PDFService {
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) -> Data? {
         let pdfMetaData = [
-            kCGPDFContextCreator: "Ermay Muhasebe Mobil (QuestPDF Engine)",
+            kCGPDFContextCreator: "Ermay Muhasebe Mobil",
             kCGPDFContextAuthor: firma.firmaAdi,
             kCGPDFContextTitle: "\(detayli ? "Detaylı Cari Ekstresi" : "Cari Hesap Ekstresi") - \(cari.unvan)"
         ]
@@ -3287,7 +3380,7 @@ public final class PDFService {
             }
             
             // Footer
-            let footerText = "Ermay Muhasebe • QuestPDF Engine"
+            let footerText = "Ermay Muhasebe"
             let footerAttrs: [NSAttributedString.Key: Any] = [.font: fontSub, .foregroundColor: colorMuted]
             let footerSize = (footerText as NSString).size(withAttributes: footerAttrs)
             (footerText as NSString).draw(
