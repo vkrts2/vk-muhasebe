@@ -26,8 +26,13 @@ let package = Package(
                 .product(name: "KeychainAccess", package: "KeychainAccess")
             ],
             path: "Sources/ErmayMobil",
+            exclude: [
+                "Info.plist",
+                "Resources/Assets.xcassets",
+                "Resources/.gitkeep"
+            ],
             resources: [
-                .process("Resources")
+                .copy("Resources/vk_logo.png")
             ]
         ),
         .testTarget(

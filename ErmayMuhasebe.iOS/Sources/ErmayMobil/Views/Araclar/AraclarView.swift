@@ -1255,8 +1255,8 @@ public struct AraclarView: View {
         var list: [CariRiskRow] = []
         for c in dataStore.cariler.prefix(10) {
             var puan = 85.0
-            let borc = c.borc ?? 0.0
-            let alacak = c.alacak ?? 0.0
+            let borc = c.bakiyeTuru == "B" ? c.bakiye : (c.devirBorc ?? 0.0)
+            let alacak = c.bakiyeTuru == "A" ? c.bakiye : (c.devirAlacak ?? 0.0)
             if borc > alacak * 2.0 { puan -= 20.0 }
             if let limit = c.riskLimiti, limit > 0, c.signedBakiye > limit { puan -= 25.0 }
             let clamped = max(0.0, min(100.0, puan))

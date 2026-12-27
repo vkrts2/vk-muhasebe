@@ -1115,10 +1115,10 @@ public final class PDFService {
         let contentW = pageWidth - (margin * 2)
         let pageRect = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
 
-        let palette = SwissAuditPalette()
-        let swissRed = palette.accentRed
-        let blackInk = palette.textDark
-        let mutedInk = palette.textMuted
+        let palette = SwissAuditPalette.from(activeReportTheme)
+        let swissRed = palette.accent
+        let blackInk = palette.ink
+        let mutedInk = palette.inkMuted
         let headerBg = UIColor(red: 17/255, green: 24/255, blue: 39/255, alpha: 1.0)
         let altRowBg = UIColor(red: 248/255, green: 250/255, blue: 252/255, alpha: 1.0)
         let borderGray = UIColor(red: 203/255, green: 213/255, blue: 225/255, alpha: 1.0)
@@ -1200,7 +1200,7 @@ public final class PDFService {
             let custX = margin + boxW + boxGap + 6
             ("SAYIN / MÜŞTERİ" as NSString).draw(at: CGPoint(x: custX, y: y + 5), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5, weight: .bold), .foregroundColor: swissRed])
             ((fatura.cariUnvan ?? "Perakende Müşteri") as NSString).draw(in: CGRect(x: custX, y: y + 17, width: boxW - 12, height: 26), withAttributes: [.font: UIFont.systemFont(ofSize: 9, weight: .bold), .foregroundColor: blackInk])
-            let custMeta = "Ödeme Şekli: \(fatura.odemeSekli)\nDurum: \(fatura.durum)\nAçıklama: \(fatura.aciklama ?? "-")"
+            let custMeta = "Vade: \(fatura.vadeTarihi ?? "-")\nDurum: \(fatura.durum)\nAçıklama: \(fatura.aciklama ?? "-")"
             (custMeta as NSString).draw(in: CGRect(x: custX, y: y + 44, width: boxW - 12, height: 34), withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: mutedInk])
 
             y += boxH + 12

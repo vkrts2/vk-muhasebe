@@ -88,12 +88,15 @@ public final class NotificationManager: ObservableObject {
         async let faturalarTask: [Fatura]? = try? SupabaseService.shared.fetchFaturalar()
         async let ceklerTask: [Cek]? = try? SupabaseService.shared.fetch(from: "cekler")
         async let senetlerTask: [Senet]? = try? SupabaseService.shared.fetch(from: "senetler")
-        async let kasalarTask: [Kasa]? = try? SupabaseService.shared.fetch(from: "kasalar")
-        async let bankalarTask: [Banka]? = try? SupabaseService.shared.fetch(from: "bankalar")
+        async let kasalarTask: [KasaBanka]? = try? SupabaseService.shared.fetch(from: "kasalar")
+        async let bankalarTask: [BankaKart]? = try? SupabaseService.shared.fetch(from: "bankalar")
 
-        let cariler = (await carilerTask) ?? DataStore.shared.cariler
-        let stoklar = (await stoklarTask) ?? DataStore.shared.stoklar
-        let faturalar = (await faturalarTask) ?? DataStore.shared.faturalar
+        let fallbackData = await MainActor.run {
+            (DataStore.shared.cariler, DataStore.shared.stoklar, DataStore.shared.faturalar)
+        }
+        let cariler = (await carilerTask) ?? fallbackData.0
+        let stoklar = (await stoklarTask) ?? fallbackData.1
+        let faturalar = (await faturalarTask) ?? fallbackData.2
         let cekler = (await ceklerTask) ?? []
         let senetler = (await senetlerTask) ?? []
         let kasalar = (await kasalarTask) ?? []
@@ -227,7 +230,9 @@ public final class NotificationManager: ObservableObject {
                 ($0.faturaTuru.localizedCaseInsensitiveContains("satış") || $0.faturaTuru.localizedCaseInsensitiveContains("satis")) &&
                 $0.tarih.hasPrefix(isoToday)
             }.reduce(0.0) { $0 + $1.genelToplam }
-            let toplamKasaBanka = kasalar.reduce(0.0) { $0 + $1.bakiye } + bankalar.reduce(0.0) { $0 + $1.bakiye }
+            let kasaTop: Double = kasalar.reduce(0.0) { $0 + $1.bakiye }
+            let bankaTop: Double = bankalar.reduce(0.0) { $0 + $1.bakiye }
+            let toplamKasaBanka = kasaTop + bankaTop
             let ozetId = "auto-summary-gunluk-finans"
             updated.append(BildirimItem(
                 id: ozetId,
