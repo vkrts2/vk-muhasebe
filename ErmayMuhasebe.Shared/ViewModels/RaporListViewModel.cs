@@ -521,6 +521,59 @@ public abstract partial class RaporListViewModel : ViewModelBase
         }
     }
 
+    public async Task ExportReportWithChartsAsync(
+        string reportTitle,
+        DateTime? startDate = null,
+        DateTime? endDate = null,
+        string? periodLabel = null)
+    {
+        if (IsGenerating) return;
+        IsGenerating = true;
+        try
+        {
+            if (startDate.HasValue && endDate.HasValue)
+            {
+                var s = startDate.Value.Date;
+                var e = endDate.Value.Date;
+                if (e < s) (s, e) = (e, s);
+
+                SelectedDateFilter = "Custom";
+                StartDate = s;
+                EndDate = e;
+                DateRangeText = string.IsNullOrWhiteSpace(periodLabel)
+                    ? $"{s:dd.MM.yyyy} - {e:dd.MM.yyyy}"
+                    : $"{s:dd.MM.yyyy} - {e:dd.MM.yyyy} ({periodLabel})";
+            }
+            else
+            {
+                SelectedDateFilter = "All";
+            }
+
+            var item = GetAllReports().FirstOrDefault(r => string.Equals(r.Title, reportTitle, StringComparison.OrdinalIgnoreCase))
+                ?? new ReportItemViewModel(reportTitle, "Finans", "Money", reportTitle);
+            var (title, headers, rows) = await CalculateReportDataAsync(item);
+            var section = new ReportSection
+            {
+                Title = title,
+                Headers = headers,
+                Rows = rows,
+                NewPage = false
+            };
+            AttachChartData(section, item.Title, rows);
+            var pdfBytes = await _pdfService.GenerateConsolidatedReportPdfBytesAsync(title, new List<ReportSection> { section });
+            string safeFileName = title.Replace(" ", "_").Replace("/", "_").Replace("\\", "_").Replace(":", "") + ".pdf";
+            await HandleFileOpenAsync(pdfBytes, safeFileName);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Hata: {ex.Message}";
+        }
+        finally
+        {
+            IsGenerating = false;
+        }
+    }
+
     protected abstract Task HandleFileOpenAsync(byte[] content, string fileName);
     protected abstract Task HandleFilePrintAsync(byte[] content, string fileName);
 

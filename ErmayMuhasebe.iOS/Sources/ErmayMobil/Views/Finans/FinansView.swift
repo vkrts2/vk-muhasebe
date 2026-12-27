@@ -42,6 +42,12 @@ public struct FinansView: View {
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
     @State private var isGeneratingPDF: Bool = false
     
+    // Dönem Filtresi (Masaüstü FinansDashboardViewModel Birebir)
+    @State private var activePeriodFilter: String = "Aylık"
+    @State private var filterStartDate: Date = Calendar.current.date(byAdding: .day, value: -30, to: ReportCalculationService.shared.alignDateToActiveYear(Date())) ?? Date()
+    @State private var filterEndDate: Date = ReportCalculationService.shared.alignDateToActiveYear(Date())
+    @State private var isFilterUpdating: Bool = false
+    
     // Yeni Kasa Form
     @State private var yeniKasaAdi: String = ""
     @State private var yeniKasaDoviz: String = "TRY"
@@ -103,32 +109,86 @@ public struct FinansView: View {
             .reduce(0.0) { $0 + $1.tutar }
     }
     
+    private func applyPeriodFilter(_ period: String) {
+        isFilterUpdating = true
+        activePeriodFilter = period
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: ReportCalculationService.shared.alignDateToActiveYear(Date()))
+        switch period {
+        case "Haftalık":
+            filterStartDate = cal.date(byAdding: .day, value: -7, to: today) ?? today
+            filterEndDate = today
+        case "Aylık":
+            filterStartDate = cal.date(byAdding: .day, value: -30, to: today) ?? today
+            filterEndDate = today
+        case "6 Aylık":
+            filterStartDate = cal.date(byAdding: .month, value: -6, to: today) ?? today
+            filterEndDate = today
+        case "Yıllık":
+            filterStartDate = cal.date(byAdding: .year, value: -1, to: today) ?? today
+            filterEndDate = today
+        default:
+            break
+        }
+        DispatchQueue.main.async {
+            isFilterUpdating = false
+        }
+    }
+    
+    private func isInSelectedPeriod(_ rawDate: String?) -> Bool {
+        guard let raw = rawDate?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+              let parsed = AppFormatters.parseDate(String(raw.prefix(10))) ?? AppFormatters.parseDate(raw) else {
+            return false
+        }
+        let cal = Calendar.current
+        let day = cal.startOfDay(for: parsed)
+        let s = cal.startOfDay(for: min(filterStartDate, filterEndDate))
+        let e = cal.startOfDay(for: max(filterStartDate, filterEndDate))
+        return day >= s && day <= e
+    }
+    
+    private var periodKasaHareketler: [KasaHareket] {
+        kasaHareketler.filter { isInSelectedPeriod($0.tarih) }
+    }
+    private var periodKKIslemler: [KrediKartiIslem] {
+        kkIslemler.filter { isInSelectedPeriod($0.tarih) }
+    }
+    private var periodEftIslemler: [EftIslem] {
+        eftIslemler.filter { isInSelectedPeriod($0.tarih) }
+    }
+    private var periodCekler: [Cek] {
+        cekler.filter { isInSelectedPeriod($0.vadeTarihi) }
+    }
+    private var periodFaturalar: [Fatura] {
+        faturalar.filter { isInSelectedPeriod($0.tarih) }
+    }
+
     private var kendiNakitTahsilat: Double {
-        kasaHareketler.filter { $0.yonlendirilenCariId == nil }.reduce(0.0) { $0 + $1.giren }
+        periodKasaHareketler.filter { $0.yonlendirilenCariId == nil }.reduce(0.0) { $0 + $1.giren }
     }
     private var yonlendirilenNakit: Double {
-        kasaHareketler.filter { $0.yonlendirilenCariId != nil && $0.giren > 0 }.reduce(0.0) { $0 + $1.giren }
+        periodKasaHareketler.filter { $0.yonlendirilenCariId != nil && $0.giren > 0 }.reduce(0.0) { $0 + $1.giren }
     }
     private var kendiKKTahsilat: Double {
-        kkIslemler.filter { $0.yonlendirilenCariId == nil }.reduce(0.0) { $0 + $1.tutar }
+        periodKKIslemler.filter { $0.yonlendirilenCariId == nil }.reduce(0.0) { $0 + $1.tutar }
     }
     private var yonlendirilenKK: Double {
-        kkIslemler.filter { $0.yonlendirilenCariId != nil }.reduce(0.0) { $0 + $1.tutar }
+        periodKKIslemler.filter { $0.yonlendirilenCariId != nil }.reduce(0.0) { $0 + $1.tutar }
     }
     private var kendiEftTahsilat: Double {
-        eftIslemler.filter { $0.yonlendirilenCariId == nil }.reduce(0.0) { $0 + $1.tutar }
+        periodEftIslemler.filter { $0.yonlendirilenCariId == nil }.reduce(0.0) { $0 + $1.tutar }
     }
     private var yonlendirilenEft: Double {
-        eftIslemler.filter { $0.yonlendirilenCariId != nil }.reduce(0.0) { $0 + $1.tutar }
+        periodEftIslemler.filter { $0.yonlendirilenCariId != nil }.reduce(0.0) { $0 + $1.tutar }
     }
     private var kendiCekTahsilat: Double {
-        cekler.filter {
+        periodCekler.filter {
             !$0.durum.localizedCaseInsensitiveContains("ciro") &&
             !$0.durum.localizedCaseInsensitiveContains("tedarik")
         }.reduce(0.0) { $0 + $1.tutar }
     }
     private var yonlendirilenCek: Double {
-        cekler.filter {
+        periodCekler.filter {
             $0.durum.localizedCaseInsensitiveContains("ciro") ||
             $0.durum.localizedCaseInsensitiveContains("tedarik")
         }.reduce(0.0) { $0 + $1.tutar }
@@ -144,18 +204,18 @@ public struct FinansView: View {
         kendiKasamizdaKalanToplam + yonlendirilenTedarikciToplam
     }
     private var tedarikciOdemeToplam: Double {
-        kasaHareketler.reduce(0.0) { $0 + $1.cikan } + yonlendirilenTedarikciToplam
+        periodKasaHareketler.reduce(0.0) { $0 + $1.cikan } + yonlendirilenTedarikciToplam
     }
     private var netBakiye: Double {
         musteriTahsilatToplam - tedarikciOdemeToplam
     }
     
     private var toplamSatisCirosu: Double {
-        faturalar.filter { $0.faturaTuru.localizedCaseInsensitiveContains("satış") || $0.faturaTuru.localizedCaseInsensitiveContains("satis") }
+        periodFaturalar.filter { $0.faturaTuru.localizedCaseInsensitiveContains("satış") || $0.faturaTuru.localizedCaseInsensitiveContains("satis") }
             .reduce(0.0) { $0 + $1.genelToplam }
     }
     private var toplamAlisTutari: Double {
-        faturalar.filter { $0.faturaTuru.localizedCaseInsensitiveContains("alış") || $0.faturaTuru.localizedCaseInsensitiveContains("alis") }
+        periodFaturalar.filter { $0.faturaTuru.localizedCaseInsensitiveContains("alış") || $0.faturaTuru.localizedCaseInsensitiveContains("alis") }
             .reduce(0.0) { $0 + $1.genelToplam }
     }
     private var kalanAlisBorcu: Double {
@@ -296,7 +356,67 @@ public struct FinansView: View {
                     }
                     .padding(.horizontal, 16)
                 }
-                .padding(.bottom, 12)
+                .padding(.bottom, 10)
+                
+                // Dönem Filtresi Barı (Masaüstü FinansDashboardView Birebir)
+                VStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "calendar.badge.clock")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(Color(hex: "3B82F6"))
+                            ForEach(["Haftalık", "Aylık", "6 Aylık", "Yıllık", "Özel"], id: \.self) { period in
+                                let isSel = activePeriodFilter == period
+                                Button {
+                                    applyPeriodFilter(period)
+                                    HardwareService.shared.hapticSelection()
+                                } label: {
+                                    Text(period)
+                                        .font(.system(size: 11, weight: isSel ? .bold : .medium))
+                                        .foregroundColor(isSel ? .white : Color(hex: "9CA3AF"))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(isSel ? Color(hex: "2563EB") : Color.white.opacity(0.06))
+                                        .cornerRadius(8)
+                                }
+                            }
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            Text("Başlangıç:")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(Color(hex: "9CA3AF"))
+                            DatePicker("", selection: $filterStartDate, displayedComponents: .date)
+                                .labelsHidden()
+                                .scaleEffect(0.85)
+                                .frame(height: 26)
+                        }
+                        Spacer()
+                        HStack(spacing: 4) {
+                            Text("Bitiş:")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(Color(hex: "9CA3AF"))
+                            DatePicker("", selection: $filterEndDate, displayedComponents: .date)
+                                .labelsHidden()
+                                .scaleEffect(0.85)
+                                .frame(height: 26)
+                        }
+                    }
+                    .onChange(of: filterStartDate) { _ in
+                        if !isFilterUpdating { activePeriodFilter = "Özel" }
+                    }
+                    .onChange(of: filterEndDate) { _ in
+                        if !isFilterUpdating { activePeriodFilter = "Özel" }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.white.opacity(0.04))
+                .cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
                 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 16) {
@@ -1462,7 +1582,14 @@ public struct FinansView: View {
             case "havale": reportTitle = "Havale / EFT Detay Raporu"
             default: reportTitle = "Aylık Tahsilat ve Ödeme Analizi"
             }
-            let data = await ReportCalculationService.shared.generateDesktopReportPDF(for: reportTitle, filter: "All")
+            let sDate = min(filterStartDate, filterEndDate)
+            let eDate = max(filterStartDate, filterEndDate)
+            let data = await ReportCalculationService.shared.generateDesktopReportPDF(
+                for: reportTitle,
+                filter: "Özel",
+                customStart: sDate,
+                customEnd: eDate
+            )
             isGeneratingPDF = false
             pdfPreviewItem = PDFPreviewItem(
                 title: reportTitle,

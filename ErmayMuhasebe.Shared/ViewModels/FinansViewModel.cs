@@ -109,96 +109,30 @@ public partial class FinansViewModel : ViewModelBase
     {
         try
         {
-            var pdfService = _serviceProvider.GetRequiredService<IPdfService>();
-            var fileService = _serviceProvider.GetRequiredService<IFileService>();
-
-            string title;
-            string subtitle;
-            string[] headers;
-            List<string[]> rows;
-
+            string reportTitle;
             if (ReferenceEquals(CurrentFinansPage, NakitViewModel) || CurrentFinansPage is KasaDetayViewModel)
-            {
-                title = "NAKİT İŞLEM DETAY RAPORU";
-                var hareketler = (await _uow.Kasalar.GetAllHareketlerAsync()).Where(x => !x.IsDeleted).OrderByDescending(x => x.Tarih).Take(200).ToList();
-                subtitle = $"Toplam {hareketler.Count} kasa hareketi";
-                headers = new[] { "Tarih", "İşlem Türü", "Cari / Muhatap", "Açıklama", "Tutar" };
-                rows = hareketler.Select(h => new[]
-                {
-                    h.Tarih.ToString("dd.MM.yyyy"),
-                    h.IslemTuru ?? "-",
-                    h.CariUnvan ?? "Peşin İşlem",
-                    h.Aciklama ?? "-",
-                    $"{h.Tutar:N2} ₺"
-                }).ToList();
-            }
+                reportTitle = "Nakit İşlem Detay Raporu";
             else if (ReferenceEquals(CurrentFinansPage, CekViewModel))
-            {
-                title = "ÇEK DETAY RAPORU";
-                var cekler = (await _uow.Cekler.GetAllAsync()).Where(x => !x.IsDeleted).OrderBy(x => x.VadeTarihi).ToList();
-                subtitle = $"Toplam {cekler.Count} çek kaydı";
-                headers = new[] { "Vade", "Cari / Borçlu", "Banka", "Durum", "Tutar" };
-                rows = cekler.Select(c => new[]
-                {
-                    c.VadeTarihi.ToString("dd.MM.yyyy"),
-                    c.CariUnvan ?? "-",
-                    c.Banka ?? "-",
-                    c.Durum ?? "-",
-                    $"{c.Tutar:N2} ₺"
-                }).ToList();
-            }
+                reportTitle = "Çek Detay Raporu";
             else if (ReferenceEquals(CurrentFinansPage, KrediKartiViewModel))
-            {
-                title = "KREDİ KARTI DETAY RAPORU";
-                var kk = (await _uow.KrediKartlari.GetAllAsync()).Where(x => !x.IsDeleted).OrderByDescending(x => x.Tarih).Take(200).ToList();
-                subtitle = $"Toplam {kk.Count} kredi kartı işlemi";
-                headers = new[] { "Tarih", "Müşteri", "Banka", "Durum", "Tutar" };
-                rows = kk.Select(k => new[]
-                {
-                    k.Tarih.ToString("dd.MM.yyyy"),
-                    k.MusteriUnvan ?? "-",
-                    k.Banka ?? "-",
-                    k.Durum ?? "-",
-                    $"{k.Tutar:N2} ₺"
-                }).ToList();
-            }
+                reportTitle = "Kredi Kartı Detay Raporu";
             else if (ReferenceEquals(CurrentFinansPage, EFTViewModel))
-            {
-                title = "HAVALE / EFT DETAY RAPORU";
-                var eft = (await _uow.EftIslemleri.GetAllAsync()).Where(x => !x.IsDeleted).OrderByDescending(x => x.Tarih).Take(200).ToList();
-                subtitle = $"Toplam {eft.Count} havale/EFT işlemi";
-                headers = new[] { "Tarih", "Müşteri", "Banka", "Dekont No", "Tutar" };
-                rows = eft.Select(e => new[]
-                {
-                    e.Tarih.ToString("dd.MM.yyyy"),
-                    e.MusteriUnvan ?? "-",
-                    e.Banka ?? "-",
-                    e.DekontNo ?? "-",
-                    $"{e.Tutar:N2} ₺"
-                }).ToList();
-            }
+                reportTitle = "Havale / EFT Detay Raporu";
             else
+                reportTitle = "Aylık Tahsilat ve Ödeme Analizi";
+
+            DateTime? startDate = null;
+            DateTime? endDate = null;
+            string? periodLabel = null;
+            if (DashboardViewModel is FinansDashboardViewModel dash)
             {
-                title = "FİNANSAL ÖZET RAPORU";
-                var kasaHareketler = (await _uow.Kasalar.GetAllHareketlerAsync()).Where(x => !x.IsDeleted).ToList();
-                var bankalar = (await _uow.Bankalar.GetAllAsync()).Where(x => !x.IsDeleted).ToList();
-                decimal netKasa = kasaHareketler.Sum(k =>
-                    (k.IslemTuru ?? "").Contains("Tahsilat", StringComparison.OrdinalIgnoreCase) ||
-                    (k.IslemTuru ?? "").Contains("Giriş", StringComparison.OrdinalIgnoreCase) ||
-                    (k.IslemTuru ?? "").Contains("Giris", StringComparison.OrdinalIgnoreCase)
-                        ? k.Tutar
-                        : -k.Tutar);
-                subtitle = $"Net Kasa Akışı: {netKasa:N2} ₺ | Banka: {bankalar.Sum(b => b.Bakiye):N2} ₺";
-                headers = new[] { "Tür", "Hesap / İşlem", "Döviz", "Tutar / Bakiye" };
-                rows = new List<string[]>
-                {
-                    new[] { "Kasa", $"Toplam Kasa Hareketi ({kasaHareketler.Count} kayıt)", "TRY", $"{netKasa:N2} ₺" }
-                };
-                rows.AddRange(bankalar.Select(b => new[] { "Banka", b.BankaAdi ?? "-", b.DovizTuru ?? "TRY", $"{b.Bakiye:N2} ₺" }));
+                startDate = dash.FilterStartDate;
+                endDate = dash.FilterEndDate;
+                periodLabel = dash.ActivePeriodFilter;
             }
 
-            var pdfBytes = await pdfService.GenerateGenericTablePdfBytesAsync(title, headers, rows, subtitle);
-            await fileService.SaveAndOpenFileAsync($"Finans_{DateTime.Now:yyyyMMdd_HHmm}.pdf", pdfBytes, "application/pdf");
+            var raporVm = _serviceProvider.GetRequiredService<RaporListViewModel>();
+            await raporVm.ExportReportWithChartsAsync(reportTitle, startDate, endDate, periodLabel);
         }
         catch (Exception ex)
         {
