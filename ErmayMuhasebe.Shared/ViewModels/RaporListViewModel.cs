@@ -552,16 +552,35 @@ public abstract partial class RaporListViewModel : ViewModelBase
             var item = GetAllReports().FirstOrDefault(r => string.Equals(r.Title, reportTitle, StringComparison.OrdinalIgnoreCase))
                 ?? new ReportItemViewModel(reportTitle, "Finans", "Money", reportTitle);
             var (title, headers, rows) = await CalculateReportDataAsync(item);
+
+            string pdfTitle = title;
+            if (startDate.HasValue && endDate.HasValue && StartDate.HasValue && EndDate.HasValue)
+            {
+                string rangeText = $"{StartDate.Value:dd.MM.yyyy} - {EndDate.Value:dd.MM.yyyy}";
+                string periodPrefix = string.IsNullOrWhiteSpace(periodLabel) ? "" : $"{periodLabel}: ";
+                pdfTitle = $"{title} ({periodPrefix}{rangeText})";
+            }
+
+            if (rows.Count == 0 && headers.Length > 0)
+            {
+                var emptyRow = new string[headers.Length];
+                Array.Fill(emptyRow, "-");
+                emptyRow[0] = StartDate.HasValue && EndDate.HasValue
+                    ? $"Kayıt yok ({StartDate.Value:dd.MM.yyyy} - {EndDate.Value:dd.MM.yyyy})"
+                    : "Kayıt bulunamadı";
+                rows.Add(emptyRow);
+            }
+
             var section = new ReportSection
             {
-                Title = title,
+                Title = pdfTitle,
                 Headers = headers,
                 Rows = rows,
                 NewPage = false
             };
             AttachChartData(section, item.Title, rows);
-            var pdfBytes = await _pdfService.GenerateConsolidatedReportPdfBytesAsync(title, new List<ReportSection> { section });
-            string safeFileName = title.Replace(" ", "_").Replace("/", "_").Replace("\\", "_").Replace(":", "") + ".pdf";
+            var pdfBytes = await _pdfService.GenerateConsolidatedReportPdfBytesAsync(pdfTitle, new List<ReportSection> { section });
+            string safeFileName = pdfTitle.Replace(" ", "_").Replace("/", "_").Replace("\\", "_").Replace(":", "") + ".pdf";
             await HandleFileOpenAsync(pdfBytes, safeFileName);
         }
         catch (Exception ex)
