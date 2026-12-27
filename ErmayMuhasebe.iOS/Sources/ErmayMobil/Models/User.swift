@@ -42,6 +42,35 @@ public struct FirmaProfili: Codable {
     public var logoData: String? // Base64
     public var cloudPdfApiUrl: String?
     public var cloudPdfApiKey: String?
+
+    // Per-module logo visibility flags (Desktop settings_json parity)
+    public var logoFatura: Bool = true
+    public var logoTeklif: Bool = true
+    public var logoSiparis: Bool = true
+    public var logoEkstre: Bool = true
+    public var logoRaporlar: Bool = true
+    public var logoTahsilat: Bool = true
+    public var logoOdeme: Bool = true
+    public var logoAcilisBakiye: Bool = true
+
+    // Page size & orientation settings (Desktop settings_json parity)
+    public var faturaSize: String = "A4"
+    public var faturaOrientation: String = "Dikey"
+    public var siparisSize: String = "A5"
+    public var siparisOrientation: String = "Dikey"
+    public var teklifSize: String = "A4"
+    public var teklifOrientation: String = "Dikey"
+    public var ekstreSize: String = "A4"
+    public var ekstreOrientation: String = "Dikey"
+    public var raporSize: String = "A4"
+    public var raporOrientation: String = "Dikey"
+    public var tahsilatSize: String = "A5"
+    public var tahsilatOrientation: String = "Dikey"
+    public var odemeSize: String = "A5"
+    public var odemeOrientation: String = "Dikey"
+    public var acilisBakiyeSize: String = "A5"
+    public var acilisBakiyeOrientation: String = "Dikey"
+    public var themeColor: String? = nil
     
     enum CodingKeys: String, CodingKey {
         case id
@@ -75,7 +104,32 @@ public struct FirmaProfili: Codable {
         sehir: String? = nil,
         logoData: String? = nil,
         cloudPdfApiUrl: String? = nil,
-        cloudPdfApiKey: String? = nil
+        cloudPdfApiKey: String? = nil,
+        logoFatura: Bool = true,
+        logoTeklif: Bool = true,
+        logoSiparis: Bool = true,
+        logoEkstre: Bool = true,
+        logoRaporlar: Bool = true,
+        logoTahsilat: Bool = true,
+        logoOdeme: Bool = true,
+        logoAcilisBakiye: Bool = true,
+        faturaSize: String = "A4",
+        faturaOrientation: String = "Dikey",
+        siparisSize: String = "A5",
+        siparisOrientation: String = "Dikey",
+        teklifSize: String = "A4",
+        teklifOrientation: String = "Dikey",
+        ekstreSize: String = "A4",
+        ekstreOrientation: String = "Dikey",
+        raporSize: String = "A4",
+        raporOrientation: String = "Dikey",
+        tahsilatSize: String = "A5",
+        tahsilatOrientation: String = "Dikey",
+        odemeSize: String = "A5",
+        odemeOrientation: String = "Dikey",
+        acilisBakiyeSize: String = "A5",
+        acilisBakiyeOrientation: String = "Dikey",
+        themeColor: String? = nil
     ) {
         self.id = id
         self.firmaAdi = firmaAdi
@@ -90,6 +144,31 @@ public struct FirmaProfili: Codable {
         self.logoData = logoData
         self.cloudPdfApiUrl = cloudPdfApiUrl
         self.cloudPdfApiKey = cloudPdfApiKey
+        self.logoFatura = logoFatura
+        self.logoTeklif = logoTeklif
+        self.logoSiparis = logoSiparis
+        self.logoEkstre = logoEkstre
+        self.logoRaporlar = logoRaporlar
+        self.logoTahsilat = logoTahsilat
+        self.logoOdeme = logoOdeme
+        self.logoAcilisBakiye = logoAcilisBakiye
+        self.faturaSize = faturaSize
+        self.faturaOrientation = faturaOrientation
+        self.siparisSize = siparisSize
+        self.siparisOrientation = siparisOrientation
+        self.teklifSize = teklifSize
+        self.teklifOrientation = teklifOrientation
+        self.ekstreSize = ekstreSize
+        self.ekstreOrientation = ekstreOrientation
+        self.raporSize = raporSize
+        self.raporOrientation = raporOrientation
+        self.tahsilatSize = tahsilatSize
+        self.tahsilatOrientation = tahsilatOrientation
+        self.odemeSize = odemeSize
+        self.odemeOrientation = odemeOrientation
+        self.acilisBakiyeSize = acilisBakiyeSize
+        self.acilisBakiyeOrientation = acilisBakiyeOrientation
+        self.themeColor = themeColor
     }
     
     public init(from decoder: Decoder) throws {
@@ -120,6 +199,33 @@ public struct FirmaProfili: Codable {
             from: settingsDict,
             keys: ["CloudPdfApiKey", "cloud_pdf_api_key", "cloudPdfApiKey"]
         )
+
+        self.logoFatura = Self.extractSettingsBool(from: settingsDict, keys: ["LogoFatura", "logo_fatura", "logoFatura"], defaultValue: true)
+        self.logoTeklif = Self.extractSettingsBool(from: settingsDict, keys: ["LogoTeklif", "logo_teklif", "logoTeklif"], defaultValue: true)
+        self.logoSiparis = Self.extractSettingsBool(from: settingsDict, keys: ["LogoSiparis", "logo_siparis", "logoSiparis"], defaultValue: true)
+        self.logoEkstre = Self.extractSettingsBool(from: settingsDict, keys: ["LogoEkstre", "logo_ekstre", "logoEkstre"], defaultValue: true)
+        self.logoRaporlar = Self.extractSettingsBool(from: settingsDict, keys: ["LogoRaporlar", "logo_raporlar", "logoRaporlar"], defaultValue: true)
+        self.logoTahsilat = Self.extractSettingsBool(from: settingsDict, keys: ["LogoTahsilat", "logo_tahsilat", "logoTahsilat"], defaultValue: true)
+        self.logoOdeme = Self.extractSettingsBool(from: settingsDict, keys: ["LogoOdeme", "logo_odeme", "logoOdeme"], defaultValue: true)
+        self.logoAcilisBakiye = Self.extractSettingsBool(from: settingsDict, keys: ["LogoAcilisBakiye", "logo_acilis_bakiye", "logoAcilisBakiye"], defaultValue: true)
+
+        self.faturaSize = Self.extractSettingsString(from: settingsDict, keys: ["FaturaSize", "fatura_size", "faturaSize"]) ?? "A4"
+        self.faturaOrientation = Self.extractSettingsString(from: settingsDict, keys: ["FaturaOrientation", "fatura_orientation", "faturaOrientation"]) ?? "Dikey"
+        self.siparisSize = Self.extractSettingsString(from: settingsDict, keys: ["SiparisSize", "siparis_size", "siparisSize"]) ?? "A5"
+        self.siparisOrientation = Self.extractSettingsString(from: settingsDict, keys: ["SiparisOrientation", "siparis_orientation", "siparisOrientation"]) ?? "Dikey"
+        self.teklifSize = Self.extractSettingsString(from: settingsDict, keys: ["TeklifSize", "teklif_size", "teklifSize"]) ?? "A4"
+        self.teklifOrientation = Self.extractSettingsString(from: settingsDict, keys: ["TeklifOrientation", "teklif_orientation", "teklifOrientation"]) ?? "Dikey"
+        self.ekstreSize = Self.extractSettingsString(from: settingsDict, keys: ["EkstreSize", "ekstre_size", "ekstreSize"]) ?? "A4"
+        self.ekstreOrientation = Self.extractSettingsString(from: settingsDict, keys: ["EkstreOrientation", "ekstre_orientation", "ekstreOrientation"]) ?? "Dikey"
+        self.raporSize = Self.extractSettingsString(from: settingsDict, keys: ["RaporSize", "rapor_size", "raporSize"]) ?? "A4"
+        self.raporOrientation = Self.extractSettingsString(from: settingsDict, keys: ["RaporOrientation", "rapor_orientation", "raporOrientation"]) ?? "Dikey"
+        self.tahsilatSize = Self.extractSettingsString(from: settingsDict, keys: ["TahsilatSize", "tahsilat_size", "tahsilatSize"]) ?? "A5"
+        self.tahsilatOrientation = Self.extractSettingsString(from: settingsDict, keys: ["TahsilatOrientation", "tahsilat_orientation", "tahsilatOrientation"]) ?? "Dikey"
+        self.odemeSize = Self.extractSettingsString(from: settingsDict, keys: ["OdemeSize", "odeme_size", "odemeSize"]) ?? "A5"
+        self.odemeOrientation = Self.extractSettingsString(from: settingsDict, keys: ["OdemeOrientation", "odeme_orientation", "odemeOrientation"]) ?? "Dikey"
+        self.acilisBakiyeSize = Self.extractSettingsString(from: settingsDict, keys: ["AcilisBakiyeSize", "acilis_bakiye_size", "acilisBakiyeSize"]) ?? "A5"
+        self.acilisBakiyeOrientation = Self.extractSettingsString(from: settingsDict, keys: ["AcilisBakiyeOrientation", "acilis_bakiye_orientation", "acilisBakiyeOrientation"]) ?? "Dikey"
+        self.themeColor = Self.extractSettingsString(from: settingsDict, keys: ["ThemeColor", "theme_color", "themeColor", "ActiveReportTheme", "active_report_theme"])
     }
 
     private static func nonEmptyString(_ raw: String?) -> String? {
@@ -129,39 +235,60 @@ public struct FirmaProfili: Codable {
         return trimmed
     }
 
-    private static func decodeSettingsDictionary(from container: KeyedDecodingContainer<CodingKeys>) -> [String: Any]? {
+    private static func decodeSettingsDictionary(from container: KeyedDecodingContainer<CodingKeys>) -> [String: SettingsJSONValue]? {
         if let rawStr = try? container.decode(String.self, forKey: .settingsJson),
            let data = rawStr.data(using: .utf8),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            return obj
+           let dict = try? JSONDecoder().decode([String: SettingsJSONValue].self, from: data) {
+            return dict
         }
         if let anyVal = try? container.decode(SettingsJSONValue.self, forKey: .settingsJson),
-           let dict = anyVal.rawObject as? [String: Any] {
+           case .object(let dict) = anyVal {
             return dict
         }
         return nil
     }
 
-    private static func extractSettingsString(from dict: [String: Any]?, keys: [String]) -> String? {
+    private static func extractSettingsValue(from dict: [String: SettingsJSONValue]?, keys: [String]) -> SettingsJSONValue? {
         guard let dict else { return nil }
         for key in keys {
-            if let str = dict[key] as? String, let clean = nonEmptyString(str) {
-                return clean
-            }
+            if let v = dict[key] { return v }
         }
         let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
         for key in keys {
-            if let str = lowerMap[key.lowercased()] as? String, let clean = nonEmptyString(str) {
-                return clean
-            }
+            if let v = lowerMap[key.lowercased()] { return v }
         }
         return nil
     }
 
-    private static func extractSettingsLogo(from dict: [String: Any]?) -> String? {
+    private static func extractSettingsString(from dict: [String: SettingsJSONValue]?, keys: [String]) -> String? {
+        guard let val = extractSettingsValue(from: dict, keys: keys) else { return nil }
+        if case .string(let str) = val {
+            return nonEmptyString(str)
+        }
+        return nil
+    }
+
+    private static func extractSettingsBool(from dict: [String: SettingsJSONValue]?, keys: [String], defaultValue: Bool) -> Bool {
+        guard let val = extractSettingsValue(from: dict, keys: keys) else { return defaultValue }
+        switch val {
+        case .bool(let b):
+            return b
+        case .number(let n):
+            return n != 0
+        case .string(let s):
+            let low = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if low == "true" || low == "1" || low == "evet" { return true }
+            if low == "false" || low == "0" || low == "hayır" || low == "hayir" { return false }
+            return defaultValue
+        default:
+            return defaultValue
+        }
+    }
+
+    private static func extractSettingsLogo(from dict: [String: SettingsJSONValue]?) -> String? {
         guard let raw = extractSettingsString(
             from: dict,
-            keys: ["LogoRaporlar", "logo_base64", "LogoBase64", "logoBase64", "LogoData", "logo_data"]
+            keys: ["LogoBase64", "logo_base64", "logoBase64", "LogoData", "logo_data"]
         ) else {
             return nil
         }
@@ -183,23 +310,6 @@ public struct FirmaProfili: Codable {
         case number(Double)
         case bool(Bool)
         case null
-
-        var rawObject: Any {
-            switch self {
-            case .object(let dict):
-                return dict.mapValues { $0.rawObject }
-            case .array(let arr):
-                return arr.map { $0.rawObject }
-            case .string(let s):
-                return s
-            case .number(let n):
-                return n
-            case .bool(let b):
-                return b
-            case .null:
-                return NSNull()
-            }
-        }
 
         init(from decoder: Decoder) throws {
             let single = try decoder.singleValueContainer()

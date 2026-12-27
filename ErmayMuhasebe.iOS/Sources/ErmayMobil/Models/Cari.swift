@@ -61,12 +61,47 @@ public struct CariKart: Identifiable, Codable, Hashable {
     public var cariTipi: String {
         cariTuru ?? grup ?? "Müşteri"
     }
+
+    private static func isDefaultMusteriGroup(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trLower = trimmed.lowercased(with: Locale(identifier: "tr_TR"))
+        let enLower = trimmed.lowercased()
+        return trLower == "müşteri" || enLower == "musteri" || enLower == "müşteri"
+    }
+
+    private var normalizedGroupSearchText: String {
+        let raw = "\(grup ?? "") \(cariTuru ?? "")"
+        return "\(raw.lowercased(with: Locale(identifier: "tr_TR"))) \(raw.lowercased())"
+    }
+
+    public var isTedarikci: Bool {
+        let combined = normalizedGroupSearchText
+        return combined.contains("tedarik") ||
+               combined.contains("satıcı") ||
+               combined.contains("satici")
+    }
+
+    public var isMusteri: Bool {
+        let combined = normalizedGroupSearchText
+        return combined.contains("müşteri") ||
+               combined.contains("musteri") ||
+               combined.contains("alıcı") ||
+               combined.contains("alici")
+    }
+
+    public var normalizedGroupRank: Int {
+        if isMusteri && !isTedarikci { return 0 }
+        if isTedarikci && !isMusteri { return 1 }
+        return 2
+    }
     
     enum CodingKeys: String, CodingKey {
         case id
         case cariKodu = "cari_kodu"
         case kod
         case unvan
+        case cariTipi = "cari_tipi"
+        case tur
         case cariTuru = "cari_turu"
         case yetkiliKisi = "yetkili_kisi"
         case yetkili
@@ -115,7 +150,7 @@ public struct CariKart: Identifiable, Codable, Hashable {
         unvan: String,
         cariTuru: String? = "Müşteri",
         yetkili: String? = nil,
-        grup: String? = "Müşteri",
+        grup: String? = nil,
         vergiDairesi: String? = nil,
         vergiNo: String? = nil,
         tcKimlikNo: String? = nil,
@@ -149,9 +184,16 @@ public struct CariKart: Identifiable, Codable, Hashable {
         self.id = id
         self.cariKodu = cariKodu
         self.unvan = unvan
-        self.cariTuru = cariTuru
+        let initCandidates = [cariTuru, grup].compactMap { val -> String? in
+            let trimmed = val?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        let resolvedInitGroup = initCandidates.first(where: {
+            !Self.isDefaultMusteriGroup($0)
+        }) ?? initCandidates.first ?? "Müşteri"
+        self.cariTuru = resolvedInitGroup
         self.yetkili = yetkili
-        self.grup = grup
+        self.grup = resolvedInitGroup
         self.vergiDairesi = vergiDairesi
         self.vergiNo = vergiNo
         self.tcKimlikNo = tcKimlikNo
@@ -202,9 +244,20 @@ public struct CariKart: Identifiable, Codable, Hashable {
         // cari_kodu or kod
         self.cariKodu = (try? c.decode(String.self, forKey: .cariKodu)) ?? (try? c.decode(String.self, forKey: .kod))
         
-        self.cariTuru = (try? c.decode(String.self, forKey: .cariTuru)) ?? (try? c.decode(String.self, forKey: .grup)) ?? "Müşteri"
+        let turValue = (try? c.decodeIfPresent(String.self, forKey: .tur))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cariTipiValue = (try? c.decodeIfPresent(String.self, forKey: .cariTipi))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cariTuruValue = (try? c.decodeIfPresent(String.self, forKey: .cariTuru))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let grupValue = (try? c.decodeIfPresent(String.self, forKey: .grup))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let groupCandidates = [turValue, cariTipiValue, cariTuruValue, grupValue].compactMap { val -> String? in
+            guard let v = val, !v.isEmpty else { return nil }
+            return v
+        }
+        let resolvedGroup = groupCandidates.first(where: {
+            !Self.isDefaultMusteriGroup($0)
+        }) ?? groupCandidates.first ?? "Müşteri"
+        self.cariTuru = resolvedGroup
         self.yetkili = (try? c.decode(String.self, forKey: .yetkiliKisi)) ?? (try? c.decode(String.self, forKey: .yetkili))
-        self.grup = (try? c.decode(String.self, forKey: .grup)) ?? self.cariTuru ?? "Müşteri"
+        self.grup = resolvedGroup
         self.vergiDairesi = try? c.decode(String.self, forKey: .vergiDairesi)
         self.vergiNo = try? c.decode(String.self, forKey: .vergiNo)
         self.tcKimlikNo = try? c.decode(String.self, forKey: .tcKimlikNo)
@@ -292,7 +345,17 @@ public struct CariKart: Identifiable, Codable, Hashable {
         try container.encodeIfPresent(cariKodu, forKey: .cariKodu)
         try container.encodeIfPresent(cariKodu, forKey: .kod)
         try container.encode(unvan, forKey: .unvan)
-        try container.encode(grup ?? cariTuru ?? "Müşteri", forKey: .grup)
+        let encodeCandidates = [cariTuru, grup].compactMap { val -> String? in
+            let trimmed = val?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        let canonicalGroup = encodeCandidates.first(where: {
+            !Self.isDefaultMusteriGroup($0)
+        }) ?? encodeCandidates.first ?? "Müşteri"
+        try container.encode(canonicalGroup, forKey: .cariTipi)
+        try container.encode(canonicalGroup, forKey: .tur)
+        try container.encode(canonicalGroup, forKey: .cariTuru)
+        try container.encode(canonicalGroup, forKey: .grup)
         try container.encodeIfPresent(yetkili, forKey: .yetkiliKisi)
         try container.encodeIfPresent(vergiDairesi, forKey: .vergiDairesi)
         try container.encodeIfPresent(vergiNo, forKey: .vergiNo)

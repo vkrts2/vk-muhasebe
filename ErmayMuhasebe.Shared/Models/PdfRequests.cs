@@ -32,6 +32,7 @@ namespace ErmayMuhasebe.Models
     public record KasaListRequest(List<BankaKart> Kasalar, byte[]? LogoBytes = null, bool ShowLogo = true, string? ThemeColor = null, int? ActiveReportYear = null);
     public record FaturaListRequest(List<Fatura> Faturalar, DateTime StartDate, DateTime EndDate, byte[]? LogoBytes = null, bool ShowLogo = true, string? ThemeColor = null, int? ActiveReportYear = null);
     public record VadeRaporuRequest(List<VadeReportItem> Items, byte[]? LogoBytes = null, bool ShowLogo = true, string? ThemeColor = null, int? ActiveReportYear = null);
+    public record MusteriTakipRaporRequest(MusteriTakipKlasor Klasor, List<MusteriTakipDetay> Detaylar, byte[]? LogoBytes = null, bool ShowLogo = true, string? ThemeColor = null, int? ActiveReportYear = null);
     public record AdresEtiketiRequest(string Unvan, string AdSoyad, string Adres, string IlIlce, string PostaKodu, string Telefon, byte[]? LogoBytes = null, bool ShowLogo = true);
     public record FinansRaporRequest(string Title, FinancialReportData Data, byte[]? LogoBytes = null, bool ShowLogo = true, string? ThemeColor = null, int? ActiveReportYear = null);
 }

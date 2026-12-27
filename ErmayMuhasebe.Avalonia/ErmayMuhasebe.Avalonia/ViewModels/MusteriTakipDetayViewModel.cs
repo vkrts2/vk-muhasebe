@@ -69,7 +69,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         [ObservableProperty] private string _klasorRenk = "#3B82F6";
         [ObservableProperty] private string _klasorAciklama = string.Empty;
 
-        // Sekmeler: "Gorseller", "Notlar", "Gorusmeler", "Fiyatlar"
+        // Sekmeler: "Gorusmeler", "Fiyatlar", "Gorseller", "Notlar", "Gorevler"
         [ObservableProperty] private string _activeTab = "Gorusmeler";
 
         // Listeler
@@ -77,6 +77,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         [ObservableProperty] private ObservableCollection<MusteriTakipDetay> _notlar = new();
         [ObservableProperty] private ObservableCollection<MusteriTakipDetay> _gorusmeler = new();
         [ObservableProperty] private ObservableCollection<MusteriTakipDetay> _fiyatlar = new();
+        [ObservableProperty] private ObservableCollection<MusteriTakipGorev> _gorevler = new();
 
         // Not Ekleme Alanları
         [ObservableProperty] private string _newNotBaslik = string.Empty;
@@ -95,10 +96,17 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         [ObservableProperty] private string _newFiyatAciklama = string.Empty;
         [ObservableProperty] private DateTime? _newFiyatTarih = DateTime.Now;
 
+        // Görev Ekleme Alanları
+        [ObservableProperty] private string _newGorevBaslik = string.Empty;
+        [ObservableProperty] private string _newGorevAciklama = string.Empty;
+        [ObservableProperty] private DateTime? _newGorevTarih = DateTime.Today;
+
         public bool HasGorusmeler => Gorusmeler != null && Gorusmeler.Count > 0;
         public bool HasFiyatlar => Fiyatlar != null && Fiyatlar.Count > 0;
         public bool HasGorseller => Gorseller != null && Gorseller.Count > 0;
         public bool HasNotlar => Notlar != null && Notlar.Count > 0;
+        public bool HasGorevler => Gorevler != null && Gorevler.Count > 0;
+        public int AcikGorevSayisi => Gorevler?.Count(g => !g.Tamamlandi) ?? 0;
 
         // Görsel Ekleme
         [ObservableProperty] private string _newGorselBaslik = string.Empty;
@@ -117,13 +125,18 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         public ObservableCollection<string> ParaBirimleri { get; } = new() { "₺", "$", "€" };
         public ObservableCollection<string> EtiketSecenekleri { get; } = new() { "Sıcak Müşteri", "Teklif Aşamasında", "Önemli", "Yeni İletişim", "Takipte" };
 
-        public MusteriTakipDetayViewModel(IUnitOfWork uow, IPdfService pdfService, MusteriTakipKlasor klasor, Action onBack, IYearContext? yearContext = null)
+        public MusteriTakipDetayViewModel(IUnitOfWork uow, IPdfService pdfService, MusteriTakipKlasor klasor, Action onBack, IYearContext? yearContext = null, string? initialTab = null)
         {
             _uow = uow;
             _pdfService = pdfService;
             _yearContext = yearContext;
             Klasor = klasor;
             _onBack = onBack;
+
+            if (!string.IsNullOrWhiteSpace(initialTab))
+            {
+                _activeTab = initialTab.Trim();
+            }
 
             _selectedReportTheme = PdfService.LoadSavedReportThemePreference();
             _pdfService.ActiveReportTheme = _selectedReportTheme;
@@ -175,6 +188,21 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
                 OnPropertyChanged(nameof(HasFiyatlar));
                 OnPropertyChanged(nameof(HasGorseller));
                 OnPropertyChanged(nameof(HasNotlar));
+
+                // Görevler (tablo henüz migre edilmemişse diğer sekmeleri etkilemeden izole yükle)
+                try
+                {
+                    var gorevList = await _uow.MusteriTakip.GetGorevlerByKlasorIdAsync(Klasor.Id, Klasor.Uuid);
+                    Gorevler = new ObservableCollection<MusteriTakipGorev>(gorevList);
+                }
+                catch (Exception gex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[MusteriTakipDetayViewModel] GetGorevlerByKlasorIdAsync Error: {gex.Message}");
+                    Gorevler = new ObservableCollection<MusteriTakipGorev>();
+                }
+
+                OnPropertyChanged(nameof(HasGorevler));
+                OnPropertyChanged(nameof(AcikGorevSayisi));
             }
             catch (Exception ex)
             {
@@ -367,6 +395,57 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
                 await _uow.MusteriTakip.DeleteDetayAsync(id);
                 await LoadDetaylarAsync();
             }
+        }
+
+        // --- GÖREV İŞLEMLERİ ---
+        [RelayCommand]
+        public async Task AddGorevAsync()
+        {
+            if (string.IsNullOrWhiteSpace(NewGorevBaslik) && string.IsNullOrWhiteSpace(NewGorevAciklama)) return;
+
+            var gorev = new MusteriTakipGorev
+            {
+                KlasorId = Klasor.Id > 0 ? Klasor.Id : null,
+                KlasorUuid = Klasor.Uuid ?? string.Empty,
+                CariId = Klasor.CariId > 0 ? Klasor.CariId : null,
+                Baslik = string.IsNullOrWhiteSpace(NewGorevBaslik) ? "Müşteri Takip Görevi" : NewGorevBaslik.Trim(),
+                Aciklama = NewGorevAciklama?.Trim() ?? string.Empty,
+                GorevTarihi = NewGorevTarih ?? DateTime.Today,
+                Tamamlandi = false,
+                TamamlanmaTarihi = null
+            };
+
+            await _uow.MusteriTakip.SaveGorevAsync(gorev);
+            Klasor.SonIslemTarihi = DateTime.Now;
+            await _uow.MusteriTakip.SaveAsync(Klasor);
+
+            NewGorevBaslik = string.Empty;
+            NewGorevAciklama = string.Empty;
+            NewGorevTarih = DateTime.Today;
+
+            await LoadDetaylarAsync();
+        }
+
+        [RelayCommand]
+        public async Task ToggleGorevTamamlandiAsync(MusteriTakipGorev? gorev)
+        {
+            if (gorev == null || gorev.Id <= 0) return;
+
+            bool nextState = !gorev.Tamamlandi;
+            gorev.Tamamlandi = nextState;
+            gorev.TamamlanmaTarihi = nextState ? DateTime.Now : null;
+
+            await _uow.MusteriTakip.ToggleGorevTamamlandiAsync(gorev.Id, nextState);
+            await LoadDetaylarAsync();
+        }
+
+        [RelayCommand]
+        public async Task DeleteGorevAsync(MusteriTakipGorev? gorev)
+        {
+            if (gorev == null || gorev.Id <= 0) return;
+
+            await _uow.MusteriTakip.DeleteGorevAsync(gorev.Id);
+            await LoadDetaylarAsync();
         }
 
         // --- PDF RAPOR ALMA ---

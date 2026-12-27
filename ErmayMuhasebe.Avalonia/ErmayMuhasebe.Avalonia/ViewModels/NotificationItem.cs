@@ -15,6 +15,9 @@ public partial class NotificationItem : ObservableObject
     [JsonIgnore]
     public Type? TargetPageType { get; set; }
 
+    public int? TargetEntityId { get; set; }
+    public string? TargetTab { get; set; }
+
     public string? TargetPageTypeName 
     { 
         get => TargetPageType?.AssemblyQualifiedName; 
@@ -32,11 +35,19 @@ public partial class NotificationItem : ObservableObject
 
     public NotificationItem() { }
 
-    public NotificationItem(string title, string message, string icon, Type? targetPageType = null)
+    public NotificationItem(
+        string title,
+        string message,
+        string icon,
+        Type? targetPageType = null,
+        int? targetEntityId = null,
+        string? targetTab = null)
     {
         Title = title;
         Message = message;
         Icon = icon;
         TargetPageType = targetPageType;
+        TargetEntityId = targetEntityId;
+        TargetTab = targetTab;
     }
 }

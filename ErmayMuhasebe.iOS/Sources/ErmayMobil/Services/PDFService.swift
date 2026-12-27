@@ -10,14 +10,61 @@ public enum ReportPdfTheme: String, CaseIterable, Sendable {
     case auditNavy = "AuditNavy"
 }
 
+public enum PdfModuleKind: Sendable {
+    case fatura
+    case teklif
+    case siparis
+    case ekstre
+    case raporlar
+    case tahsilat
+    case odeme
+    case acilisBakiye
+}
+
+public struct VadeReportItemPayload: Sendable {
+    public var evrakNo: String
+    public var tur: String
+    public var cariAdi: String
+    public var vadeTarihi: Date
+    public var tutar: Double
+    public var durum: String
+    public var sonOdemeText: String
+    public var vadesiGecmisTutar: Double
+    public var altBilgi: String
+
+    public init(
+        evrakNo: String,
+        tur: String,
+        cariAdi: String,
+        vadeTarihi: Date,
+        tutar: Double,
+        durum: String,
+        sonOdemeText: String = "—",
+        vadesiGecmisTutar: Double = 0.0,
+        altBilgi: String = ""
+    ) {
+        self.evrakNo = evrakNo
+        self.tur = tur
+        self.cariAdi = cariAdi
+        self.vadeTarihi = vadeTarihi
+        self.tutar = tutar
+        self.durum = durum
+        self.sonOdemeText = sonOdemeText
+        self.vadesiGecmisTutar = vadesiGecmisTutar
+        self.altBilgi = altBilgi
+    }
+}
+
 public final class PDFService {
     private struct CloudHealthCacheEntry {
+        let isHealthy: Bool
         let isV2SwissAudit: Bool
         let checkedAt: Date
     }
 
+    public static let defaultCloudPdfUrl = "https://ermay-pdf-api-390930978984.europe-west1.run.app"
     public static let shared = PDFService()
-    public var cloudPdfUrl: String = ""
+    public var cloudPdfUrl: String = PDFService.defaultCloudPdfUrl
     public var cloudPdfApiKey: String? = nil
     private var cachedFirmaProfili: FirmaProfili? = nil
     private var cachedFirmaProfiliFetchedAt: Date? = nil
@@ -37,7 +84,16 @@ public final class PDFService {
     }
 
     public var activeReportTheme: ReportPdfTheme {
-        UserDefaults.standard.bool(forKey: "pdf_theme_is_lacivert") ? .auditNavy : .swissRed
+        if UserDefaults.standard.object(forKey: "pdf_theme_is_lacivert") != nil {
+            return UserDefaults.standard.bool(forKey: "pdf_theme_is_lacivert") ? .auditNavy : .swissRed
+        }
+        stateLock.lock()
+        let themeStr = cachedFirmaProfili?.themeColor?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        stateLock.unlock()
+        if let themeStr, themeStr == "auditnavy" || themeStr == "lacivert" || themeStr == "navy" {
+            return .auditNavy
+        }
+        return .swissRed
     }
 
     private var currentCloudThemeColor: String {
@@ -47,6 +103,8 @@ public final class PDFService {
     private init() {
         if let savedUrl = UserDefaults.standard.string(forKey: "cloud_pdf_api_url")?.trimmingCharacters(in: .whitespacesAndNewlines), !savedUrl.isEmpty {
             self.cloudPdfUrl = savedUrl.hasSuffix("/") ? String(savedUrl.dropLast()) : savedUrl
+        } else {
+            self.cloudPdfUrl = PDFService.defaultCloudPdfUrl
         }
         if let secureKey = try? keychain.getString(keychainPdfKey)?.trimmingCharacters(in: .whitespacesAndNewlines), !secureKey.isEmpty {
             self.cloudPdfApiKey = secureKey
@@ -68,8 +126,9 @@ public final class PDFService {
     public func updateCloudPdfConfiguration(url: String, apiKey: String? = nil) {
         let cleanUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = cleanUrl.hasSuffix("/") ? String(cleanUrl.dropLast()) : cleanUrl
+        let effectiveUrl = normalized.isEmpty ? PDFService.defaultCloudPdfUrl : normalized
         stateLock.lock()
-        self.cloudPdfUrl = normalized
+        self.cloudPdfUrl = effectiveUrl
         stateLock.unlock()
         if normalized.isEmpty {
             UserDefaults.standard.removeObject(forKey: "cloud_pdf_api_url")
@@ -92,7 +151,7 @@ public final class PDFService {
     
     public func clearCredentials() {
         stateLock.lock()
-        self.cloudPdfUrl = ""
+        self.cloudPdfUrl = PDFService.defaultCloudPdfUrl
         self.cloudPdfApiKey = nil
         self.cachedFirmaProfili = nil
         self.cachedFirmaProfiliFetchedAt = nil
@@ -115,35 +174,62 @@ public final class PDFService {
         return cached
     }
     
+    private func cacheFirmaProfili(_ p: FirmaProfili) -> String {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        self.cachedFirmaProfili = p
+        self.cachedFirmaProfiliFetchedAt = Date()
+        return self.cloudPdfUrl
+    }
+
+    private func applyCachedCloudUrl(_ normalized: String, previousUrl: String) {
+        stateLock.lock()
+        self.cloudPdfUrl = normalized
+        if previousUrl != normalized {
+            self.healthCacheByBaseUrl.removeValue(forKey: previousUrl)
+            self.healthCacheByBaseUrl.removeValue(forKey: normalized)
+        }
+        stateLock.unlock()
+    }
+
+    private func applyCachedCloudApiKey(_ cleanKey: String) {
+        stateLock.lock()
+        self.cloudPdfApiKey = cleanKey
+        stateLock.unlock()
+    }
+
+    private func cachedHealthEntry(for baseUrl: String) -> CloudHealthCacheEntry? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return healthCacheByBaseUrl[baseUrl]
+    }
+
+    private func storeHealthEntry(_ entry: CloudHealthCacheEntry, for baseUrl: String) {
+        stateLock.lock()
+        healthCacheByBaseUrl[baseUrl] = entry
+        stateLock.unlock()
+    }
+
     public func resolveFirmaProfili(forceRefresh: Bool = false, fallback: FirmaProfili = FirmaProfili.varsayilan) async -> FirmaProfili {
         if !forceRefresh, let cached = isFirmaProfiliCacheFresh() {
             return cached
         }
         if let profiller: [FirmaProfili] = try? await SupabaseService.shared.fetch(from: "firma_profili"),
            let p = profiller.first {
-            stateLock.lock()
-            self.cachedFirmaProfili = p
-            self.cachedFirmaProfiliFetchedAt = Date()
-            let previousUrl = self.cloudPdfUrl
-            stateLock.unlock()
+            let previousUrl = cacheFirmaProfili(p)
 
+            let savedUserUrl = UserDefaults.standard.string(forKey: "cloud_pdf_api_url")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if let apiUrl = p.cloudPdfApiUrl, !apiUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let clean = apiUrl.trimmingCharacters(in: .whitespacesAndNewlines)
                 let normalized = clean.hasSuffix("/") ? String(clean.dropLast()) : clean
-                stateLock.lock()
-                self.cloudPdfUrl = normalized
-                if previousUrl != normalized {
-                    self.healthCacheByBaseUrl.removeValue(forKey: previousUrl)
-                    self.healthCacheByBaseUrl.removeValue(forKey: normalized)
-                }
-                stateLock.unlock()
+                applyCachedCloudUrl(normalized, previousUrl: previousUrl)
                 UserDefaults.standard.set(normalized, forKey: "cloud_pdf_api_url")
+            } else if savedUserUrl.isEmpty {
+                applyCachedCloudUrl(PDFService.defaultCloudPdfUrl, previousUrl: previousUrl)
             }
             if let apiKey = p.cloudPdfApiKey, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                stateLock.lock()
-                self.cloudPdfApiKey = cleanKey
-                stateLock.unlock()
+                applyCachedCloudApiKey(cleanKey)
                 try? keychain.set(cleanKey, key: keychainPdfKey)
                 UserDefaults.standard.removeObject(forKey: "cloud_pdf_api_key")
             }
@@ -171,7 +257,7 @@ public final class PDFService {
         let raw = cloudPdfUrl
         stateLock.unlock()
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
+        guard !trimmed.isEmpty else { return PDFService.defaultCloudPdfUrl }
         return trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
     }
 
@@ -202,47 +288,53 @@ public final class PDFService {
         return comps
     }
 
-    private func isCloudServerSwissAuditV2(baseUrl: String) async -> Bool {
-        stateLock.lock()
-        if let cached = healthCacheByBaseUrl[baseUrl],
+    private func probeCloudServerHealth(baseUrl: String) async -> (isHealthy: Bool, isV2SwissAudit: Bool) {
+        if let cached = cachedHealthEntry(for: baseUrl),
            Date().timeIntervalSince(cached.checkedAt) < healthCacheTTL {
-            stateLock.unlock()
-            return cached.isV2SwissAudit
+            return (cached.isHealthy, cached.isV2SwissAudit)
         }
-        stateLock.unlock()
 
         guard isValidHttpBaseUrl(baseUrl) != nil,
               let healthUrl = URL(string: "\(baseUrl)/health") else {
-            return false
+            return (false, false)
         }
 
         var request = URLRequest(url: healthUrl)
         request.httpMethod = "GET"
-        request.timeoutInterval = 2.5
+        request.timeoutInterval = 3.0
         if let apiKey = resolvedCloudApiKey(), !apiKey.isEmpty {
             request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
         }
 
+        var isHealthy = false
         var isV2 = false
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse, http.statusCode == 200,
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                let design = (json["design"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let versionVal = extractDouble(json["version"])
-                isV2 = (design.caseInsensitiveCompare("SwissAudit") == .orderedSame) || versionVal >= 2.0
+            if let http = response as? HTTPURLResponse, http.statusCode == 200 {
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    let statusStr = (json["status"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    isHealthy = statusStr.isEmpty || statusStr == "ok" || statusStr == "healthy"
+                    let design = (json["design"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let versionVal = extractDouble(json["version"])
+                    isV2 = (design.caseInsensitiveCompare("SwissAudit") == .orderedSame) || versionVal >= 2.0
+                } else {
+                    isHealthy = true
+                }
             }
         } catch {
+            isHealthy = false
             isV2 = false
         }
 
-        stateLock.lock()
-        healthCacheByBaseUrl[baseUrl] = CloudHealthCacheEntry(isV2SwissAudit: isV2, checkedAt: Date())
-        stateLock.unlock()
-        return isV2
+        storeHealthEntry(CloudHealthCacheEntry(isHealthy: isHealthy, isV2SwissAudit: isV2, checkedAt: Date()), for: baseUrl)
+        return (isHealthy, isV2)
     }
 
-    private func validatedCloudEndpoint(path: String) async -> URL? {
+    private func isCloudServerSwissAuditV2(baseUrl: String) async -> Bool {
+        return await probeCloudServerHealth(baseUrl: baseUrl).isV2SwissAudit
+    }
+
+    private func validatedCloudEndpoint(path: String, requiresV2: Bool = false) async -> URL? {
         if isFirmaProfiliCacheFresh() == nil {
             _ = await resolveFirmaProfili()
         }
@@ -250,7 +342,11 @@ public final class PDFService {
         guard isValidHttpBaseUrl(base) != nil else {
             return nil
         }
-        guard await isCloudServerSwissAuditV2(baseUrl: base) else {
+        let health = await probeCloudServerHealth(baseUrl: base)
+        guard health.isHealthy else {
+            return nil
+        }
+        if requiresV2 && !health.isV2SwissAudit {
             return nil
         }
         let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
@@ -320,7 +416,7 @@ public final class PDFService {
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) async -> Data? {
         let resolvedFirma = (firma.firmaAdi.isEmpty && firma.unvan.isEmpty) ? await resolveFirmaProfili(fallback: firma) : firma
-        if let cloudPdf = await fetchCloudFaturaPdf(fatura: fatura, kalemler: kalemler) {
+        if let cloudPdf = await fetchCloudFaturaPdf(fatura: fatura, kalemler: kalemler, firma: resolvedFirma) {
             return cloudPdf
         }
         return generateFaturaPDF(fatura: fatura, firma: resolvedFirma)
@@ -342,19 +438,115 @@ public final class PDFService {
         return "\(String(s.prefix(10)))T00:00:00"
     }
 
-    private func currentLogoPayload() -> (logoBase64: String?, showLogo: Bool) {
-        let show = UserDefaults.standard.object(forKey: "pdf_show_logo_raporlar") as? Bool ?? true
+    private func toDotNetIsoDate(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return f.string(from: date)
+    }
+
+    private func showLogoFlag(for module: PdfModuleKind, firma: FirmaProfili?) -> Bool {
+        let key: String
+        let firmaDefault: Bool
+        switch module {
+        case .fatura:
+            key = "pdf_show_logo_faturalar"
+            firmaDefault = firma?.logoFatura ?? true
+        case .teklif:
+            key = "pdf_show_logo_teklifler"
+            firmaDefault = firma?.logoTeklif ?? true
+        case .siparis:
+            key = "pdf_show_logo_siparisler"
+            firmaDefault = firma?.logoSiparis ?? true
+        case .ekstre:
+            key = "pdf_show_logo_ekstreler"
+            firmaDefault = firma?.logoEkstre ?? true
+        case .raporlar:
+            key = "pdf_show_logo_raporlar"
+            firmaDefault = firma?.logoRaporlar ?? true
+        case .tahsilat:
+            key = "pdf_show_logo_tahsilat"
+            firmaDefault = firma?.logoTahsilat ?? true
+        case .odeme:
+            key = "pdf_show_logo_odeme"
+            firmaDefault = firma?.logoOdeme ?? true
+        case .acilisBakiye:
+            key = "pdf_show_logo_acilis"
+            firmaDefault = firma?.logoAcilisBakiye ?? true
+        }
+        if UserDefaults.standard.object(forKey: key) != nil {
+            return UserDefaults.standard.bool(forKey: key)
+        }
+        return firmaDefault
+    }
+
+    private func resolvedPageSettings(for module: PdfModuleKind, firma: FirmaProfili?) -> (size: String, orientation: String) {
+        let cached = isFirmaProfiliCacheFresh() ?? firma
+        switch module {
+        case .fatura:
+            let size = UserDefaults.standard.string(forKey: "pdf_size_fatura") ?? cached?.faturaSize ?? "A4"
+            let orient = UserDefaults.standard.string(forKey: "pdf_orientation_fatura") ?? cached?.faturaOrientation ?? "Dikey"
+            return (size, orient)
+        case .siparis:
+            let size = UserDefaults.standard.string(forKey: "pdf_size_siparis") ?? cached?.siparisSize ?? "A5"
+            let orient = UserDefaults.standard.string(forKey: "pdf_orientation_siparis") ?? cached?.siparisOrientation ?? "Dikey"
+            return (size, orient)
+        case .teklif:
+            let size = UserDefaults.standard.string(forKey: "pdf_size_teklif") ?? cached?.teklifSize ?? "A4"
+            let orient = UserDefaults.standard.string(forKey: "pdf_orientation_teklif") ?? cached?.teklifOrientation ?? "Dikey"
+            return (size, orient)
+        case .ekstre:
+            let size = UserDefaults.standard.string(forKey: "pdf_size_ekstre") ?? cached?.ekstreSize ?? "A4"
+            let orient = UserDefaults.standard.string(forKey: "pdf_orientation_ekstre") ?? cached?.ekstreOrientation ?? "Dikey"
+            return (size, orient)
+        case .raporlar:
+            let size = UserDefaults.standard.string(forKey: "pdf_size_rapor") ?? cached?.raporSize ?? "A4"
+            let orient = UserDefaults.standard.string(forKey: "pdf_orientation_rapor") ?? cached?.raporOrientation ?? "Dikey"
+            return (size, orient)
+        case .tahsilat:
+            let size = cached?.tahsilatSize ?? "A5"
+            let orient = cached?.tahsilatOrientation ?? "Dikey"
+            return (size, orient)
+        case .odeme:
+            let size = cached?.odemeSize ?? "A5"
+            let orient = cached?.odemeOrientation ?? "Dikey"
+            return (size, orient)
+        case .acilisBakiye:
+            let size = cached?.acilisBakiyeSize ?? "A5"
+            let orient = cached?.acilisBakiyeOrientation ?? "Dikey"
+            return (size, orient)
+        }
+    }
+
+    private func currentLogoPayload(for module: PdfModuleKind = .raporlar, firma: FirmaProfili? = nil) -> (logoBase64: String?, showLogo: Bool) {
+        let effectiveFirma = firma ?? isFirmaProfiliCacheFresh()
+        let show = showLogoFlag(for: module, firma: effectiveFirma)
+        if !show {
+            return (nil, false)
+        }
         if let raw = UserDefaults.standard.string(forKey: "company_logo_base64") {
             let clean = stripDataUriPrefix(raw)
             if !clean.isEmpty {
-                return (clean, show)
+                return (clean, true)
+            }
+        }
+        if let rawFirmaLogo = effectiveFirma?.logoData {
+            let clean = stripDataUriPrefix(rawFirmaLogo)
+            if !clean.isEmpty {
+                return (clean, true)
             }
         }
         return (nil, false)
     }
 
-    private func fetchCloudFaturaPdf(fatura: Fatura, kalemler: [FaturaKalem]) async -> Data? {
+    private func fetchCloudFaturaPdf(fatura: Fatura, kalemler: [FaturaKalem], firma: FirmaProfili? = nil) async -> Data? {
         guard let url = await validatedCloudEndpoint(path: "/generate/fatura") else { return nil }
+        let resolvedFirma: FirmaProfili
+        if let firma {
+            resolvedFirma = firma
+        } else {
+            resolvedFirma = await resolveFirmaProfili()
+        }
         
         let fId = Int(fatura.id) ?? 1
         let cId = Int(fatura.cariId ?? "0") ?? 0
@@ -364,14 +556,12 @@ public final class PDFService {
         var faturaDict: [String: Any] = [
             "Id": fId,
             "FaturaNo": fatura.faturaNo,
-            "FaturaTuru": fatura.faturaTuru,
             "Tur": fatura.faturaTuru,
             "CariId": cId,
             "CariUnvan": fatura.cariUnvan ?? "Perakende Müşteri",
             "Tarih": isoTarih,
             "VadeTarihi": isoVade,
             "AraToplam": fatura.araToplam,
-            "KdvToplam": fatura.kdvToplami,
             "ToplamKDV": fatura.kdvToplami,
             "IskontoToplam": fatura.iskontoToplami,
             "GenelToplam": fatura.genelToplam,
@@ -386,6 +576,7 @@ public final class PDFService {
         
         let detaylarArray: [[String: Any]] = kalemler.enumerated().map { idx, k in
             let stId = Int(k.stokId ?? "") ?? (idx + 1)
+            let kdvInt = Int(k.kdvOrani.rounded())
             return [
                 "Id": idx + 1,
                 "FaturaId": fId,
@@ -395,18 +586,22 @@ public final class PDFService {
                 "Miktar": k.miktar,
                 "Birim": k.birim ?? "Adet",
                 "BirimFiyat": k.birimFiyat,
-                "KDVOrani": k.kdvOrani,
-                "KdvOrani": k.kdvOrani,
+                "KDVOrani": kdvInt,
+                "IskontoOrani": k.iskontoOrani,
+                "IskontoTutari": k.iskontoTutari,
                 "ToplamTutar": k.toplamTutar,
-                "Tutar": k.toplamTutar
+                "Aciklama": k.aciklama ?? ""
             ]
         }
         
-        let logoInfo = currentLogoPayload()
+        let logoInfo = currentLogoPayload(for: .fatura, firma: resolvedFirma)
+        let pageSettings = resolvedPageSettings(for: .fatura, firma: resolvedFirma)
         var payload: [String: Any] = [
             "Fatura": faturaDict,
             "Detaylar": detaylarArray,
-            "ShowLogo": logoInfo.showLogo
+            "ShowLogo": logoInfo.showLogo,
+            "Size": pageSettings.size,
+            "Orientation": pageSettings.orientation
         ]
         if let b64 = logoInfo.logoBase64 {
             payload["LogoBytes"] = b64
@@ -423,14 +618,20 @@ public final class PDFService {
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) async -> Data? {
         let resolvedFirma = (firma.firmaAdi.isEmpty && firma.unvan.isEmpty) ? await resolveFirmaProfili(fallback: firma) : firma
-        if let cloudPdf = await fetchCloudTeklifPdf(teklif: teklif, kalemler: kalemler, cari: cari) {
+        if let cloudPdf = await fetchCloudTeklifPdf(teklif: teklif, kalemler: kalemler, cari: cari, firma: resolvedFirma) {
             return cloudPdf
         }
         return generateTeklifPDF(teklif: teklif, kalemler: kalemler, cari: cari, firma: resolvedFirma)
     }
     
-    private func fetchCloudTeklifPdf(teklif: Teklif, kalemler: [TeklifKalem], cari: CariKart?) async -> Data? {
+    private func fetchCloudTeklifPdf(teklif: Teklif, kalemler: [TeklifKalem], cari: CariKart?, firma: FirmaProfili? = nil) async -> Data? {
         guard let url = await validatedCloudEndpoint(path: "/generate/teklif") else { return nil }
+        let resolvedFirma: FirmaProfili
+        if let firma {
+            resolvedFirma = firma
+        } else {
+            resolvedFirma = await resolveFirmaProfili()
+        }
         
         let tId = Int(teklif.id) ?? 1
         let cId = Int(teklif.cariId ?? "0") ?? 0
@@ -442,9 +643,9 @@ public final class PDFService {
             "CariUnvan": teklif.cariUnvan ?? (cari?.unvan ?? "Müşteri"),
             "Tarih": toDotNetIsoDate(teklif.tarih),
             "GecerlilikTarihi": toDotNetIsoDate(teklif.gecerlilikTarihi ?? teklif.tarih),
-            "AraToplam": teklif.araToplam,
-            "KdvToplam": teklif.kdvToplami,
             "GenelToplam": teklif.genelToplam,
+            "Durum": teklif.durum,
+            "OdemeBilgisi": teklif.odemeBilgisi ?? "",
             "Aciklama": teklif.aciklama ?? ""
         ]
         
@@ -460,16 +661,19 @@ public final class PDFService {
                 "Birim": k.birim ?? "Adet",
                 "BirimFiyat": k.birimFiyat,
                 "KdvOrani": k.kdvOrani,
-                "ToplamTutar": k.toplamTutar,
-                "Tutar": k.toplamTutar
+                "Tutar": k.toplamTutar,
+                "Aciklama": k.aciklama ?? ""
             ]
         }
         
-        let logoInfo = currentLogoPayload()
+        let logoInfo = currentLogoPayload(for: .teklif, firma: resolvedFirma)
+        let pageSettings = resolvedPageSettings(for: .teklif, firma: resolvedFirma)
         var payload: [String: Any] = [
             "Teklif": teklifDict,
             "Detaylar": detaylarArray,
-            "ShowLogo": logoInfo.showLogo
+            "ShowLogo": logoInfo.showLogo,
+            "Size": pageSettings.size,
+            "Orientation": pageSettings.orientation
         ]
         if let b64 = logoInfo.logoBase64 {
             payload["LogoBytes"] = b64
@@ -478,11 +682,13 @@ public final class PDFService {
         if let c = cari {
             payload["Cari"] = [
                 "Id": Int(c.id) ?? cId,
+                "CariKod": c.cariKodu ?? "",
                 "Unvan": c.unvan,
-                "CariKodu": c.cariKodu ?? "",
                 "VergiDairesi": c.vergiDairesi ?? "",
                 "VergiNo": c.vergiNo ?? "",
-                "Telefon": c.telefon ?? ""
+                "Adres": c.adres ?? "",
+                "Telefon": c.telefon ?? "",
+                "Email": c.email ?? ""
             ]
         }
         
@@ -497,14 +703,20 @@ public final class PDFService {
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) async -> Data? {
         let resolvedFirma = (firma.firmaAdi.isEmpty && firma.unvan.isEmpty) ? await resolveFirmaProfili(fallback: firma) : firma
-        if let cloudPdf = await fetchCloudSiparisPdf(siparis: siparis, kalemler: kalemler, cari: cari) {
+        if let cloudPdf = await fetchCloudSiparisPdf(siparis: siparis, kalemler: kalemler, cari: cari, firma: resolvedFirma) {
             return cloudPdf
         }
         return generateSiparisPDF(siparis: siparis, kalemler: kalemler, cari: cari, firma: resolvedFirma)
     }
     
-    private func fetchCloudSiparisPdf(siparis: Siparis, kalemler: [SiparisKalem], cari: CariKart?) async -> Data? {
+    private func fetchCloudSiparisPdf(siparis: Siparis, kalemler: [SiparisKalem], cari: CariKart?, firma: FirmaProfili? = nil) async -> Data? {
         guard let url = await validatedCloudEndpoint(path: "/generate/siparis") else { return nil }
+        let resolvedFirma: FirmaProfili
+        if let firma {
+            resolvedFirma = firma
+        } else {
+            resolvedFirma = await resolveFirmaProfili()
+        }
         
         let sId = Int(siparis.id) ?? 1
         let cId = Int(siparis.cariId ?? "0") ?? 0
@@ -512,15 +724,17 @@ public final class PDFService {
         let siparisDict: [String: Any] = [
             "Id": sId,
             "SiparisNo": siparis.siparisNo,
-            "SiparisTuru": siparis.siparisTuru,
             "CariId": cId,
             "CariUnvan": siparis.cariUnvan ?? (cari?.unvan ?? "Müşteri"),
             "Tarih": toDotNetIsoDate(siparis.tarih),
-            "TeslimTarihi": toDotNetIsoDate(siparis.teslimTarihi ?? siparis.tarih),
-            "AraToplam": siparis.araToplam,
-            "KdvToplam": siparis.kdvToplami,
+            "TeslimatTarihi": toDotNetIsoDate(siparis.teslimTarihi ?? siparis.tarih),
             "GenelToplam": siparis.genelToplam,
-            "Aciklama": siparis.aciklama ?? ""
+            "Durum": siparis.durum,
+            "OdemeBilgisi": siparis.odemeBilgisi ?? "",
+            "Oncelik": siparis.oncelik ?? "",
+            "BaglantiEvrakNo": siparis.baglantiEvrakNo ?? "",
+            "Aciklama": siparis.aciklama ?? "",
+            "PdfNotlar": siparis.pdfNotlar ?? ""
         ]
         
         let detaylarArray: [[String: Any]] = kalemler.enumerated().map { idx, k in
@@ -535,16 +749,20 @@ public final class PDFService {
                 "Birim": k.birim ?? "Adet",
                 "BirimFiyat": k.birimFiyat,
                 "KdvOrani": k.kdvOrani,
-                "ToplamTutar": k.toplamTutar,
-                "Tutar": k.toplamTutar
+                "Tutar": k.toplamTutar,
+                "MiktarAciklama": "",
+                "Aciklama": k.aciklama ?? ""
             ]
         }
         
-        let logoInfo = currentLogoPayload()
+        let logoInfo = currentLogoPayload(for: .siparis, firma: resolvedFirma)
+        let pageSettings = resolvedPageSettings(for: .siparis, firma: resolvedFirma)
         var payload: [String: Any] = [
             "Siparis": siparisDict,
             "Detaylar": detaylarArray,
-            "ShowLogo": logoInfo.showLogo
+            "ShowLogo": logoInfo.showLogo,
+            "Size": pageSettings.size,
+            "Orientation": pageSettings.orientation
         ]
         if let b64 = logoInfo.logoBase64 {
             payload["LogoBytes"] = b64
@@ -553,11 +771,13 @@ public final class PDFService {
         if let c = cari {
             payload["Cari"] = [
                 "Id": Int(c.id) ?? cId,
+                "CariKod": c.cariKodu ?? "",
                 "Unvan": c.unvan,
-                "CariKodu": c.cariKodu ?? "",
                 "VergiDairesi": c.vergiDairesi ?? "",
                 "VergiNo": c.vergiNo ?? "",
-                "Telefon": c.telefon ?? ""
+                "Adres": c.adres ?? "",
+                "Telefon": c.telefon ?? "",
+                "Email": c.email ?? ""
             ]
         }
         
@@ -572,7 +792,7 @@ public final class PDFService {
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) async -> Data? {
         let resolvedFirma = (firma.firmaAdi.isEmpty && firma.unvan.isEmpty) ? await resolveFirmaProfili(fallback: firma) : firma
-        if let cloudPdf = await fetchCloudQuestPdf(cari: cari, hareketler: hareketler, detayli: detayli) {
+        if let cloudPdf = await fetchCloudQuestPdf(cari: cari, hareketler: hareketler, detayli: detayli, firma: resolvedFirma) {
             return cloudPdf
         }
         return generateCariEkstrePDF(cari: cari, hareketler: hareketler, detayli: detayli, firma: resolvedFirma)
@@ -581,40 +801,57 @@ public final class PDFService {
     private func fetchCloudQuestPdf(
         cari: CariKart,
         hareketler: [CariHareket],
-        detayli: Bool
+        detayli: Bool,
+        firma: FirmaProfili? = nil
     ) async -> Data? {
         let endpoint = detayli ? "ekstre-detayli" : "ekstre"
         guard let url = await validatedCloudEndpoint(path: "/generate/\(endpoint)") else {
             return nil
         }
+        let resolvedFirma: FirmaProfili
+        if let firma {
+            resolvedFirma = firma
+        } else {
+            resolvedFirma = await resolveFirmaProfili()
+        }
         
         let cId = Int(cari.id) ?? 1
         let cariDict: [String: Any] = [
             "Id": cId,
+            "CariKod": cari.cariKodu ?? "",
             "Unvan": cari.unvan,
-            "CariKodu": cari.cariKodu ?? "",
+            "Tur": cari.cariTipi,
+            "Grup": cari.grup ?? cari.cariTipi,
             "VergiDairesi": cari.vergiDairesi ?? "",
             "VergiNo": cari.vergiNo ?? "",
+            "Adres": cari.adres ?? "",
             "Telefon": cari.telefon ?? "",
             "Email": cari.email ?? "",
             "Yetkili": cari.yetkili ?? "",
-            "Bakiye": cari.bakiye
+            "DevirBorc": cari.devirBorc ?? 0.0,
+            "DevirAlacak": cari.devirAlacak ?? 0.0
         ]
         
         let hareketlerArray: [[String: Any]] = hareketler.enumerated().map { idx, h in
             var dict: [String: Any] = [
-                "Id": idx + 1,
+                "Id": Int(h.id) ?? (idx + 1),
                 "CariId": cId,
+                "CariUnvan": cari.unvan,
                 "Tarih": toDotNetIsoDate(h.tarih),
                 "IslemTuru": h.islemTuru ?? "İşlem",
                 "Aciklama": h.aciklama ?? "-",
                 "Borc": h.borc,
                 "Alacak": h.alacak,
-                "Bakiye": h.bakiye,
+                "KalanBakiye": h.bakiye,
                 "EvrakNo": h.belgeNo ?? ""
             ]
-            if let fIdStr = h.belgeNo?.replacingOccurrences(of: "FT-", with: "").replacingOccurrences(of: "MBL-", with: "").replacingOccurrences(of: "MB-", with: "").replacingOccurrences(of: "FTR-", with: ""),
-               let fId = Int(fIdStr) {
+            if let vadeStr = h.vadeTarihi, !vadeStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                dict["Vade"] = toDotNetIsoDate(vadeStr)
+            }
+            if let fatIdStr = h.faturaId, let fId = Int(fatIdStr), fId > 0 {
+                dict["FaturaId"] = fId
+            } else if let fIdStr = h.belgeNo?.replacingOccurrences(of: "FT-", with: "").replacingOccurrences(of: "MBL-", with: "").replacingOccurrences(of: "MB-", with: "").replacingOccurrences(of: "FTR-", with: ""),
+                      let fId = Int(fIdStr) {
                 dict["FaturaId"] = fId
             } else {
                 dict["FaturaId"] = idx + 100
@@ -622,10 +859,12 @@ public final class PDFService {
             return dict
         }
         
-        let logoInfo = currentLogoPayload()
+        let logoInfo = currentLogoPayload(for: .ekstre, firma: resolvedFirma)
         var requestPayload: [String: Any] = [
             "Cari": cariDict,
             "Hareketler": hareketlerArray,
+            "ThemeColor": currentCloudThemeColor,
+            "ActiveReportYear": activeReportYear,
             "ShowLogo": logoInfo.showLogo
         ]
         if let b64 = logoInfo.logoBase64 {
@@ -637,8 +876,10 @@ public final class PDFService {
             let cachedFaturalar = await MainActor.run { DataStore.shared.faturalar }
             for (idx, h) in hareketler.enumerated() {
                 let fId: Int
-                if let fIdStr = h.belgeNo?.replacingOccurrences(of: "FT-", with: "").replacingOccurrences(of: "MBL-", with: "").replacingOccurrences(of: "MB-", with: "").replacingOccurrences(of: "FTR-", with: ""),
-                   let parsed = Int(fIdStr) {
+                if let fatIdStr = h.faturaId, let parsed = Int(fatIdStr), parsed > 0 {
+                    fId = parsed
+                } else if let fIdStr = h.belgeNo?.replacingOccurrences(of: "FT-", with: "").replacingOccurrences(of: "MBL-", with: "").replacingOccurrences(of: "MB-", with: "").replacingOccurrences(of: "FTR-", with: ""),
+                          let parsed = Int(fIdStr) {
                     fId = parsed
                 } else {
                     fId = idx + 100
@@ -672,8 +913,11 @@ public final class PDFService {
                             "Miktar": k.miktar,
                             "Birim": k.birim ?? "Adet",
                             "BirimFiyat": k.birimFiyat,
-                            "KdvOrani": k.kdvOrani,
-                            "ToplamTutar": k.toplamTutar
+                            "KDVOrani": Int(k.kdvOrani.rounded()),
+                            "IskontoOrani": k.iskontoOrani,
+                            "IskontoTutari": k.iskontoTutari,
+                            "ToplamTutar": k.toplamTutar,
+                            "Aciklama": k.aciklama ?? ""
                         ]
                     }
                 } else {
@@ -685,8 +929,11 @@ public final class PDFService {
                         "Miktar": 1.0,
                         "Birim": "Adet",
                         "BirimFiyat": tutar,
-                        "KdvOrani": 20,
-                        "ToplamTutar": tutar
+                        "KDVOrani": 20,
+                        "IskontoOrani": 0.0,
+                        "IskontoTutari": 0.0,
+                        "ToplamTutar": tutar,
+                        "Aciklama": ""
                     ]
                     detayDict["\(fId)"] = [item]
                 }
@@ -1018,8 +1265,20 @@ public final class PDFService {
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) async -> Data? {
         let resolvedFirma = (firma.firmaAdi.isEmpty && firma.unvan.isEmpty) ? await resolveFirmaProfili(fallback: firma) : firma
+        let tipLower = (makbuzTipi ?? "").lowercased(with: Locale(identifier: "tr_TR"))
+        let logoModule: PdfModuleKind
+        if tipLower.contains("tahsilat") {
+            logoModule = .tahsilat
+        } else if tipLower.contains("açılış") || tipLower.contains("acilis") || tipLower.contains("devir") {
+            logoModule = .acilisBakiye
+        } else if tipLower.contains("ödeme") || tipLower.contains("odeme") || tipLower.contains("tediye") {
+            logoModule = .odeme
+        } else {
+            logoModule = .raporlar
+        }
+
         if let url = await validatedCloudEndpoint(path: "/generate/makbuz") {
-            let logoInfo = currentLogoPayload()
+            let logoInfo = currentLogoPayload(for: logoModule, firma: resolvedFirma)
             var payload: [String: Any] = [
                 "MakbuzTipi": makbuzTipi ?? "Tahsilat",
                 "CariUnvan": cariUnvan ?? "Cari",
@@ -1047,6 +1306,716 @@ public final class PDFService {
             firma: resolvedFirma
         )
     }
+
+    // MARK: - 7. CARİ HAREKET ROUTER PDF (KK / EFT / ÇEK / MAKBUZ)
+    public func fetchOrGenerateHareketPDF(
+        hareket: CariHareket,
+        cari: CariKart,
+        firma: FirmaProfili = .varsayilan
+    ) async -> (Data, String)? {
+        let resolvedFirma = (firma.firmaAdi.isEmpty && firma.unvan.isEmpty) ? await resolveFirmaProfili(fallback: firma) : firma
+        let turLower = (hareket.islemTuru ?? "").lowercased(with: Locale(identifier: "tr_TR"))
+        let ackLower = (hareket.aciklama ?? "").lowercased(with: Locale(identifier: "tr_TR"))
+        let combined = "\(turLower) \(ackLower)"
+        let safeDoc = (hareket.belgeNo ?? hareket.id)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: " ", with: "_")
+        let docTag = safeDoc.isEmpty ? "Hareket" : safeDoc
+        let tutar = hareket.borc > 0 ? hareket.borc : hareket.alacak
+        let isoTarih = toDotNetIsoDate(hareket.tarih)
+
+        // 1) Kredi Kartı Slip
+        if combined.contains("kredi kart") || combined.contains("kredi_kart") || combined.contains("pos") || turLower == "kk" {
+            let matchedKk = await resolveMatchingKrediKarti(for: hareket)
+            if let url = await validatedCloudEndpoint(path: "/generate/kk") {
+                let logoInfo = currentLogoPayload(for: .tahsilat, firma: resolvedFirma)
+                var islemDict: [String: Any] = [
+                    "Id": Int(matchedKk?.id ?? hareket.id) ?? 1,
+                    "MusteriId": matchedKk?.musteriId ?? (Int(cari.id) ?? 0),
+                    "MusteriUnvan": matchedKk?.musteriUnvan ?? cari.unvan,
+                    "Tarih": toDotNetIsoDate(matchedKk?.tarih ?? hareket.tarih),
+                    "Tutar": matchedKk?.tutar ?? tutar,
+                    "Banka": matchedKk?.banka ?? "-",
+                    "KartNo": matchedKk?.kartNo ?? "-",
+                    "OnayKodu": matchedKk?.onayKodu ?? (hareket.belgeNo ?? "-"),
+                    "Durum": matchedKk?.durum ?? "Portföyde",
+                    "IslemTuru": matchedKk?.islemTuru ?? (hareket.islemTuru ?? "Kredi Kartı"),
+                    "Aciklama": matchedKk?.aciklama ?? (hareket.aciklama ?? "")
+                ]
+                if let vadeStr = matchedKk?.vadeTarihi ?? hareket.vadeTarihi, !vadeStr.isEmpty {
+                    islemDict["VadeTarihi"] = toDotNetIsoDate(vadeStr)
+                }
+                if let yonId = matchedKk?.yonlendirilenCariId {
+                    islemDict["YonlendirilenCariId"] = yonId
+                    islemDict["YonlendirilenCariUnvan"] = matchedKk?.yonlendirilenCariUnvan ?? ""
+                }
+                var payload: [String: Any] = [
+                    "Islem": islemDict,
+                    "ShowLogo": logoInfo.showLogo
+                ]
+                if let b64 = logoInfo.logoBase64 {
+                    payload["LogoBytes"] = b64
+                }
+                if let cloud = await postToCloudRun(url: url, payload: payload) {
+                    return (cloud, "KK_Slip_\(docTag).pdf")
+                }
+            }
+            if let fallback = await fetchOrGenerateMakbuzPDF(
+                makbuzTipi: "Kredi Kartı Slip Formu",
+                cariUnvan: cari.unvan,
+                tarih: hareket.tarih ?? isoTarih,
+                tutar: tutar,
+                aciklama: hareket.aciklama,
+                firma: resolvedFirma
+            ) {
+                return (fallback, "KK_Slip_\(docTag).pdf")
+            }
+            return nil
+        }
+
+        // 2) Havale / EFT Slip
+        if combined.contains("havale") || combined.contains("eft") || combined.contains("virman") || combined.contains("banka") {
+            let matchedEft = await resolveMatchingEft(for: hareket)
+            if let url = await validatedCloudEndpoint(path: "/generate/eft") {
+                let logoInfo = currentLogoPayload(for: .tahsilat, firma: resolvedFirma)
+                var islemDict: [String: Any] = [
+                    "Id": Int(matchedEft?.id ?? hareket.id) ?? 1,
+                    "MusteriId": matchedEft?.musteriId ?? (Int(cari.id) ?? 0),
+                    "MusteriUnvan": matchedEft?.aliciUnvan ?? cari.unvan,
+                    "Tarih": toDotNetIsoDate(matchedEft?.tarih ?? hareket.tarih),
+                    "Tutar": matchedEft?.tutar ?? tutar,
+                    "Banka": matchedEft?.banka ?? "-",
+                    "HesapNo": matchedEft?.hesapNo ?? (matchedEft?.aliciIban ?? "-"),
+                    "DekontNo": matchedEft?.dekontNo ?? (hareket.belgeNo ?? "-"),
+                    "EvrakNo": matchedEft?.dekontNo ?? (hareket.belgeNo ?? ""),
+                    "Durum": matchedEft?.durum ?? "Tamamlandı",
+                    "IslemTuru": matchedEft?.islemTuru ?? (hareket.islemTuru ?? "Havale/EFT"),
+                    "Aciklama": matchedEft?.aciklama ?? (hareket.aciklama ?? "")
+                ]
+                if let yonId = matchedEft?.yonlendirilenCariId {
+                    islemDict["YonlendirilenCariId"] = yonId
+                    islemDict["YonlendirilenCariUnvan"] = matchedEft?.yonlendirilenCariUnvan ?? ""
+                }
+                var payload: [String: Any] = [
+                    "Islem": islemDict,
+                    "ShowLogo": logoInfo.showLogo
+                ]
+                if let b64 = logoInfo.logoBase64 {
+                    payload["LogoBytes"] = b64
+                }
+                if let cloud = await postToCloudRun(url: url, payload: payload) {
+                    return (cloud, "EFT_Slip_\(docTag).pdf")
+                }
+            }
+            if let fallback = await fetchOrGenerateMakbuzPDF(
+                makbuzTipi: "Havale / EFT Slip Formu",
+                cariUnvan: cari.unvan,
+                tarih: hareket.tarih ?? isoTarih,
+                tutar: tutar,
+                aciklama: hareket.aciklama,
+                firma: resolvedFirma
+            ) {
+                return (fallback, "EFT_Slip_\(docTag).pdf")
+            }
+            return nil
+        }
+
+        // 3) Çek / Senet Formu
+        if combined.contains("çek") || combined.contains("cek") || combined.contains("senet") {
+            let matchedCek = await resolveMatchingCek(for: hareket)
+            if let url = await validatedCloudEndpoint(path: "/generate/cek") {
+                let logoInfo = currentLogoPayload(for: .tahsilat, firma: resolvedFirma)
+                let cekDict: [String: Any] = [
+                    "Id": Int(matchedCek?.id ?? hareket.id) ?? 1,
+                    "CekNo": matchedCek?.cekNo ?? (hareket.belgeNo ?? "-"),
+                    "CariId": matchedCek?.cariId ?? (Int(cari.id) ?? 0),
+                    "CariUnvan": matchedCek?.cariUnvan ?? cari.unvan,
+                    "IslemTarihi": toDotNetIsoDate(matchedCek?.islemTarihi ?? hareket.tarih),
+                    "PortfoyNo": matchedCek?.portfoyNo ?? (hareket.belgeNo ?? "-"),
+                    "SeriNo": matchedCek?.seriNo ?? (matchedCek?.cekNo ?? (hareket.belgeNo ?? "-")),
+                    "VadeTarihi": toDotNetIsoDate(matchedCek?.vadeTarihi ?? (hareket.vadeTarihi ?? hareket.tarih)),
+                    "Tutar": matchedCek?.tutar ?? tutar,
+                    "Borclu": matchedCek?.borclu ?? cari.unvan,
+                    "Banka": matchedCek?.banka ?? "-",
+                    "Sube": matchedCek?.sube ?? "-",
+                    "HesapNo": matchedCek?.hesapNo ?? "-",
+                    "CekTuru": matchedCek?.cekTuru ?? (hareket.borc > 0 ? "Verilen" : "Müşteri"),
+                    "Durum": matchedCek?.durum ?? "Portföyde",
+                    "Aciklama": matchedCek?.aciklama ?? (hareket.aciklama ?? "")
+                ]
+                var payload: [String: Any] = [
+                    "Cek": cekDict,
+                    "ShowLogo": logoInfo.showLogo
+                ]
+                if let b64 = logoInfo.logoBase64 {
+                    payload["LogoBytes"] = b64
+                }
+                if let cloud = await postToCloudRun(url: url, payload: payload) {
+                    return (cloud, "Cek_\(docTag).pdf")
+                }
+            }
+            if let fallback = await fetchOrGenerateMakbuzPDF(
+                makbuzTipi: combined.contains("senet") ? "Senet Formu" : "Çek Formu",
+                cariUnvan: cari.unvan,
+                tarih: hareket.tarih ?? isoTarih,
+                tutar: tutar,
+                aciklama: hareket.aciklama,
+                firma: resolvedFirma
+            ) {
+                return (fallback, "Cek_\(docTag).pdf")
+            }
+            return nil
+        }
+
+        // 4) Nakit / Tahsilat / Ödeme / Dekont / Devir Makbuzu
+        if let data = await fetchOrGenerateMakbuzPDF(
+            makbuzTipi: hareket.islemTuru ?? (hareket.borc > 0 ? "Ödeme" : "Tahsilat"),
+            cariUnvan: cari.unvan,
+            tarih: hareket.tarih ?? isoTarih,
+            tutar: tutar,
+            aciklama: hareket.aciklama,
+            firma: resolvedFirma
+        ) {
+            return (data, "Makbuz_\(docTag).pdf")
+        }
+        return nil
+    }
+
+    private func resolveMatchingKrediKarti(for hareket: CariHareket) async -> KrediKartiIslem? {
+        let docClean = (hareket.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tutar = hareket.borc > 0 ? hareket.borc : hareket.alacak
+        var filters: [String: String] = [:]
+        if let cid = hareket.cariId, !cid.isEmpty {
+            filters["musteri_id"] = "eq.\(cid)"
+        }
+        let fetched: [KrediKartiIslem] = (try? await SupabaseService.shared.fetch(from: "kredi_karti_islemler", filters: filters, limit: 50)) ?? []
+        if let ref = hareket.refId, !ref.isEmpty,
+           let matchRef = fetched.first(where: { $0.id == ref || $0.uuid == ref }) {
+            return matchRef
+        }
+        if !docClean.isEmpty,
+           let matchDoc = fetched.first(where: { ($0.onayKodu ?? "").caseInsensitiveCompare(docClean) == .orderedSame }) {
+            return matchDoc
+        }
+        return fetched.first(where: { abs($0.tutar - tutar) < 0.01 })
+    }
+
+    private func resolveMatchingEft(for hareket: CariHareket) async -> EftIslem? {
+        let docClean = (hareket.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tutar = hareket.borc > 0 ? hareket.borc : hareket.alacak
+        var filters: [String: String] = [:]
+        if let cid = hareket.cariId, !cid.isEmpty {
+            filters["musteri_id"] = "eq.\(cid)"
+        }
+        let fetched: [EftIslem] = (try? await SupabaseService.shared.fetch(from: "eft_islemler", filters: filters, limit: 50)) ?? []
+        if let ref = hareket.refId, !ref.isEmpty,
+           let matchRef = fetched.first(where: { $0.id == ref || $0.uuid == ref }) {
+            return matchRef
+        }
+        if !docClean.isEmpty,
+           let matchDoc = fetched.first(where: { ($0.dekontNo ?? "").caseInsensitiveCompare(docClean) == .orderedSame }) {
+            return matchDoc
+        }
+        return fetched.first(where: { abs($0.tutar - tutar) < 0.01 })
+    }
+
+    private func resolveMatchingCek(for hareket: CariHareket) async -> Cek? {
+        let docClean = (hareket.belgeNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tutar = hareket.borc > 0 ? hareket.borc : hareket.alacak
+        var filters: [String: String] = [:]
+        if let cid = hareket.cariId, !cid.isEmpty {
+            filters["cari_id"] = "eq.\(cid)"
+        }
+        let fetched: [Cek] = (try? await SupabaseService.shared.fetch(from: "cekler", filters: filters, limit: 50)) ?? []
+        if let ref = hareket.refId, !ref.isEmpty,
+           let matchRef = fetched.first(where: { $0.id == ref || $0.uuid == ref }) {
+            return matchRef
+        }
+        if !docClean.isEmpty,
+           let matchDoc = fetched.first(where: {
+               ($0.cekNo ?? "").caseInsensitiveCompare(docClean) == .orderedSame ||
+               ($0.portfoyNo ?? "").caseInsensitiveCompare(docClean) == .orderedSame ||
+               ($0.seriNo ?? "").caseInsensitiveCompare(docClean) == .orderedSame
+           }) {
+            return matchDoc
+        }
+        return fetched.first(where: { abs($0.tutar - tutar) < 0.01 })
+    }
+
+    // MARK: - 8. VADE TAKİP QUEST PDF (/generate/vade -> /generate/generic -> local)
+    public func fetchOrGenerateVadeRaporuPDF(
+        summaries: [CariVadeSummary],
+        filterTitle: String? = nil
+    ) async -> Data {
+        let items: [VadeReportItemPayload] = summaries.map { s in
+            VadeReportItemPayload(
+                evrakNo: s.cariKod.isEmpty ? "CARİ-\(s.cariId)" : s.cariKod,
+                tur: s.tur,
+                cariAdi: s.cariAdi,
+                vadeTarihi: s.enEskiAcikVadeTarihi,
+                tutar: s.acikBakiye,
+                durum: s.durumText,
+                sonOdemeText: s.sonOdemeText,
+                vadesiGecmisTutar: s.vadesiGecmisTutar,
+                altBilgi: s.kirilimOzetText.isEmpty ? s.altBilgiText : s.kirilimOzetText
+            )
+        }
+        let headers = [
+            "Tür", "Cari Kodu", "Cari Ünvanı", "En Eski Vade",
+            "Son Tahsilat / Ödeme", "Toplam Kalan", "Vadesi Geçmiş",
+            "Vade Durumu", "Tarih Dağılımı"
+        ]
+        var rows: [[String]] = summaries.map { item in
+            [
+                item.tur,
+                item.cariKod.isEmpty ? "CARİ-\(item.cariId)" : item.cariKod,
+                item.cariAdi,
+                AppFormatters.shortDate.string(from: item.enEskiAcikVadeTarihi),
+                item.sonOdemeText,
+                AppFormatters.money(item.acikBakiye),
+                AppFormatters.money(item.vadesiGecmisTutar),
+                item.durumText,
+                item.kirilimOzetText.isEmpty ? item.altBilgiText : item.kirilimOzetText
+            ]
+        }
+        let sumKalan = summaries.reduce(0.0) { $0 + $1.acikBakiye }
+        let sumGeciken = summaries.reduce(0.0) { $0 + $1.vadesiGecmisTutar }
+        rows.append([
+            "TOPLAM", "", "\(summaries.count) Cari", "", "",
+            AppFormatters.money(sumKalan),
+            AppFormatters.money(sumGeciken),
+            "", ""
+        ])
+        let subtitle = filterTitle ?? "Tüm Vade Kalemleri · \(summaries.count) Cari"
+        return await fetchOrGenerateVadeRaporuPDF(
+            items: items,
+            filterTitle: subtitle,
+            headers: headers,
+            rows: rows
+        )
+    }
+
+    public func fetchOrGenerateVadeRaporuPDF(
+        items: [VadeReportItemPayload],
+        filterTitle: String? = nil,
+        headers: [String]? = nil,
+        rows: [[String]]? = nil
+    ) async -> Data {
+        let resolvedFirma = await resolveFirmaProfili()
+
+        if let url = await validatedCloudEndpoint(path: "/generate/vade", requiresV2: true) {
+            let logoInfo = currentLogoPayload(for: .raporlar, firma: resolvedFirma)
+            let itemDicts: [[String: Any]] = items.map { item in
+                [
+                    "EvrakNo": item.evrakNo,
+                    "Tur": item.tur,
+                    "CariAdi": item.cariAdi,
+                    "VadeTarihi": toDotNetIsoDate(item.vadeTarihi),
+                    "Tutar": item.tutar,
+                    "Durum": item.durum,
+                    "SonOdemeText": item.sonOdemeText,
+                    "VadesiGecmisTutar": item.vadesiGecmisTutar,
+                    "AltBilgi": item.altBilgi
+                ]
+            }
+            var payload: [String: Any] = [
+                "Items": itemDicts,
+                "ThemeColor": currentCloudThemeColor,
+                "ActiveReportYear": activeReportYear,
+                "ShowLogo": logoInfo.showLogo
+            ]
+            if let b64 = logoInfo.logoBase64 {
+                payload["LogoBytes"] = b64
+            }
+            if let cloud = await postToCloudRun(url: url, payload: payload) {
+                return cloud
+            }
+        }
+
+        // Fallback 1: /generate/generic (works on v1.2 and v2.0)
+        let fallbackHeaders = headers ?? ["Tür", "Cari / Muhatap", "En Eski Vade", "Son Ödeme/Tahsilat", "Toplam Kalan", "Vade Durumu"]
+        let fallbackRows: [[String]] = rows ?? items.map { item in
+            let sonIslem = (!item.sonOdemeText.isEmpty && item.sonOdemeText != "—")
+                ? item.sonOdemeText
+                : (!item.evrakNo.isEmpty ? item.evrakNo : "—")
+            let durumStr = item.altBilgi.isEmpty ? item.durum : "\(item.durum) (\(item.altBilgi))"
+            return [
+                item.tur,
+                item.cariAdi,
+                AppFormatters.shortDate.string(from: item.vadeTarihi),
+                sonIslem,
+                AppFormatters.money(item.tutar),
+                durumStr
+            ]
+        }
+        let subtitle = filterTitle ?? "Rapor Tarihi: \(AppFormatters.shortDate.string(from: Date()))"
+        if let remoteGeneric = await fetchRemoteGenericTablePDF(
+            title: "CARİ VADE TAKİP RAPORU",
+            headers: fallbackHeaders,
+            rows: fallbackRows,
+            subtitle: subtitle
+        ) {
+            return remoteGeneric
+        }
+
+        // Fallback 2: Local SwissAudit PDF
+        return generateGenericReportPDF(
+            title: "CARİ VADE TAKİP RAPORU",
+            subtitle: subtitle,
+            headers: fallbackHeaders,
+            rows: fallbackRows
+        )
+    }
+
+    // MARK: - 9. MÜŞTERİ TAKİP (CRM) QUEST PDF (/generate/musteri-takip -> local SwissAudit)
+    public func fetchOrGenerateMusteriTakipPDF(
+        klasor: MusteriTakipKlasor,
+        detaylar: [MusteriTakipDetay]
+    ) async -> Data {
+        let resolvedFirma = await resolveFirmaProfili()
+
+        if let url = await validatedCloudEndpoint(path: "/generate/musteri-takip", requiresV2: true) {
+            let logoInfo = currentLogoPayload(for: .raporlar, firma: resolvedFirma)
+            let klasorDict: [String: Any] = [
+                "Id": klasor.id,
+                "TenantId": klasor.tenantId ?? SupabaseService.shared.tenantId,
+                "CariId": klasor.cariId,
+                "CariUnvan": klasor.cariUnvan,
+                "CariKod": klasor.cariKod ?? "",
+                "Telefon": klasor.telefon ?? "",
+                "Yetkili": klasor.yetkili ?? "",
+                "Etiket": klasor.etiket ?? "Yeni İletişim",
+                "Renk": klasor.renk ?? "#3B82F6",
+                "OlusturmaTarihi": toDotNetIsoDate(klasor.olusturmaTarihi),
+                "SonIslemTarihi": toDotNetIsoDate(klasor.sonIslemTarihi),
+                "Aciklama": klasor.aciklama ?? ""
+            ]
+            let detayArr: [[String: Any]] = detaylar.map { d in
+                var dict: [String: Any] = [
+                    "Id": d.id,
+                    "TenantId": d.tenantId ?? SupabaseService.shared.tenantId,
+                    "KlasorId": d.klasorId,
+                    "CariId": d.cariId,
+                    "Baslik": d.baslik,
+                    "Icerik": d.icerik ?? "",
+                    "Tip": d.tip,
+                    "ParaBirimi": d.paraBirimi ?? "₺",
+                    "Tarih": toDotNetIsoDate(d.tarih)
+                ]
+                if let fiyat = d.fiyatBilgisi {
+                    dict["FiyatBilgisi"] = fiyat
+                }
+                if let yol = d.dosyaYolu, !yol.isEmpty {
+                    dict["DosyaYolu"] = yol
+                }
+                if let b64 = d.gorselBase64, !b64.isEmpty {
+                    dict["GorselBase64"] = stripDataUriPrefix(b64)
+                }
+                return dict
+            }
+            var payload: [String: Any] = [
+                "Klasor": klasorDict,
+                "Detaylar": detayArr,
+                "ThemeColor": currentCloudThemeColor,
+                "ActiveReportYear": activeReportYear,
+                "ShowLogo": logoInfo.showLogo
+            ]
+            if let b64 = logoInfo.logoBase64 {
+                payload["LogoBytes"] = b64
+            }
+            if let cloud = await postToCloudRun(url: url, payload: payload) {
+                return cloud
+            }
+        }
+
+        return generateMusteriTakipLocalPDF(klasor: klasor, detaylar: detaylar)
+    }
+
+    private func formatMusteriTakipDisplayDate(_ raw: String, includeTime: Bool) -> String {
+        if let parsed = AppFormatters.parseDate(raw) ?? AppFormatters.parseDate(String(raw.prefix(10))) {
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "tr_TR")
+            fmt.dateFormat = includeTime ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy"
+            return fmt.string(from: parsed)
+        }
+        return String(raw.prefix(includeTime ? 16 : 10))
+    }
+
+    public func generateMusteriTakipLocalPDF(
+        klasor: MusteriTakipKlasor,
+        detaylar: [MusteriTakipDetay]
+    ) -> Data {
+        let palette = SwissAuditPalette.from(activeReportTheme)
+        let pageWidth: CGFloat = 595.2
+        let pageHeight: CGFloat = 841.8
+        let margin: CGFloat = 31.18
+        let contentW = pageWidth - margin * 2
+
+        let gorusmeler = detaylar.filter { $0.tip == "Gorusme" }.sorted { $0.tarih > $1.tarih }
+        let fiyatlar = detaylar.filter { $0.tip == "Fiyat" }.sorted { $0.tarih > $1.tarih }
+        let notlar = detaylar.filter { $0.tip == "Not" }.sorted { $0.tarih > $1.tarih }
+        let gorseller = detaylar.filter { $0.tip == "Gorsel" }.sorted { $0.tarih > $1.tarih }
+
+        var subParts: [String] = []
+        if !klasor.cariUnvan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            subParts.append("Müşteri: \(klasor.cariUnvan.trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
+        if let kod = klasor.cariKod?.trimmingCharacters(in: .whitespacesAndNewlines), !kod.isEmpty {
+            subParts.append("Kod: \(kod)")
+        }
+        if let yetkili = klasor.yetkili?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !yetkili.isEmpty,
+           yetkili.caseInsensitiveCompare(klasor.cariUnvan.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame {
+            subParts.append("Yetkili: \(yetkili)")
+        }
+        if let tel = klasor.telefon?.trimmingCharacters(in: .whitespacesAndNewlines), !tel.isEmpty {
+            subParts.append("Tel: \(tel)")
+        }
+        let subtitle = subParts.isEmpty ? "Müşteri Görüşme, Fiyat Teklifi ve Evrak Takip Raporu" : subParts.joined(separator: "  •  ")
+        let statusMeta = "Durum: \((klasor.etiket ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Yeni İletişim" : (klasor.etiket ?? "Yeni İletişim"))"
+        let docCode = buildAuditDocumentCode(title: "MT-\(klasor.cariUnvan)")
+
+        let kpis: [AuditKpiItem] = [
+            AuditKpiItem(label: "Görüşme Kaydı", value: "\(gorusmeler.count) Adet", subtext: "Toplantı & İletişim", highlightPositive: !gorusmeler.isEmpty, highlightNegative: false),
+            AuditKpiItem(label: "Fiyat Teklifi", value: "\(fiyatlar.count) Adet", subtext: "Verilen Teklifler", highlightPositive: !fiyatlar.isEmpty, highlightNegative: false),
+            AuditKpiItem(label: "Özel Notlar", value: "\(notlar.count) Adet", subtext: "Hatırlatma & Kayıt", highlightPositive: false, highlightNegative: false),
+            AuditKpiItem(label: "Görsel & Evrak", value: "\(gorseller.count) Adet", subtext: "Ekli Dokümanlar", highlightPositive: false, highlightNegative: false)
+        ]
+
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [
+            kCGPDFContextCreator: "Ermay Muhasebe Denetim Raporu",
+            kCGPDFContextTitle: "Müşteri Takip Raporu - \(klasor.cariUnvan)"
+        ] as [String: Any]
+
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight), format: format)
+        return renderer.pdfData { context in
+            let drawHeader = { () -> CGFloat in
+                self.drawSwissAuditHeader(
+                    pageWidth: pageWidth,
+                    margin: margin,
+                    title: "MÜŞTERİ TAKİP & GÖRÜŞME RAPORU",
+                    subtitle: subtitle,
+                    docCode: docCode,
+                    metaLine: statusMeta,
+                    palette: palette
+                )
+            }
+
+            func drawEmptyBanner(_ msg: String, y startY: CGFloat) -> CGFloat {
+                var curY = startY
+                if curY + 30 > pageHeight - margin {
+                    context.beginPage()
+                    curY = drawHeader()
+                }
+                let rect = CGRect(x: margin, y: curY, width: contentW, height: 26)
+                palette.surfaceTint.setFill()
+                UIBezierPath(rect: rect).fill()
+                palette.border.setStroke()
+                let b = UIBezierPath(rect: rect)
+                b.lineWidth = 0.6
+                b.stroke()
+                (msg as NSString).draw(
+                    in: CGRect(x: margin + 10, y: curY + 7, width: contentW - 20, height: 14),
+                    withAttributes: [.font: UIFont.italicSystemFont(ofSize: 8), .foregroundColor: palette.inkMuted]
+                )
+                return curY + 34
+            }
+
+            context.beginPage()
+            var y = drawHeader()
+            y = self.drawAuditKpiStrip(x: margin, y: y, width: contentW, items: kpis, palette: palette)
+
+            if let ack = klasor.aciklama?.trimmingCharacters(in: .whitespacesAndNewlines), !ack.isEmpty {
+                let textRect = (ack as NSString).boundingRect(
+                    with: CGSize(width: contentW - 20, height: 120),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    attributes: [.font: UIFont.systemFont(ofSize: 8)],
+                    context: nil
+                )
+                let boxH = ceil(textRect.height) + 24
+                let box = CGRect(x: margin, y: y, width: contentW, height: boxH)
+                palette.surfaceTint.setFill()
+                UIBezierPath(rect: box).fill()
+                palette.accent.setFill()
+                UIBezierPath(rect: CGRect(x: margin, y: y, width: 2.5, height: boxH)).fill()
+                ("KLASÖR ÖZETİ / AÇIKLAMA" as NSString).draw(
+                    at: CGPoint(x: margin + 10, y: y + 6),
+                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 6.8), .foregroundColor: palette.accentDark]
+                )
+                (ack as NSString).draw(
+                    in: CGRect(x: margin + 10, y: y + 17, width: contentW - 20, height: ceil(textRect.height) + 4),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 8), .foregroundColor: palette.inkSecondary]
+                )
+                y += boxH + 10
+            }
+
+            // 1.0 Görüşmeler
+            y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "1.0", sectionTitle: "Görüşme ve Toplantı Notları", description: nil, palette: palette)
+            if gorusmeler.isEmpty {
+                y = drawEmptyBanner("Kayıtlı görüşme bulunmamaktadır.", y: y)
+            } else {
+                let gRows: [[String]] = gorusmeler.map { g in
+                    [
+                        formatMusteriTakipDisplayDate(g.tarih, includeTime: true),
+                        g.baslik.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "-" : g.baslik.trimmingCharacters(in: .whitespacesAndNewlines),
+                        (g.icerik ?? "-").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "-" : (g.icerik ?? "-")
+                    ]
+                }
+                y = self.drawAuditTable(context: context, pageWidth: pageWidth, pageHeight: pageHeight, margin: margin, startY: y, headers: ["Tarih", "Görüşme Konusu", "Detay ve Anlaşmalar"], rows: gRows, palette: palette, onNewPage: drawHeader)
+            }
+
+            // 2.0 Fiyat Teklifleri
+            if y + 70 > pageHeight - margin {
+                context.beginPage()
+                y = drawHeader()
+            }
+            y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "2.0", sectionTitle: "Verilen Fiyat Teklifleri", description: nil, palette: palette)
+            if fiyatlar.isEmpty {
+                y = drawEmptyBanner("Kayıtlı fiyat teklifi bulunmamaktadır.", y: y)
+            } else {
+                let fRows: [[String]] = fiyatlar.map { f in
+                    let fiyatStr = String(format: "%.2f %@", f.fiyatBilgisi ?? 0.0, f.paraBirimi ?? "₺")
+                    return [
+                        formatMusteriTakipDisplayDate(f.tarih, includeTime: false),
+                        f.baslik.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "-" : f.baslik.trimmingCharacters(in: .whitespacesAndNewlines),
+                        fiyatStr,
+                        (f.icerik ?? "-").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "-" : (f.icerik ?? "-")
+                    ]
+                }
+                y = self.drawAuditTable(context: context, pageWidth: pageWidth, pageHeight: pageHeight, margin: margin, startY: y, headers: ["Tarih", "Teklif / Ürün", "Fiyat", "Açıklama / Şartlar"], rows: fRows, palette: palette, compactDateColumn: true, onNewPage: drawHeader)
+            }
+
+            // 3.0 Özel Notlar
+            if y + 70 > pageHeight - margin {
+                context.beginPage()
+                y = drawHeader()
+            }
+            y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "3.0", sectionTitle: "Özel Notlar & Hatırlatmalar", description: nil, palette: palette)
+            if notlar.isEmpty {
+                y = drawEmptyBanner("Kayıtlı not bulunmamaktadır.", y: y)
+            } else {
+                for n in notlar {
+                    let body = (n.icerik ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let bodyRect = (body as NSString).boundingRect(
+                        with: CGSize(width: contentW - 20, height: 180),
+                        options: [.usesLineFragmentOrigin, .usesFontLeading],
+                        attributes: [.font: UIFont.systemFont(ofSize: 8)],
+                        context: nil
+                    )
+                    let cardH = (body.isEmpty ? 24 : ceil(bodyRect.height) + 28)
+                    if y + cardH + 6 > pageHeight - margin {
+                        context.beginPage()
+                        y = drawHeader()
+                    }
+                    let cardRect = CGRect(x: margin, y: y, width: contentW, height: cardH)
+                    palette.surfaceTint.setFill()
+                    UIBezierPath(rect: cardRect).fill()
+                    palette.border.setStroke()
+                    let cStroke = UIBezierPath(rect: cardRect)
+                    cStroke.lineWidth = 0.6
+                    cStroke.stroke()
+                    palette.accent.setFill()
+                    UIBezierPath(rect: CGRect(x: margin, y: y, width: 2.5, height: cardH)).fill()
+
+                    (n.baslik.isEmpty ? "Not" : n.baslik as NSString).draw(
+                        in: CGRect(x: margin + 10, y: y + 6, width: contentW - 120, height: 13),
+                        withAttributes: [.font: UIFont.boldSystemFont(ofSize: 8.5), .foregroundColor: palette.ink]
+                    )
+                    let rightPara = NSMutableParagraphStyle()
+                    rightPara.alignment = .right
+                    (formatMusteriTakipDisplayDate(n.tarih, includeTime: true) as NSString).draw(
+                        in: CGRect(x: margin + contentW - 105, y: y + 6, width: 95, height: 12),
+                        withAttributes: [.font: UIFont.systemFont(ofSize: 7.5), .foregroundColor: palette.inkMuted, .paragraphStyle: rightPara]
+                    )
+                    if !body.isEmpty {
+                        (body as NSString).draw(
+                            in: CGRect(x: margin + 10, y: y + 21, width: contentW - 20, height: ceil(bodyRect.height) + 4),
+                            withAttributes: [.font: UIFont.systemFont(ofSize: 8), .foregroundColor: palette.inkSecondary]
+                        )
+                    }
+                    y += cardH + 6
+                }
+            }
+
+            // 4.0 Görseller & Evraklar
+            if y + 70 > pageHeight - margin {
+                context.beginPage()
+                y = drawHeader()
+            }
+            y = self.drawAuditSectionHeader(x: margin, y: y, width: contentW, sectionNumber: "4.0", sectionTitle: "Görseller & Evraklar (\(gorseller.count) Adet)", description: nil, palette: palette)
+            if gorseller.isEmpty {
+                _ = drawEmptyBanner("Kayıtlı görsel veya evrak bulunmamaktadır.", y: y)
+            } else {
+                for img in gorseller {
+                    var decodedImg: UIImage? = nil
+                    if let b64 = img.gorselBase64, !b64.isEmpty {
+                        let pure = stripDataUriPrefix(b64)
+                        if let imgData = Data(base64Encoded: pure, options: .ignoreUnknownCharacters) {
+                            decodedImg = UIImage(data: imgData)
+                        }
+                    }
+                    let imgDrawH: CGFloat = decodedImg != nil ? 170 : 28
+                    let cardH = 22 + imgDrawH + 12
+                    if y + cardH > pageHeight - margin {
+                        context.beginPage()
+                        y = drawHeader()
+                    }
+                    let cardRect = CGRect(x: margin, y: y, width: contentW, height: cardH)
+                    UIColor.white.setFill()
+                    UIBezierPath(rect: cardRect).fill()
+                    palette.border.setStroke()
+                    let cStroke = UIBezierPath(rect: cardRect)
+                    cStroke.lineWidth = 0.7
+                    cStroke.stroke()
+
+                    let hdrRect = CGRect(x: margin, y: y, width: contentW, height: 22)
+                    palette.surfaceTint.setFill()
+                    UIBezierPath(rect: hdrRect).fill()
+                    palette.border.setStroke()
+                    let hLine = UIBezierPath()
+                    hLine.move(to: CGPoint(x: margin, y: y + 22))
+                    hLine.addLine(to: CGPoint(x: margin + contentW, y: y + 22))
+                    hLine.lineWidth = 0.6
+                    hLine.stroke()
+
+                    (img.baslik.isEmpty ? "Evrak / Görsel" : img.baslik as NSString).draw(
+                        in: CGRect(x: margin + 8, y: y + 5, width: contentW - 115, height: 13),
+                        withAttributes: [.font: UIFont.boldSystemFont(ofSize: 8.3), .foregroundColor: palette.ink]
+                    )
+                    let rightPara = NSMutableParagraphStyle()
+                    rightPara.alignment = .right
+                    (formatMusteriTakipDisplayDate(img.tarih, includeTime: true) as NSString).draw(
+                        in: CGRect(x: margin + contentW - 105, y: y + 5, width: 97, height: 12),
+                        withAttributes: [.font: UIFont.systemFont(ofSize: 7.3), .foregroundColor: palette.inkMuted, .paragraphStyle: rightPara]
+                    )
+
+                    if let uiImg = decodedImg {
+                        let maxW = contentW - 16
+                        let maxH = imgDrawH
+                        let aspect = uiImg.size.width / max(uiImg.size.height, 1)
+                        var drawW = maxH * aspect
+                        var drawH = maxH
+                        if drawW > maxW {
+                            drawW = maxW
+                            drawH = drawW / max(aspect, 0.1)
+                        }
+                        let drawX = margin + (contentW - drawW) / 2
+                        let drawY = y + 28 + (maxH - drawH) / 2
+                        uiImg.draw(in: CGRect(x: drawX, y: drawY, width: drawW, height: drawH))
+                    } else {
+                        let fallbackTxt = "[Dosya / Görsel: \(img.dosyaYolu ?? img.icerik ?? "Ekli Belge")]"
+                        (fallbackTxt as NSString).draw(
+                            in: CGRect(x: margin + 8, y: y + 28, width: contentW - 16, height: 14),
+                            withAttributes: [.font: UIFont.italicSystemFont(ofSize: 7.8), .foregroundColor: palette.inkMuted]
+                        )
+                    }
+                    y += cardH + 8
+                }
+            }
+        }
+    }
     
     // MARK: - Universal Cloud Run POST Worker
     private func postToCloudRun(url: URL, payload: [String: Any]) async -> Data? {
@@ -1063,7 +2032,7 @@ public final class PDFService {
         baseComps.host = host
         baseComps.port = url.port
         guard let baseUrlStr = baseComps.string,
-              await isCloudServerSwissAuditV2(baseUrl: baseUrlStr) else {
+              await probeCloudServerHealth(baseUrl: baseUrlStr).isHealthy else {
             return nil
         }
         guard let httpBody = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
@@ -1318,21 +2287,216 @@ public final class PDFService {
         cari: CariKart?,
         firma: FirmaProfili = FirmaProfili.varsayilan
     ) -> Data? {
-        let dummyFatura = Fatura(
-            id: siparis.id,
-            faturaNo: siparis.siparisNo,
-            faturaTuru: "Sipariş",
-            cariId: siparis.cariId,
-            cariUnvan: siparis.cariUnvan ?? cari?.unvan,
-            tarih: siparis.tarih,
-            vadeTarihi: siparis.teslimTarihi,
-            araToplam: siparis.araToplam,
-            kdvToplami: siparis.kdvToplami,
-            iskontoToplami: siparis.iskontoToplami,
-            genelToplam: siparis.genelToplam,
-            kalemler: kalemler.map { FaturaKalem(stokId: $0.stokId, stokKodu: $0.stokKodu, stokAdi: $0.stokAdi, miktar: $0.miktar, birim: $0.birim ?? "Adet", birimFiyat: $0.birimFiyat, kdvOrani: $0.kdvOrani, toplamTutar: $0.toplamTutar) }
-        )
-        return generateFaturaPDF(fatura: dummyFatura, firma: firma)
+        let pageSettings = resolvedPageSettings(for: .siparis, firma: firma)
+        let isA5 = pageSettings.size.uppercased() == "A5"
+        let isLandscape = pageSettings.orientation.lowercased() == "landscape" || pageSettings.orientation.lowercased() == "yatay"
+        let baseW: CGFloat = isA5 ? 419.5 : 595.2
+        let baseH: CGFloat = isA5 ? 595.2 : 841.8
+        let pageWidth: CGFloat = isLandscape ? baseH : baseW
+        let pageHeight: CGFloat = isLandscape ? baseW : baseH
+        let margin: CGFloat = 14.17 // 0.5 cm QuestPDF exact margin
+        let contentW = pageWidth - (margin * 2)
+
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [
+            kCGPDFContextCreator: "Ermay Muhasebe Mobil",
+            kCGPDFContextAuthor: firma.firmaAdi,
+            kCGPDFContextTitle: "Sipariş - \(siparis.siparisNo)"
+        ] as [String: Any]
+
+        let trCulture = Locale(identifier: "tr_TR")
+        let borderLight = UIColor(red: 226/255, green: 232/255, blue: 240/255, alpha: 1.0)
+        let bgSlate = UIColor(red: 248/255, green: 250/255, blue: 252/255, alpha: 1.0)
+        let mutedSlate = UIColor(red: 100/255, green: 116/255, blue: 139/255, alpha: 1.0)
+        let darkSlate = UIColor(red: 30/255, green: 41/255, blue: 59/255, alpha: 1.0)
+
+        let logoInfo = currentLogoPayload(for: .siparis, firma: firma)
+        var siparisLogo: UIImage? = nil
+        if logoInfo.showLogo, let b64 = logoInfo.logoBase64,
+           let imgData = Data(base64Encoded: b64, options: .ignoreUnknownCharacters) {
+            siparisLogo = UIImage(data: imgData)
+        }
+
+        let displayTarih = formatMusteriTakipDisplayDate(siparis.tarih, includeTime: false)
+        let colWidths: [CGFloat] = [
+            24,
+            contentW * 0.36,
+            contentW * 0.19,
+            contentW * 0.19,
+            contentW - 24 - (contentW * 0.36) - (contentW * 0.19) - (contentW * 0.19)
+        ]
+
+        func drawSiparisHeader(in pageRect: CGRect) -> CGFloat {
+            var y = margin
+            let rightPara = NSMutableParagraphStyle()
+            rightPara.alignment = .right
+            ("TARİH: \(displayTarih)" as NSString).draw(
+                in: CGRect(x: margin, y: y, width: contentW, height: 12),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 8), .foregroundColor: darkSlate, .paragraphStyle: rightPara]
+            )
+            y += 14
+
+            let boxH: CGFloat = 62
+            let cariBoxW = contentW * 0.48
+            let cariRect = CGRect(x: margin, y: y, width: cariBoxW, height: boxH)
+            bgSlate.setFill()
+            UIBezierPath(rect: cariRect).fill()
+            borderLight.setStroke()
+            let cbPath = UIBezierPath(rect: cariRect)
+            cbPath.lineWidth = 0.5
+            cbPath.stroke()
+
+            let custName = (siparis.cariUnvan ?? cari?.unvan ?? "").uppercased(with: trCulture)
+            (custName as NSString).draw(
+                in: CGRect(x: margin + 8, y: y + 6, width: cariBoxW - 16, height: 14),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 9), .foregroundColor: UIColor.black]
+            )
+            var detailLines: [String] = []
+            if let vkn = cari?.vergiNo, !vkn.isEmpty {
+                detailLines.append("VKN/TC: \(vkn)")
+            }
+            if let adr = cari?.adres, !adr.isEmpty {
+                detailLines.append(adr)
+            }
+            if !detailLines.isEmpty {
+                (detailLines.joined(separator: "\n") as NSString).draw(
+                    in: CGRect(x: margin + 8, y: y + 22, width: cariBoxW - 16, height: 34),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 7), .foregroundColor: mutedSlate]
+                )
+            }
+
+            if let logoImg = siparisLogo {
+                let maxW = contentW * 0.36
+                let maxH: CGFloat = 48
+                let aspect = logoImg.size.width / max(logoImg.size.height, 1)
+                var drawH = maxH
+                var drawW = drawH * aspect
+                if drawW > maxW {
+                    drawW = maxW
+                    drawH = drawW / max(aspect, 0.1)
+                }
+                let logoX = pageWidth - margin - drawW
+                let logoY = y + (boxH - drawH) / 2
+                logoImg.draw(in: CGRect(x: logoX, y: logoY, width: drawW, height: drawH))
+            }
+
+            return y + boxH + 10
+        }
+
+        func drawTableHeader(at y: CGFloat) -> CGFloat {
+            let hdrH: CGFloat = 22
+            let headers = ["#", "ÜRÜN / HİZMET", "MİKTAR", "MİKTAR AÇIKLAMASI", "AÇIKLAMA"]
+            var cx = margin
+            for (idx, h) in headers.enumerated() {
+                let cellRect = CGRect(x: cx, y: y, width: colWidths[idx], height: hdrH)
+                UIColor.black.setStroke()
+                let path = UIBezierPath(rect: cellRect)
+                path.lineWidth = 0.5
+                path.stroke()
+                (h as NSString).draw(
+                    in: CGRect(x: cx + 4, y: y + 6, width: colWidths[idx] - 8, height: 12),
+                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 7.5), .foregroundColor: UIColor.black]
+                )
+                cx += colWidths[idx]
+            }
+            return y + hdrH
+        }
+
+        func drawFooter() {
+            ("ERMAY TEKNİK TEKSTİL | www.ermaysanayi.com" as NSString).draw(
+                at: CGPoint(x: margin, y: pageHeight - margin - 10),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 7), .foregroundColor: UIColor(white: 0.6, alpha: 1.0)]
+            )
+        }
+
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight), format: format)
+        return renderer.pdfData { context in
+            context.beginPage()
+            var y = drawSiparisHeader(in: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
+            y = drawTableHeader(at: y)
+            drawFooter()
+
+            let fmtNum = NumberFormatter()
+            fmtNum.locale = trCulture
+            fmtNum.numberStyle = .decimal
+            fmtNum.minimumFractionDigits = 1
+            fmtNum.maximumFractionDigits = 1
+
+            for (idx, item) in kalemler.enumerated() {
+                let qtyStr = "\(fmtNum.string(from: NSNumber(value: item.miktar)) ?? String(format: "%.1f", item.miktar)) \(item.birim ?? "")"
+                let descText = item.stokAdi.uppercased(with: trCulture)
+                let noteText = item.aciklama ?? ""
+                let prodRect = (descText as NSString).boundingRect(
+                    with: CGSize(width: colWidths[1] - 8, height: 80),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    attributes: [.font: UIFont.boldSystemFont(ofSize: 8)],
+                    context: nil
+                )
+                let rowH = max(20, ceil(prodRect.height) + (noteText.isEmpty ? 8 : 18))
+
+                if y + rowH > pageHeight - margin - 24 {
+                    context.beginPage()
+                    y = drawSiparisHeader(in: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
+                    y = drawTableHeader(at: y)
+                    drawFooter()
+                }
+
+                let cellTexts = ["\(idx + 1)", descText, qtyStr, "", noteText]
+                var cx = margin
+                for colIdx in 0..<5 {
+                    let cellRect = CGRect(x: cx, y: y, width: colWidths[colIdx], height: rowH)
+                    UIColor.black.setStroke()
+                    let path = UIBezierPath(rect: cellRect)
+                    path.lineWidth = 0.6
+                    path.stroke()
+
+                    if colIdx == 1 {
+                        (descText as NSString).draw(
+                            in: CGRect(x: cx + 4, y: y + 4, width: colWidths[colIdx] - 8, height: ceil(prodRect.height) + 2),
+                            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 8), .foregroundColor: UIColor.black]
+                        )
+                        if !noteText.isEmpty {
+                            (noteText as NSString).draw(
+                                in: CGRect(x: cx + 4, y: y + 5 + ceil(prodRect.height), width: colWidths[colIdx] - 8, height: 10),
+                                withAttributes: [.font: UIFont.italicSystemFont(ofSize: 6.8), .foregroundColor: mutedSlate]
+                            )
+                        }
+                    } else {
+                        (cellTexts[colIdx] as NSString).draw(
+                            in: CGRect(x: cx + 4, y: y + 4, width: colWidths[colIdx] - 8, height: rowH - 8),
+                            withAttributes: [.font: UIFont.systemFont(ofSize: 8), .foregroundColor: UIColor.black]
+                        )
+                    }
+                    cx += colWidths[colIdx]
+                }
+                y += rowH
+            }
+
+            let rawNotes = !(siparis.pdfNotlar ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? (siparis.pdfNotlar ?? "")
+                : (siparis.aciklama ?? "")
+            let cleanedNotes = rawNotes
+                .replacingOccurrences(of: "(Siparişten Dönüştürüldü)", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "(Tekliften Dönüştürüldü)", with: "", options: .caseInsensitive)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if !cleanedNotes.isEmpty {
+                if y + 36 > pageHeight - margin - 20 {
+                    context.beginPage()
+                    y = drawSiparisHeader(in: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
+                    drawFooter()
+                }
+                y += 12
+                ("NOTLAR:" as NSString).draw(
+                    at: CGPoint(x: margin, y: y),
+                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 9), .foregroundColor: UIColor.black]
+                )
+                (cleanedNotes as NSString).draw(
+                    in: CGRect(x: margin, y: y + 13, width: contentW, height: 60),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 8), .foregroundColor: UIColor.black]
+                )
+            }
+        }
     }
     
     // MARK: - Swiss Audit Report PDF Engine (PdfService.Reports.cs + PdfSvgChartBuilder.cs 1:1 Parity)
@@ -1483,12 +2647,10 @@ public final class PDFService {
     }
 
     private func loadReportLogoImage() -> UIImage? {
-        let show = UserDefaults.standard.object(forKey: "pdf_show_logo_raporlar") as? Bool ?? true
-        guard show,
-              let b64 = UserDefaults.standard.string(forKey: "company_logo_base64"),
-              !b64.isEmpty else { return nil }
-        let pureB64 = stripDataUriPrefix(b64)
-        guard !pureB64.isEmpty,
+        let logoInfo = currentLogoPayload(for: .raporlar)
+        guard logoInfo.showLogo,
+              let pureB64 = logoInfo.logoBase64,
+              !pureB64.isEmpty,
               let data = Data(base64Encoded: pureB64, options: .ignoreUnknownCharacters) else { return nil }
         return UIImage(data: data)
     }

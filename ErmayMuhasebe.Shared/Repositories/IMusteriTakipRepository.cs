@@ -12,5 +12,11 @@ namespace ErmayMuhasebe.Repositories
         Task<List<MusteriTakipDetay>> GetDetaylarByTipAsync(int klasorId, string tip);
         Task<int> SaveDetayAsync(MusteriTakipDetay detay);
         Task<int> DeleteDetayAsync(int id);
+
+        Task<List<MusteriTakipGorev>> GetGorevlerByKlasorIdAsync(int klasorId, string? klasorUuid = null);
+        Task<List<MusteriTakipGorev>> GetAllActiveGorevlerAsync();
+        Task<int> SaveGorevAsync(MusteriTakipGorev gorev);
+        Task<bool> ToggleGorevTamamlandiAsync(int id, bool tamamlandi);
+        Task<int> DeleteGorevAsync(int id);
     }
 }

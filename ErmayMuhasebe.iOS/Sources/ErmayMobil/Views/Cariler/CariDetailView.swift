@@ -16,11 +16,11 @@ public struct CariDetailView: View {
     @State private var showTransactionModal: Bool = false
     @State private var activeTransactionType: String = "Tahsilat"
     @State private var selectedHareketForAction: CariHareket? = nil
-    @State private var showHareketActionDialog: Bool = false
-    @State private var showShareOptionsDialog: Bool = false
     @State private var showSingleDeleteConfirm: Bool = false
     @State private var editingHareket: CariHareket? = nil
     @State private var previewingHareket: CariHareket? = nil
+    @State private var selectedFaturaForDetail: Fatura? = nil
+    @State private var previewingEvrak: CariEvrakDisplayItem? = nil
     @State private var editingFatura: Fatura? = nil
     @State private var editingFaturaKalemler: [FaturaKalem] = []
     @State private var showFaturaEditSheet: Bool = false
@@ -193,52 +193,34 @@ public struct CariDetailView: View {
                 }
             )
         }
+        .sheet(item: $selectedFaturaForDetail) { f in
+            NavigationStack {
+                FaturaDetailView(fatura: f)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Kapat") {
+                                selectedFaturaForDetail = nil
+                            }
+                            .foregroundColor(Color(hex: "94A3B8"))
+                        }
+                    }
+            }
+            .enableSwipeBack()
+        }
+        .sheet(item: $previewingEvrak) { ev in
+            CariEvrakPreviewSheet(
+                cari: currentCari,
+                evrak: ev,
+                onViewPDF: {
+                    await generateEvrakPDFData(ev)
+                }
+            )
+        }
         #if canImport(UIKit)
         .sheet(isPresented: $showActivityShareSheet) {
             ShareSheet(activityItems: shareActivityItems)
         }
         #endif
-        .confirmationDialog("Hareket İşlemi", isPresented: $showHareketActionDialog, titleVisibility: .visible) {
-            Button("Görüntüle") {
-                if let h = selectedHareketForAction {
-                    previewingHareket = h
-                }
-            }
-            Button("Düzenle") {
-                if let h = selectedHareketForAction {
-                    beginEditHareket(h)
-                }
-            }
-            Button("Paylaş") {
-                if selectedHareketForAction != nil {
-                    showShareOptionsDialog = true
-                }
-            }
-            Button("Sil", role: .destructive) {
-                if selectedHareketForAction != nil {
-                    showSingleDeleteConfirm = true
-                }
-            }
-            Button("Vazgeç", role: .cancel) {}
-        }
-        .confirmationDialog("Hareketi Paylaş", isPresented: $showShareOptionsDialog, titleVisibility: .visible) {
-            Button("PDF / Makbuz Paylaş") {
-                if let h = selectedHareketForAction {
-                    Task { await shareHareketPDF(h) }
-                }
-            }
-            Button("WhatsApp ile Paylaş") {
-                if let h = selectedHareketForAction {
-                    shareHareketWhatsApp(h)
-                }
-            }
-            Button("Metin / E-posta ile Paylaş") {
-                if let h = selectedHareketForAction {
-                    shareHareketText(h)
-                }
-            }
-            Button("Vazgeç", role: .cancel) {}
-        }
         .alert("Hareketi Sil", isPresented: $showSingleDeleteConfirm) {
             Button("Sil", role: .destructive) {
                 if let h = selectedHareketForAction {
@@ -761,8 +743,7 @@ public struct CariDetailView: View {
                             }
                             HardwareService.shared.hapticSelection()
                         } else {
-                            selectedHareketForAction = h
-                            showHareketActionDialog = true
+                            previewingHareket = h
                         }
                     } label: {
                         HStack(alignment: .top, spacing: 8) {
@@ -917,52 +898,70 @@ public struct CariDetailView: View {
                         ? Color(hex: "10B981")
                         : (odenen > 0.01 ? Color(hex: "F59E0B") : Color(hex: "EF4444"))
 
-                    VStack(spacing: 6) {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(f.faturaNo) • \(isAlis ? "Alış Faturası" : "Satış Faturası")")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(.white)
-                                Text("Tarih: \(formatShortDisplayDate(f.tarih)) • Vade: \(formatShortDisplayDate(f.vadeTarihi ?? f.tarih))")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(Color(hex: "8E8E93"))
+                    Button {
+                        selectedFaturaForDetail = f
+                    } label: {
+                        VStack(spacing: 6) {
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(f.faturaNo) • \(isAlis ? "Alış Faturası" : "Satış Faturası")")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(.white)
+                                    Text("Tarih: \(formatShortDisplayDate(f.tarih)) • Vade: \(formatShortDisplayDate(f.vadeTarihi ?? f.tarih))")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(Color(hex: "8E8E93"))
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text(odemeDurum)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundColor(durumBadgeColor)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(durumBadgeColor.opacity(0.14))
+                                        .cornerRadius(5)
+
+                                    Text(vadeText)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundColor(vadeColor)
+                                }
                             }
 
-                            Spacer()
-
-                            VStack(alignment: .trailing, spacing: 3) {
-                                Text(odemeDurum)
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundColor(durumBadgeColor)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(durumBadgeColor.opacity(0.14))
-                                    .cornerRadius(5)
-
-                                Text(vadeText)
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundColor(vadeColor)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Toplam").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
+                                    Text(AppFormatters.money(f.genelToplam)).font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "CBD5E1"))
+                                }
+                                Spacer()
+                                VStack(alignment: .center, spacing: 1) {
+                                    Text("Ödenen").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
+                                    Text(AppFormatters.money(odenen)).font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "10B981"))
+                                }
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text("Kalan").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
+                                    Text(AppFormatters.money(kalan)).font(.system(size: 11.5, weight: .heavy)).foregroundColor(isPaid ? Color(hex: "94A3B8") : .white)
+                                }
                             }
                         }
-
-                        HStack {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("Toplam").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
-                                Text(AppFormatters.money(f.genelToplam)).font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "CBD5E1"))
-                            }
-                            Spacer()
-                            VStack(alignment: .center, spacing: 1) {
-                                Text("Ödenen").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
-                                Text(AppFormatters.money(odenen)).font(.system(size: 11, weight: .semibold)).foregroundColor(Color(hex: "10B981"))
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 1) {
-                                Text("Kalan").font(.system(size: 9)).foregroundColor(Color(hex: "64748B"))
-                                Text(AppFormatters.money(kalan)).font(.system(size: 11.5, weight: .heavy)).foregroundColor(isPaid ? Color(hex: "94A3B8") : .white)
-                            }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            selectedFaturaForDetail = f
+                        } label: {
+                            Label("Detayı Aç", systemImage: "eye")
+                        }
+                        Button {
+                            openFaturaPDF(f)
+                        } label: {
+                            Label("PDF Aç", systemImage: "doc.text.fill")
                         }
                     }
-                    .padding(.vertical, 8)
                     
                     if idx < cariFaturalar.count - 1 {
                         Divider().background(Color.white.opacity(0.06))
@@ -995,52 +994,70 @@ public struct CariDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             } else {
                 ForEach(Array(activeEvraklar.enumerated()), id: \.element.id) { idx, ev in
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(ev.type)
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundColor(Color(hex: "60A5FA"))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color(hex: "2563EB").opacity(0.16))
-                                    .cornerRadius(4)
+                    Button {
+                        previewingEvrak = ev
+                    } label: {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(ev.type)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundColor(Color(hex: "60A5FA"))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color(hex: "2563EB").opacity(0.16))
+                                        .cornerRadius(4)
 
-                                Text(ev.yon)
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .foregroundColor(ev.yon == "Alınan" ? Color(hex: "10B981") : Color(hex: "EF4444"))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background((ev.yon == "Alınan" ? Color(hex: "10B981") : Color(hex: "EF4444")).opacity(0.14))
-                                    .cornerRadius(4)
+                                    Text(ev.yon)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundColor(ev.yon == "Alınan" ? Color(hex: "10B981") : Color(hex: "EF4444"))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background((ev.yon == "Alınan" ? Color(hex: "10B981") : Color(hex: "EF4444")).opacity(0.14))
+                                        .cornerRadius(4)
 
-                                Text(ev.no)
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(.white)
+                                    Text(ev.no)
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(.white)
+                                }
+
+                                Text("Vade: \(ev.vadeText) • Banka: \(ev.banka)")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(Color(hex: "94A3B8"))
+
+                                Text("Durum: \(ev.durum)")
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundColor(Color(hex: "64748B"))
                             }
 
-                            Text("Vade: \(ev.vadeText) • Banka: \(ev.banka)")
-                                .font(.system(size: 10))
-                                .foregroundColor(Color(hex: "94A3B8"))
+                            Spacer()
 
-                            Text("Durum: \(ev.durum)")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundColor(Color(hex: "64748B"))
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text(AppFormatters.money(ev.tutar))
+                                    .font(.system(size: 13, weight: .heavy))
+                                    .foregroundColor(Color(hex: "3B82F6"))
+
+                                Text(ev.kalanGunText)
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(ev.isOverdue ? Color(hex: "EF4444") : Color(hex: "10B981"))
+                            }
                         }
-
-                        Spacer()
-
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Text(AppFormatters.money(ev.tutar))
-                                .font(.system(size: 13, weight: .heavy))
-                                .foregroundColor(Color(hex: "3B82F6"))
-
-                            Text(ev.kalanGunText)
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundColor(ev.isOverdue ? Color(hex: "EF4444") : Color(hex: "10B981"))
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            previewingEvrak = ev
+                        } label: {
+                            Label("Detayı Aç", systemImage: "eye")
+                        }
+                        Button {
+                            openEvrakPDF(ev)
+                        } label: {
+                            Label("PDF Aç", systemImage: "doc.text.fill")
                         }
                     }
-                    .padding(.vertical, 8)
                     
                     if idx < activeEvraklar.count - 1 {
                         Divider().background(Color.white.opacity(0.06))
@@ -2130,20 +2147,77 @@ public struct CariDetailView: View {
                 return (data, "Fatura_\(fatura.faturaNo).pdf")
             }
         }
-        let tutar = h.borc > 0 ? h.borc : h.alacak
-        if let data = await PDFService.shared.fetchOrGenerateMakbuzPDF(
-            makbuzTipi: h.islemTuru ?? "Tahsilat",
-            cariUnvan: currentCari.unvan,
-            tarih: h.tarih ?? AppFormatters.isoDate.string(from: Date()),
-            tutar: tutar,
-            aciklama: h.aciklama,
-            firma: .varsayilan
-        ) {
-            let safeDoc = (h.belgeNo ?? h.id).replacingOccurrences(of: "/", with: "_")
-            return (data, "Makbuz_\(safeDoc).pdf")
+        return await PDFService.shared.fetchOrGenerateHareketPDF(hareket: h, cari: currentCari, firma: .varsayilan)
+        #else
+        return nil
+        #endif
+    }
+
+    private func openFaturaPDF(_ fatura: Fatura) {
+        #if canImport(UIKit)
+        Task { @MainActor in
+            isGeneratingPDF = true
+            let kalemler = await loadFaturaKalemler(for: fatura)
+            let data = await PDFService.shared.fetchOrGenerateFaturaPDF(
+                fatura: fatura,
+                kalemler: kalemler,
+                firma: .varsayilan
+            )
+            isGeneratingPDF = false
+            if let d = data {
+                pdfPreviewItem = PDFPreviewItem(
+                    title: "Fatura - \(fatura.faturaNo)",
+                    data: d,
+                    fileName: "Fatura_\(fatura.faturaNo).pdf"
+                )
+            } else {
+                actionErrorMessage = "Fatura PDF belgesi oluşturulamadı."
+            }
         }
         #endif
+    }
+
+    private func generateEvrakPDFData(_ ev: CariEvrakDisplayItem) async -> (Data, String)? {
+        #if canImport(UIKit)
+        let vadeIso = AppFormatters.isoDate.string(from: ev.vadeDate)
+        let syntheticHareket = CariHareket(
+            id: ev.id,
+            cariId: currentCari.id,
+            tarih: vadeIso,
+            belgeNo: ev.no,
+            islemTuru: "\(ev.type) (\(ev.yon))",
+            aciklama: "Banka: \(ev.banka) • Durum: \(ev.durum)",
+            borc: ev.yon == "Verilen" ? ev.tutar : 0.0,
+            alacak: ev.yon == "Alınan" ? ev.tutar : 0.0,
+            vadeTarihi: vadeIso
+        )
+        return await PDFService.shared.fetchOrGenerateHareketPDF(
+            hareket: syntheticHareket,
+            cari: currentCari,
+            firma: .varsayilan
+        )
+        #else
         return nil
+        #endif
+    }
+
+    private func openEvrakPDF(_ ev: CariEvrakDisplayItem) {
+        #if canImport(UIKit)
+        Task { @MainActor in
+            isGeneratingPDF = true
+            let generated = await generateEvrakPDFData(ev)
+            isGeneratingPDF = false
+            if let (data, fileName) = generated {
+                pdfPreviewItem = PDFPreviewItem(
+                    title: "\(ev.type) - \(ev.no)",
+                    data: data,
+                    fileName: fileName
+                )
+            } else {
+                actionErrorMessage = "Evrak PDF belgesi oluşturulamadı."
+            }
+        }
+        #endif
     }
     
     private func shareHareketPDF(_ h: CariHareket) async {
@@ -2474,6 +2548,124 @@ private struct CariHareketPreviewSheet: View {
     }
     
     private func previewRow(label: String, value: String, color: Color = .white) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundColor(Color(hex: "8E8E93"))
+            Spacer()
+            Text(value)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(color)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+private struct CariEvrakPreviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let cari: CariKart
+    let evrak: CariEvrakDisplayItem
+    let onViewPDF: () async -> (Data, String)?
+
+    @State private var isLoadingPDF: Bool = false
+    @State private var localPDFItem: PDFPreviewItem? = nil
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color(hex: "080A0C").ignoresSafeArea()
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        VStack(spacing: 8) {
+                            Text("\(evrak.type) • \(evrak.yon)")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(Color(hex: "94A3B8"))
+
+                            Text(AppFormatters.money(evrak.tutar))
+                                .font(.system(size: 28, weight: .black))
+                                .foregroundColor(evrak.yon == "Alınan" ? Color(hex: "10B981") : Color(hex: "EF4444"))
+
+                            Text(cari.unvan)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(18)
+                        .background(Color(hex: "121216"))
+                        .cornerRadius(16)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+
+                        VStack(spacing: 10) {
+                            evrakRow(label: "Evrak Türü", value: evrak.type)
+                            Divider().background(Color.white.opacity(0.06))
+                            evrakRow(label: "Yön", value: evrak.yon)
+                            Divider().background(Color.white.opacity(0.06))
+                            evrakRow(label: "Seri / Evrak No", value: evrak.no)
+                            Divider().background(Color.white.opacity(0.06))
+                            evrakRow(label: "Vade Tarihi", value: evrak.vadeText)
+                            Divider().background(Color.white.opacity(0.06))
+                            evrakRow(label: "Vade Durumu", value: evrak.kalanGunText, color: evrak.isOverdue ? Color(hex: "EF4444") : Color(hex: "10B981"))
+                            Divider().background(Color.white.opacity(0.06))
+                            evrakRow(label: "Banka / Borçlu", value: evrak.banka)
+                            Divider().background(Color.white.opacity(0.06))
+                            evrakRow(label: "Durum", value: evrak.durum)
+                        }
+                        .padding(16)
+                        .background(Color(hex: "121216"))
+                        .cornerRadius(16)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+
+                        #if canImport(UIKit)
+                        Button {
+                            Task { @MainActor in
+                                isLoadingPDF = true
+                                let res = await onViewPDF()
+                                isLoadingPDF = false
+                                if let (data, fileName) = res {
+                                    localPDFItem = PDFPreviewItem(title: "\(evrak.type) - \(evrak.no)", data: data, fileName: fileName)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isLoadingPDF {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: "doc.text.fill")
+                                }
+                                Text("\(evrak.type) PDF Görüntüle")
+                            }
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color(hex: "2563EB"))
+                            .cornerRadius(12)
+                        }
+                        .disabled(isLoadingPDF)
+                        #endif
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("\(evrak.type) Detayı")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Kapat") { dismiss() }
+                        .foregroundColor(Color(hex: "94A3B8"))
+                }
+            }
+            #if canImport(UIKit)
+            .sheet(item: $localPDFItem) { item in
+                PDFViewerModal(title: item.title, pdfData: item.data, fileName: item.fileName)
+            }
+            #endif
+        }
+    }
+
+    private func evrakRow(label: String, value: String, color: Color = .white) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 12))

@@ -386,14 +386,28 @@ public partial class MainViewModel : ViewModelBase
             {
                 SelectedMenuItem = menuItem;
             }
+
+            if (item.TargetPageType == typeof(MusteriTakipViewModel) &&
+                item.TargetEntityId is int targetKlasorId &&
+                targetKlasorId > 0 &&
+                CurrentPage is MusteriTakipViewModel mtVm)
+            {
+                _ = mtVm.OpenKlasorByIdAsync(targetKlasorId, item.TargetTab ?? "Gorevler");
+            }
         }
     }
 
-    public void AddNotification(string title, string message, string icon, Type? targetPageType = null)
+    public void AddNotification(
+        string title,
+        string message,
+        string icon,
+        Type? targetPageType = null,
+        int? targetEntityId = null,
+        string? targetTab = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => AddNotification(title, message, icon, targetPageType));
+            Dispatcher.UIThread.Post(() => AddNotification(title, message, icon, targetPageType, targetEntityId, targetTab));
             return;
         }
 
@@ -405,16 +419,31 @@ public partial class MainViewModel : ViewModelBase
         var existing = Notifications.FirstOrDefault(n => n.Title == title);
         if (existing != null)
         {
+            bool changed = false;
             if (existing.Message != message)
             {
                 existing.Message = message;
                 existing.Timestamp = DateTime.Now;
+                changed = true;
+            }
+            if (existing.TargetEntityId != targetEntityId)
+            {
+                existing.TargetEntityId = targetEntityId;
+                changed = true;
+            }
+            if (existing.TargetTab != targetTab)
+            {
+                existing.TargetTab = targetTab;
+                changed = true;
+            }
+            if (changed)
+            {
                 SaveCurrentNotifications();
             }
             return;
         }
 
-        var item = new NotificationItem(title, message, icon, targetPageType);
+        var item = new NotificationItem(title, message, icon, targetPageType, targetEntityId, targetTab);
         Notifications.Insert(0, item);
         HasUnreadNotifications = true;
         SaveCurrentNotifications();
@@ -722,11 +751,11 @@ public partial class MainViewModel : ViewModelBase
                     _ = sayim.LoadFislerAsync();
                     break;
 
-                case AVM.MusteriTakipViewModel mt when t is "*" or "musteri_takip" or "musteri_takip_klasorler" or "musteri_takip_detay" or "musteri_takip_detaylar" or "musteri_takipler":
+                case AVM.MusteriTakipViewModel mt when t is "*" or "musteri_takip" or "musteri_takip_klasorler" or "musteri_takip_detay" or "musteri_takip_detaylar" or "musteri_takipler" or "musteri_takip_gorevler":
                     _ = mt.LoadKlasorlerAsync();
                     break;
 
-                case AVM.MusteriTakipDetayViewModel mtd when t is "*" or "musteri_takip" or "musteri_takip_klasorler" or "musteri_takip_detay" or "musteri_takip_detaylar":
+                case AVM.MusteriTakipDetayViewModel mtd when t is "*" or "musteri_takip" or "musteri_takip_klasorler" or "musteri_takip_detay" or "musteri_takip_detaylar" or "musteri_takip_gorevler":
                     _ = mtd.LoadDetaylarAsync();
                     break;
 
@@ -1052,6 +1081,60 @@ public partial class MainViewModel : ViewModelBase
                 decimal toplamBanka = bankalar.Sum(b => b.Bakiye);
 
                 AddNotification("Günlük Finansal Özet", $"Satış: {bugunSatis:N2} TL | Tahsilat: {bugunTahsilat:N2} TL | Kasa/Banka: {(toplamKasa + toplamBanka):N2} TL", "Money", typeof(SVM.FinansViewModel));
+            }
+
+            // 10. Müşteri Takip Görevleri
+            try
+            {
+                var aktifGorevler = await _uow.MusteriTakip.GetAllActiveGorevlerAsync();
+                var vadesiGelenGorevler = aktifGorevler
+                    .Where(g => !g.IsDeleted && !g.Tamamlandi && g.GorevTarihi.ToLocalTime().Date <= DateTime.Today)
+                    .OrderBy(g => g.GorevTarihi)
+                    .ToList();
+
+                if (vadesiGelenGorevler.Any())
+                {
+                    var klasorler = await _uow.MusteriTakip.GetKlasorlerAsync();
+                    var activeKlasorler = klasorler.Where(k => !k.IsDeleted).ToList();
+                    var klasorById = activeKlasorler.ToDictionary(k => k.Id);
+
+                    var gecerliGorevler = vadesiGelenGorevler
+                        .Where(g => !g.KlasorId.HasValue || g.KlasorId.Value <= 0 || klasorById.ContainsKey(g.KlasorId.Value))
+                        .ToList();
+
+                    if (gecerliGorevler.Any())
+                    {
+                        var ilkGorev = gecerliGorevler[0];
+                        ErmayMuhasebe.Models.MusteriTakipKlasor? targetKlasor = null;
+                        if (ilkGorev.KlasorId is > 0 && klasorById.TryGetValue(ilkGorev.KlasorId.Value, out var byId))
+                        {
+                            targetKlasor = byId;
+                        }
+                        else if (!string.IsNullOrWhiteSpace(ilkGorev.KlasorUuid))
+                        {
+                            targetKlasor = activeKlasorler.FirstOrDefault(k => string.Equals(k.Uuid, ilkGorev.KlasorUuid, StringComparison.OrdinalIgnoreCase));
+                        }
+
+                        int? targetKlasorId = targetKlasor?.Id ?? (ilkGorev.KlasorId is > 0 ? ilkGorev.KlasorId : null);
+                        string musteriAdi = !string.IsNullOrWhiteSpace(targetKlasor?.CariUnvan) ? targetKlasor!.CariUnvan : "Müşteri";
+
+                        string msg = gecerliGorevler.Count == 1
+                            ? $"{musteriAdi}: {ilkGorev.Baslik} (Tarih: {ilkGorev.GorevTarihi.ToLocalTime():dd.MM.yyyy})"
+                            : $"{gecerliGorevler.Count} adet bekleyen müşteri takip görevi var! Öncelikli: {musteriAdi} - {ilkGorev.Baslik}";
+
+                        AddNotification(
+                            "Müşteri Takip Görevi",
+                            msg,
+                            "CalendarClock",
+                            typeof(MusteriTakipViewModel),
+                            targetKlasorId,
+                            "Gorevler");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("MusteriTakipGorev Alert Error: " + ex.Message);
             }
         }
         catch (Exception ex)

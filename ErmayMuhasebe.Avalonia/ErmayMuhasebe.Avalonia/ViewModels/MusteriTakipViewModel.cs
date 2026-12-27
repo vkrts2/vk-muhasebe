@@ -33,6 +33,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         [ObservableProperty] private int _notSayisi;
         [ObservableProperty] private int _gorusmeSayisi;
         [ObservableProperty] private int _fiyatSayisi;
+        [ObservableProperty] private int _acikGorevSayisi;
         [ObservableProperty] private decimal _sonVerilenFiyat;
         [ObservableProperty] private string _sonVerilenFiyatBirimi = "₺";
 
@@ -133,6 +134,16 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
             try
             {
                 var list = await _uow.MusteriTakip.GetKlasorlerAsync();
+                List<MusteriTakipGorev> aktifGorevler;
+                try
+                {
+                    aktifGorevler = await _uow.MusteriTakip.GetAllActiveGorevlerAsync();
+                }
+                catch (Exception gex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[MusteriTakipViewModel] GetAllActiveGorevlerAsync Error: {gex.Message}");
+                    aktifGorevler = new List<MusteriTakipGorev>();
+                }
                 var cardList = new ObservableCollection<MusteriTakipKlasorCardViewModel>();
 
                 foreach (var item in list)
@@ -143,6 +154,11 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
                     card.NotSayisi = detaylar.Count(x => x.Tip == "Not");
                     card.GorusmeSayisi = detaylar.Count(x => x.Tip == "Gorusme");
                     card.FiyatSayisi = detaylar.Count(x => x.Tip == "Fiyat");
+                    card.AcikGorevSayisi = aktifGorevler.Count(g =>
+                        !g.IsDeleted &&
+                        !g.Tamamlandi &&
+                        ((g.KlasorId.HasValue && g.KlasorId.Value == item.Id) ||
+                         (!string.IsNullOrWhiteSpace(item.Uuid) && string.Equals(g.KlasorUuid, item.Uuid, StringComparison.OrdinalIgnoreCase))));
                     
                     var sonFiyat = detaylar.FirstOrDefault(x => x.Tip == "Fiyat" && x.FiyatBilgisi.HasValue);
                     if (sonFiyat != null)
@@ -163,6 +179,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
                         target.NotSayisi = src.NotSayisi;
                         target.GorusmeSayisi = src.GorusmeSayisi;
                         target.FiyatSayisi = src.FiyatSayisi;
+                        target.AcikGorevSayisi = src.AcikGorevSayisi;
                         target.SonVerilenFiyat = src.SonVerilenFiyat;
                         target.SonVerilenFiyatBirimi = src.SonVerilenFiyatBirimi;
                     });
@@ -199,6 +216,7 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
                 target.NotSayisi = src.NotSayisi;
                 target.GorusmeSayisi = src.GorusmeSayisi;
                 target.FiyatSayisi = src.FiyatSayisi;
+                target.AcikGorevSayisi = src.AcikGorevSayisi;
                 target.SonVerilenFiyat = src.SonVerilenFiyat;
                 target.SonVerilenFiyatBirimi = src.SonVerilenFiyatBirimi;
             });
@@ -401,16 +419,47 @@ namespace ErmayMuhasebe.Avalonia.ViewModels
         [RelayCommand]
         public void OpenKlasorDetail(MusteriTakipKlasorCardViewModel card)
         {
+            OpenKlasorDetailWithTab(card, null);
+        }
+
+        public void OpenKlasorDetailWithTab(MusteriTakipKlasorCardViewModel card, string? initialTab)
+        {
             if (card == null) return;
             SelectedKlasor = card;
 
-            var detailVm = new MusteriTakipDetayViewModel(_uow, _pdfService, card.Model, OnBackFromDetail, _yearContext);
+            var detailVm = new MusteriTakipDetayViewModel(_uow, _pdfService, card.Model, OnBackFromDetail, _yearContext, initialTab);
             detailVm.ImagePickerAction = ImagePickerAction;
             detailVm.OpenImageExternalAction = OpenImageExternalAction;
             detailVm.RequestClose += OnBackFromDetail;
 
             // Ayrı yeni bir sayfa / pencere olarak aç
             WeakReferenceMessenger.Default.Send(new NavigateViewModelMessage(detailVm));
+        }
+
+        public async Task OpenKlasorByIdAsync(int klasorId, string? initialTab = null)
+        {
+            if (klasorId <= 0) return;
+
+            var card = Klasorler.FirstOrDefault(k => k.Id == klasorId);
+            if (card == null)
+            {
+                await LoadKlasorlerAsync();
+                card = Klasorler.FirstOrDefault(k => k.Id == klasorId);
+            }
+
+            if (card == null)
+            {
+                var model = await _uow.MusteriTakip.GetByIdAsync(klasorId);
+                if (model != null && !model.IsDeleted)
+                {
+                    card = new MusteriTakipKlasorCardViewModel(model);
+                }
+            }
+
+            if (card != null)
+            {
+                OpenKlasorDetailWithTab(card, initialTab);
+            }
         }
 
         private async void OnBackFromDetail()

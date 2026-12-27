@@ -599,49 +599,11 @@ public struct VadeTakipView: View {
 
         Task { @MainActor in
             isGeneratingPDF = true
-            let headers = [
-                "Tür", "Cari Kodu", "Cari Ünvanı", "En Eski Vade",
-                "Son Tahsilat / Ödeme", "Toplam Kalan", "Vadesi Geçmiş",
-                "Vade Durumu", "Tarih Dağılımı"
-            ]
-            var rows: [[String]] = targetList.map { item in
-                [
-                    item.tur,
-                    item.cariKod.isEmpty ? "CARİ-\(item.cariId)" : item.cariKod,
-                    item.cariAdi,
-                    AppFormatters.shortDate.string(from: item.enEskiAcikVadeTarihi),
-                    item.sonOdemeText,
-                    AppFormatters.money(item.acikBakiye),
-                    AppFormatters.money(item.vadesiGecmisTutar),
-                    item.durumText,
-                    item.kirilimOzetText.isEmpty ? item.altBilgiText : item.kirilimOzetText
-                ]
-            }
-            let sumKalan = targetList.reduce(0.0) { $0 + $1.acikBakiye }
-            let sumGeciken = targetList.reduce(0.0) { $0 + $1.vadesiGecmisTutar }
-            rows.append([
-                "TOPLAM", "", "\(targetList.count) Cari", "", "",
-                AppFormatters.money(sumKalan),
-                AppFormatters.money(sumGeciken),
-                "", ""
-            ])
             let subtitle = "Filtre: \(selectedFilter) · \(targetList.count) Cari"
-            let data: Data
-            if let remote = await PDFService.shared.fetchRemoteGenericTablePDF(
-                title: "CARİ VADE TAKİP RAPORU",
-                headers: headers,
-                rows: rows,
-                subtitle: subtitle
-            ) {
-                data = remote
-            } else {
-                data = PDFService.shared.generateGenericReportPDF(
-                    title: "CARİ VADE TAKİP RAPORU",
-                    subtitle: subtitle,
-                    headers: headers,
-                    rows: rows
-                )
-            }
+            let data = await PDFService.shared.fetchOrGenerateVadeRaporuPDF(
+                summaries: targetList,
+                filterTitle: subtitle
+            )
             isGeneratingPDF = false
             pdfPreviewItem = PDFPreviewItem(
                 title: "Cari Vade Takip Raporu",

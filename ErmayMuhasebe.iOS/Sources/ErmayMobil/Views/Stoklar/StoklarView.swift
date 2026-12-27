@@ -61,6 +61,8 @@ public struct StoklarView: View {
     @State private var newGroupName: String = ""
     @State private var groupErrorMessage: String? = nil
     @FocusState private var isStokAdiFocused: Bool
+    @State private var didApplyInitialStokSelection: Bool = false
+    public let initialStokId: String?
     @State private var showManualIslemModal: Bool = false
     @State private var editingHareketId: String? = nil
     @State private var manualIslemTur: String = "GİRİŞ"
@@ -87,7 +89,9 @@ public struct StoklarView: View {
         return list
     }
     
-    public init() {}
+    public init(initialStokId: String? = nil) {
+        self.initialStokId = initialStokId
+    }
     
     public var displayedHareketler: [StokHareketItem] {
         guard isDateFilterActive else { return hareketler }
@@ -676,6 +680,12 @@ public struct StoklarView: View {
             self.stoklar = dataStore.stoklar
             if self.selectedStok == nil && self.editKategori.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 self.editKategori = dataStore.stokGruplar.first ?? ""
+            }
+            if !self.didApplyInitialStokSelection,
+               let targetId = self.initialStokId, !targetId.isEmpty,
+               let matched = self.stoklar.first(where: { $0.id == targetId || $0.syncGuid == targetId }) {
+                self.didApplyInitialStokSelection = true
+                self.handleSelectStok(matched)
             }
         }
     }

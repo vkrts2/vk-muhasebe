@@ -5,8 +5,6 @@ public struct SiparislerView: View {
     @State private var searchText: String = ""
     @State private var showForm: Bool = false
     @State private var selectedSiparis: Siparis? = nil
-    @State private var actionSiparis: Siparis? = nil
-    @State private var showSiparisActionMenu: Bool = false
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
     @State private var isGeneratingPDF: Bool = false
     @State private var editingSiparis: Siparis? = nil
@@ -97,8 +95,7 @@ public struct SiparislerView: View {
                         List {
                             ForEach(filteredSiparisler) { siparis in
                                 Button {
-                                    actionSiparis = siparis
-                                    showSiparisActionMenu = true
+                                    selectedSiparis = siparis
                                 } label: {
                                     ExactSiparisCard(siparis: siparis)
                                 }
@@ -128,6 +125,11 @@ public struct SiparislerView: View {
                                     } label: {
                                         Label("Düzenle", systemImage: "square.and.pencil")
                                     }
+                                    Button {
+                                        openSiparisPDF(siparis)
+                                    } label: {
+                                        Label("Resmi Sipariş PDF Aç", systemImage: "doc.text.fill")
+                                    }
                                     Button(role: .destructive) {
                                         siparisToDelete = siparis
                                         showDeleteConfirm = true
@@ -148,26 +150,22 @@ public struct SiparislerView: View {
                     
                     Spacer().frame(height: 70)
                 }
+
+                if isGeneratingPDF {
+                    Color.black.opacity(0.4).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView().tint(.white).scaleEffect(1.2)
+                        Text("Sipariş PDF Hazırlanıyor...")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                    .background(Color(hex: "1E293B"))
+                    .cornerRadius(16)
+                }
             }
             .navigationBarHidden(true)
-            .confirmationDialog(actionSiparis?.siparisNo ?? "Sipariş İşlemleri", isPresented: $showSiparisActionMenu, titleVisibility: .visible) {
-                Button("Detayları Gör") {
-                    if let s = actionSiparis { selectedSiparis = s }
-                }
-                Button("Düzenle") {
-                    if let s = actionSiparis { editingSiparis = s }
-                }
-                Button("Resmi Sipariş PDF Aç") {
-                    if let s = actionSiparis { openSiparisPDF(s) }
-                }
-                Button("Sil", role: .destructive) {
-                    if let s = actionSiparis {
-                        siparisToDelete = s
-                        showDeleteConfirm = true
-                    }
-                }
-                Button("Vazgeç", role: .cancel) {}
-            }
             .sheet(item: $pdfPreviewItem) { item in
                 #if canImport(UIKit)
                 PDFViewerModal(title: item.title, pdfData: item.data, fileName: item.fileName)

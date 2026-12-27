@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:ErmayMuhasebe.Avalonia.ViewModels;assembly=ErmayMuhasebe.Avalonia"
+             xmlns:models="clr-namespace:ErmayMuhasebe.Models;assembly=ErmayMuhasebe.Shared"
              xmlns:ic="using:FluentIcons.Avalonia.Fluent"
              xmlns:conv="using:ErmayMuhasebe.Avalonia.Converters"
              mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="750"
@@ -177,7 +178,7 @@
     <Grid Grid.Row="1" RowDefinitions="Auto, *">
       <!-- Sekmeler Barı (Segmented Control Track) -->
       <Border Grid.Row="0" Background="{DynamicResource BackgroundBrush}" CornerRadius="10" Padding="3" Margin="0,0,0,15" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
-        <UniformGrid Columns="4">
+        <UniformGrid Columns="5">
           
           <!-- 1. Görüşmeler -->
           <Button Command="{Binding SetTabCommand}" CommandParameter="Gorusmeler" Classes="ModernTab" Margin="2"
@@ -227,6 +228,19 @@
               <TextBlock Grid.Column="1" Text="NOTLAR" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
               <Border Grid.Column="2" Background="#26F59E0B" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Notlar.Count}" FontSize="11" Foreground="#FBBF24" FontWeight="Bold"/>
+              </Border>
+            </Grid>
+          </Button>
+
+          <!-- 5. Görevler -->
+          <Button Command="{Binding SetTabCommand}" CommandParameter="Gorevler" Classes="ModernTab" Margin="2"
+                  Background="{Binding ActiveTab, Converter={StaticResource ActiveTabBrushConverter}, ConverterParameter=Gorevler}"
+                  BorderBrush="{Binding ActiveTab, Converter={StaticResource ActiveTabBorderBrushConverter}, ConverterParameter=Gorevler}">
+            <Grid ColumnDefinitions="Auto, *, Auto" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <ic:SymbolIcon Grid.Column="0" Symbol="CheckmarkCircle" FontSize="16" Foreground="#EF4444" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBlock Grid.Column="1" Text="GÖREVLER" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+              <Border Grid.Column="2" Background="#26EF4444" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip.Tip="Açık Görev Sayısı">
+                <TextBlock Text="{Binding AcikGorevSayisi}" FontSize="11" Foreground="#F87171" FontWeight="Bold"/>
               </Border>
             </Grid>
           </Button>
@@ -478,6 +492,97 @@
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding Icerik}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" 
                                    TextWrapping="Wrap" Margin="0,10,0,0" IsVisible="{Binding Icerik, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+
+          <!-- 5. GÖREVLER PANELİ -->
+          <Grid RowDefinitions="Auto, *" IsVisible="{Binding ActiveTab, Converter={StaticResource TabMatchConverter}, ConverterParameter=Gorevler}">
+            <!-- Yeni Görev Ekle Kartı -->
+            <Border Grid.Row="0" Background="{DynamicResource BackgroundBrush}" CornerRadius="10" Padding="15" Margin="0,0,0,15" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
+              <Grid RowDefinitions="Auto, Auto">
+                <Grid Grid.Row="0" ColumnDefinitions="*, 150, Auto" Margin="0,0,0,10">
+                  <TextBox Grid.Column="0" Text="{Binding NewGorevBaslik}" Watermark="Görev Başlığı (Örn: Teklif takibi için ara, Numune gönder...)" Height="38" CornerRadius="8" VerticalContentAlignment="Center" Margin="0,0,8,0"/>
+                  <CalendarDatePicker Grid.Column="1" SelectedDate="{Binding NewGorevTarih, Mode=TwoWay}" SelectedDateFormat="Custom" CustomDateFormatString="dd.MM.yyyy" Height="38" CornerRadius="8" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                  <Button Grid.Column="2" Command="{Binding AddGorevCommand}" MinWidth="135" Height="38" Padding="14,0" CornerRadius="8" Background="#EF4444" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                      <ic:SymbolIcon Symbol="Add" FontSize="16" Foreground="White" VerticalAlignment="Center"/>
+                      <TextBlock Text="GÖREV EKLE" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                </Grid>
+                <TextBox Grid.Row="1" Text="{Binding NewGorevAciklama}" Watermark="Görev detayları, hatırlatma notu..." AcceptsReturn="True" Height="65" TextWrapping="Wrap" VerticalContentAlignment="Top" Padding="10,8" CornerRadius="8"/>
+              </Grid>
+            </Border>
+
+            <!-- Görev Yoksa Boş Durum Görünümü -->
+            <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="0,30,0,0"
+                        IsVisible="{Binding !HasGorevler}">
+              <ic:SymbolIcon Symbol="CheckmarkCircle" FontSize="36" Foreground="#475569" HorizontalAlignment="Center"/>
+              <TextBlock Text="Henüz görev kaydı eklenmemiş." FontSize="14" FontWeight="SemiBold" Foreground="#94A3B8" HorizontalAlignment="Center"/>
+              <TextBlock Text="Müşteriniz için tarihli takip görevleri ve hatırlatmalar oluşturabilirsiniz." FontSize="12" Foreground="#64748B" HorizontalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- Görev Listesi -->
+            <ScrollViewer Grid.Row="1" IsVisible="{Binding HasGorevler}">
+              <ItemsControl ItemsSource="{Binding Gorevler}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="models:MusteriTakipGorev">
+                    <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="10" Padding="15" Margin="0,0,0,10" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1">
+                      <Grid RowDefinitions="Auto, Auto" ColumnDefinitions="Auto, *, Auto">
+                        <!-- Tamamlandı Toggle Butonu -->
+                        <Button Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
+                                Command="{Binding $parent[UserControl].((vm:MusteriTakipDetayViewModel)DataContext).ToggleGorevTamamlandiCommand}"
+                                CommandParameter="{Binding}"
+                                Width="32" Height="32" CornerRadius="8" Padding="0" Margin="0,0,12,0"
+                                Background="Transparent" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1"
+                                Cursor="Hand" VerticalAlignment="Top"
+                                ToolTip.Tip="Tamamlandı olarak işaretle / geri al">
+                          <Panel>
+                            <ic:SymbolIcon Symbol="CheckmarkCircle" FontSize="20" Foreground="#10B981" IsVisible="{Binding Tamamlandi}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <ic:SymbolIcon Symbol="Circle" FontSize="20" Foreground="#64748B" IsVisible="{Binding !Tamamlandi}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Panel>
+                        </Button>
+
+                        <!-- Başlık & Tarih / Durum Rozetleri -->
+                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Baslik}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" IsVisible="{Binding !Tamamlandi}" VerticalAlignment="Center"/>
+                          <TextBlock Text="{Binding Baslik}" FontSize="14" FontWeight="SemiBold" Foreground="#64748B" TextDecorations="Strikethrough" IsVisible="{Binding Tamamlandi}" VerticalAlignment="Center"/>
+
+                          <Border Background="{DynamicResource SectionHeaderBrush}" CornerRadius="6" Padding="7,2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <ic:SymbolIcon Symbol="CalendarClock" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                              <TextBlock Text="{Binding GorevTarihiFormatli}" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                            </StackPanel>
+                          </Border>
+
+                          <Border Background="#26EF4444" BorderBrush="#50EF4444" BorderThickness="1" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsGecikmis}" VerticalAlignment="Center">
+                            <TextBlock Text="GECİKMİŞ" FontSize="10" FontWeight="Bold" Foreground="#F87171"/>
+                          </Border>
+
+                          <Border Background="#26F59E0B" BorderBrush="#50F59E0B" BorderThickness="1" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsBugun}" VerticalAlignment="Center">
+                            <TextBlock Text="BUGÜN" FontSize="10" FontWeight="Bold" Foreground="#FBBF24"/>
+                          </Border>
+
+                          <Border Background="#2610B981" BorderBrush="#5010B981" BorderThickness="1" CornerRadius="6" Padding="6,2" IsVisible="{Binding Tamamlandi}" VerticalAlignment="Center">
+                            <TextBlock Text="TAMAMLANDI" FontSize="10" FontWeight="Bold" Foreground="#34D399"/>
+                          </Border>
+                        </StackPanel>
+
+                        <!-- Sil Butonu -->
+                        <Button Grid.Row="0" Grid.Column="2" Classes="CardDeleteBtn"
+                                Command="{Binding $parent[UserControl].((vm:MusteriTakipDetayViewModel)DataContext).DeleteGorevCommand}"
+                                CommandParameter="{Binding}" ToolTip.Tip="Görevi Sil">
+                          <ic:SymbolIcon Symbol="Delete" FontSize="15" Foreground="#EF4444"/>
+                        </Button>
+
+                        <!-- Açıklama -->
+                        <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Aciklama}" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}"
+                                   TextWrapping="Wrap" Margin="0,8,0,0" IsVisible="{Binding Aciklama, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                       </Grid>
                     </Border>
                   </DataTemplate>

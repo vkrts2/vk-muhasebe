@@ -1,6 +1,7 @@
 import SwiftUI
 
 public struct MainTabView: View {
+    @ObservedObject private var notificationRouter = NotificationRouter.shared
     @State private var selectedTab: MainTab = .dashboard
     @State private var visitedTabs: Set<MainTab> = [.dashboard]
     
@@ -41,10 +42,21 @@ public struct MainTabView: View {
             
             FloatingTabBar(selectedTab: $selectedTab)
         }
+        .onAppear {
+            if notificationRouter.pendingRoute != nil {
+                visitedTabs.insert(.dahaFazla)
+                selectedTab = .dahaFazla
+            }
+        }
+        .onChange(of: notificationRouter.pendingRoute) { route in
+            if route != nil {
+                visitedTabs.insert(.dahaFazla)
+                selectedTab = .dahaFazla
+            }
+        }
         .onChange(of: selectedTab) { newTab in
             visitedTabs.insert(newTab)
         }
         .ignoresSafeArea(.keyboard)
     }
 }
-

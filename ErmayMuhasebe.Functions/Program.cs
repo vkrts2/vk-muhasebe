@@ -677,6 +677,26 @@ async Task<IResult> HandleFinansRaporAsync(IPdfService pdfService, FinansRaporRe
 app.MapPost("/generate/finans", HandleFinansRaporAsync);
 app.MapPost("/generate/finans-rapor", HandleFinansRaporAsync);
 
+async Task<IResult> HandleMusteriTakipRaporAsync(IPdfService pdfService, MusteriTakipRaporRequest request)
+{
+    try
+    {
+        ApplyReportContext(pdfService, request.LogoBytes, request.ShowLogo, request.ThemeColor, request.ActiveReportYear);
+        var klasor = request.Klasor ?? new MusteriTakipKlasor();
+        var detaylar = request.Detaylar ?? new List<MusteriTakipDetay>();
+        var pdfBytes = await pdfService.GenerateMusteriTakipRaporuPdfBytesAsync(klasor, detaylar);
+        return Results.File(pdfBytes, "application/pdf", $"{SanitizeDownloadFileName($"MusteriTakip_{klasor.CariUnvan}", "MusteriTakip")}.pdf");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"HATA (Müşteri Takip PDF): {ex.Message}");
+        return Results.Problem(ex.Message);
+    }
+}
+
+app.MapPost("/generate/musteri-takip", HandleMusteriTakipRaporAsync);
+app.MapPost("/generate/musteri-takip-rapor", HandleMusteriTakipRaporAsync);
+
 app.Run($"http://0.0.0.0:{port}");
 
 // Custom converter to handle clean Base64, Data-URI Base64 (data:image/...;base64,), and byte arrays

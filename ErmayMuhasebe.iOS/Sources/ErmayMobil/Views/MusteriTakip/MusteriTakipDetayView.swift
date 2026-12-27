@@ -7,9 +7,10 @@ import WebKit
 
 public struct MusteriTakipDetayView: View {
     @Environment(\.presentationMode) var presentationMode
+    @ObservedObject private var dataStore = DataStore.shared
     public let klasor: MusteriTakipKlasor
     
-    @State private var activeTab: String = "Gorusmeler" // "Gorusmeler" | "Fiyatlar" | "Gorseller" | "Notlar"
+    @State private var activeTab: String = "Gorusmeler" // "Gorusmeler" | "Fiyatlar" | "Gorseller" | "Notlar" | "Gorevler"
     @State private var klasorEtiket: String
     @State private var klasorRenk: String
     @State private var isEtiketModalOpen: Bool = false
@@ -21,6 +22,13 @@ public struct MusteriTakipDetayView: View {
     @State private var gorseller: [MusteriTakipDetay] = []
     @State private var notlar: [MusteriTakipDetay] = []
     @State private var isLoading: Bool = false
+    
+    // Görevler Formu & Silme State
+    @State private var gorevBaslik: String = ""
+    @State private var gorevAciklama: String = ""
+    @State private var gorevTarih: Date = Date()
+    @State private var gorevToDelete: MusteriTakipGorev? = nil
+    @State private var showGorevDeleteConfirm: Bool = false
     
     // Görüşme Formu State
     @State private var gorusmeBaslik: String = ""
@@ -50,10 +58,33 @@ public struct MusteriTakipDetayView: View {
     private let renkSecenekleri = ["#0A84FF", "#30D158", "#BF5AF2", "#FF9F0A", "#FF453A", "#64D2FF", "#FF375F"]
     private let paraBirimleri = ["₺", "$", "€"]
     
-    public init(klasor: MusteriTakipKlasor) {
+    public init(klasor: MusteriTakipKlasor, initialTab: String? = nil) {
         self.klasor = klasor
         _klasorEtiket = State(initialValue: klasor.etiket ?? "Yeni İletişim")
         _klasorRenk = State(initialValue: klasor.renk ?? "#0A84FF")
+        if let tab = initialTab?.trimmingCharacters(in: .whitespacesAndNewlines), !tab.isEmpty {
+            _activeTab = State(initialValue: tab)
+        }
+    }
+
+    private var klasorGorevleri: [MusteriTakipGorev] {
+        dataStore.musteriTakipGorevler
+            .filter { g in
+                guard !(g.isDeleted ?? false) else { return false }
+                if g.klasorId == klasor.id { return true }
+                if let kUuid = klasor.uuid, !kUuid.isEmpty,
+                   let gUuid = g.klasorUuid, gUuid.caseInsensitiveCompare(kUuid) == .orderedSame { return true }
+                if klasor.cariId > 0, g.cariId == klasor.cariId, (g.klasorId == nil || g.klasorId == 0) { return true }
+                return false
+            }
+            .sorted { lhs, rhs in
+                if lhs.tamamlandi != rhs.tamamlandi { return !lhs.tamamlandi }
+                return lhs.gorevTarihi < rhs.gorevTarihi
+            }
+    }
+
+    private var acikGorevSayisi: Int {
+        klasorGorevleri.filter { !$0.tamamlandi }.count
     }
     
     private func touchKlasorSonIslemTarihi() {
@@ -68,6 +99,14 @@ public struct MusteriTakipDetayView: View {
     
     private func formatDisplayDate(_ str: String, includeTime: Bool = false) -> String {
         let clean = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasTimestamp = clean.contains("T") || clean.contains("Z") || clean.contains("+") || clean.count > 10
+        if hasTimestamp, let parsed = AppFormatters.parseDate(clean) {
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "tr_TR")
+            df.timeZone = .current
+            df.dateFormat = includeTime ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy"
+            return df.string(from: parsed)
+        }
         if clean.contains("-") {
             let parts = clean.replacingOccurrences(of: "T", with: " ").split(separator: " ")
             if let dPart = parts.first {
@@ -172,14 +211,17 @@ public struct MusteriTakipDetayView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 
-                // 2. 4 Modern Sekme Çubuğu (Görüşmeler | Fiyatlar | Evrak | Notlar)
-                HStack(spacing: 8) {
-                    tabItem(title: "Görüşmeler", icon: "message.fill", count: gorusmeler.count, key: "Gorusmeler", color: Color(hex: "0A84FF"))
-                    tabItem(title: "Fiyatlar", icon: "tag.fill", count: fiyatlar.count, key: "Fiyatlar", color: Color(hex: "30D158"))
-                    tabItem(title: "Evrak", icon: "photo.fill", count: gorseller.count, key: "Gorseller", color: Color(hex: "BF5AF2"))
-                    tabItem(title: "Notlar", icon: "doc.text.fill", count: notlar.count, key: "Notlar", color: Color(hex: "FF9F0A"))
+                // 2. 5 Modern Sekme Çubuğu (Görüşmeler | Fiyatlar | Evrak | Notlar | Görevler)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        tabItem(title: "Görüşmeler", icon: "message.fill", count: gorusmeler.count, key: "Gorusmeler", color: Color(hex: "0A84FF"))
+                        tabItem(title: "Fiyatlar", icon: "tag.fill", count: fiyatlar.count, key: "Fiyatlar", color: Color(hex: "30D158"))
+                        tabItem(title: "Evrak", icon: "photo.fill", count: gorseller.count, key: "Gorseller", color: Color(hex: "BF5AF2"))
+                        tabItem(title: "Notlar", icon: "doc.text.fill", count: notlar.count, key: "Notlar", color: Color(hex: "FF9F0A"))
+                        tabItem(title: "Görevler", icon: "checkmark.circle.fill", count: acikGorevSayisi, key: "Gorevler", color: Color(hex: "2DD4BF"))
+                    }
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 
                 // 3. Sekme İçerikleri
@@ -194,6 +236,8 @@ public struct MusteriTakipDetayView: View {
                             renderGorsellerTab()
                         case "Notlar":
                             renderNotlarTab()
+                        case "Gorevler":
+                            renderGorevlerTab()
                         default:
                             EmptyView()
                         }
@@ -266,11 +310,28 @@ public struct MusteriTakipDetayView: View {
         }
         .task {
             await loadDetaylar()
+            await dataStore.loadMusteriTakipGorevler(forceCloudRefresh: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: .supabaseRealtimeDataChanged)) { _ in
             Task {
                 await loadDetaylar()
+                await dataStore.loadMusteriTakipGorevler(forceCloudRefresh: true)
             }
+        }
+        .alert("Görevi Sil", isPresented: $showGorevDeleteConfirm) {
+            Button("Vazgeç", role: .cancel) {
+                gorevToDelete = nil
+            }
+            Button("Sil", role: .destructive) {
+                if let target = gorevToDelete {
+                    gorevToDelete = nil
+                    Task {
+                        await dataStore.deleteMusteriTakipGorev(target)
+                    }
+                }
+            }
+        } message: {
+            Text("\(gorevToDelete?.baslik ?? "Bu") görevini silmek istediğinize emin misiniz?")
         }
     }
     
@@ -694,6 +755,174 @@ public struct MusteriTakipDetayView: View {
             }
         }
     }
+
+    // MARK: - Görevler Sekmesi (Tarihli Hatırlatma & Bildirim Senkronlu)
+    private func renderGorevlerTab() -> some View {
+        VStack(spacing: 12) {
+            formCard {
+                Text("Yeni Tarihli Görev Ekle")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(.white)
+
+                inputField(label: "Görev Başlığı", text: $gorevBaslik, placeholder: "Örn: Teklif takibi için ara...")
+                inputField(label: "Açıklama (İsteğe Bağlı)", text: $gorevAciklama, placeholder: "Konuşulacak detaylar ve notlar...")
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Görev Tarihi ve Saati")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color(hex: "8E8E93"))
+                    DatePicker("", selection: $gorevTarih, displayedComponents: [.date, .hourAndMinute])
+                        .datePickerStyle(.compact)
+                        .colorScheme(.dark)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(6)
+                        .background(Color.white.opacity(0.05))
+                        .cornerRadius(8)
+                }
+
+                Button {
+                    let cleanBaslik = gorevBaslik.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let cleanAciklama = gorevAciklama.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !cleanBaslik.isEmpty || !cleanAciklama.isEmpty else { return }
+
+                    let finalBaslik = cleanBaslik.isEmpty ? "Müşteri Takip Görevi" : cleanBaslik
+                    let isoTarih = AppFormatters.formatUtcIso8601(gorevTarih)
+                    let yeniGorev = MusteriTakipGorev(
+                        id: MusteriTakipGorev.nextMobileId(),
+                        uuid: UUID().uuidString.lowercased(),
+                        tenantId: SupabaseService.shared.tenantId,
+                        klasorId: klasor.id,
+                        klasorUuid: klasor.uuid,
+                        cariId: klasor.cariId > 0 ? klasor.cariId : nil,
+                        baslik: finalBaslik,
+                        aciklama: cleanAciklama.isEmpty ? nil : cleanAciklama,
+                        gorevTarihi: isoTarih,
+                        tamamlandi: false
+                    )
+
+                    gorevBaslik = ""
+                    gorevAciklama = ""
+                    gorevTarih = Date()
+
+                    Task {
+                        await dataStore.saveMusteriTakipGorev(yeniGorev, isUpdate: false)
+                        touchKlasorSonIslemTarihi()
+                    }
+                    HardwareService.shared.hapticSuccess()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                        Text("Görevi Ekle")
+                    }
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color(hex: "2DD4BF"))
+                    .cornerRadius(10)
+                }
+            }
+
+            if klasorGorevleri.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "checklist")
+                        .font(.system(size: 28))
+                        .foregroundColor(Color(hex: "64748B"))
+                    Text("Bu müşteri için henüz tarihli görev eklenmemiş.")
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(hex: "8E8E93"))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .background(Color(hex: "121216"))
+                .cornerRadius(14)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.06), lineWidth: 1))
+            } else {
+                let cal = Calendar.current
+                let today = cal.startOfDay(for: Date())
+                ForEach(klasorGorevleri) { g in
+                    let parsedDate = AppFormatters.parseDate(g.gorevTarihi) ?? AppFormatters.parseDate(String(g.gorevTarihi.prefix(10)))
+                    let isOverdue = !g.tamamlandi && (parsedDate.map { cal.startOfDay(for: $0) < today } ?? false)
+                    let isDueToday = !g.tamamlandi && (parsedDate.map { cal.startOfDay(for: $0) == today } ?? false)
+
+                    HStack(alignment: .top, spacing: 12) {
+                        Button {
+                            Task {
+                                await dataStore.toggleMusteriTakipGorev(g, tamamlandi: !g.tamamlandi)
+                            }
+                            HardwareService.shared.hapticSelection()
+                        } label: {
+                            Image(systemName: g.tamamlandi ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 22))
+                                .foregroundColor(g.tamamlandi ? Color(hex: "10B981") : (isOverdue ? Color(hex: "EF4444") : Color(hex: "2DD4BF")))
+                        }
+                        .buttonStyle(.borderless)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(g.baslik)
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(g.tamamlandi ? Color(hex: "64748B") : .white)
+                                    .strikethrough(g.tamamlandi, color: Color(hex: "64748B"))
+
+                                if isOverdue {
+                                    Text("GECİKTİ")
+                                        .font(.system(size: 9, weight: .black))
+                                        .foregroundColor(Color(hex: "EF4444"))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color(hex: "EF4444").opacity(0.15))
+                                        .cornerRadius(4)
+                                } else if isDueToday {
+                                    Text("BUGÜN")
+                                        .font(.system(size: 9, weight: .black))
+                                        .foregroundColor(Color(hex: "F59E0B"))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color(hex: "F59E0B").opacity(0.15))
+                                        .cornerRadius(4)
+                                }
+                            }
+
+                            if let aciklama = g.aciklama, !aciklama.isEmpty {
+                                Text(aciklama)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(g.tamamlandi ? Color(hex: "64748B") : Color(hex: "E2E8F0"))
+                            }
+
+                            HStack(spacing: 8) {
+                                Label(formatDisplayDate(g.gorevTarihi, includeTime: true), systemImage: "calendar")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundColor(isOverdue ? Color(hex: "FCA5A5") : Color(hex: "94A3B8"))
+                            }
+                        }
+
+                        Spacer()
+
+                        Button {
+                            gorevToDelete = g
+                            showGorevDeleteConfirm = true
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 12))
+                                .foregroundColor(Color(hex: "EF4444"))
+                                .padding(6)
+                                .background(Color(hex: "EF4444").opacity(0.12))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(14)
+                    .background(Color(hex: "121216"))
+                    .cornerRadius(14)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(isOverdue ? Color(hex: "EF4444").opacity(0.45) : Color.white.opacity(0.08), lineWidth: 1)
+                    )
+                }
+            }
+        }
+    }
     
     // MARK: - Helper UI Builders
     private func formCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -797,124 +1026,26 @@ public struct MusteriTakipDetayView: View {
     
     // MARK: - Müşteri CRM Raporu Oluştur ve Paylaş
     private func generateAndShareCRMReport() {
-        isPdfGenerating = true
-        
-        let reportHTML = """
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="utf-8">
-          <title>Müşteri Takip Raporu - \(klasor.cariUnvan)</title>
-          <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 28px; color: #0F172A; }
-            .header { border-top: 4px solid #B91C1C; border-bottom: 1.5px solid #0F172A; padding: 12px 0; margin-bottom: 18px; }
-            .title { font-size: 20px; font-weight: 800; color: #B91C1C; margin: 0; letter-spacing: 0.4px; }
-            .unvan { font-size: 15px; font-weight: bold; color: #0F172A; margin-top: 6px; }
-            .meta { font-size: 11px; color: #475569; margin-top: 4px; }
-            .right-meta { float: right; text-align: right; font-size: 11px; color: #64748B; }
-            .badge { display: inline-block; background: #FEE2E2; color: #991B1B; padding: 3px 8px; border-radius: 4px; font-weight: bold; font-size: 11px; }
-            .section-title { font-size: 13px; font-weight: 800; color: #0F172A; margin-top: 22px; margin-bottom: 8px; border-bottom: 1px solid #CBD5E1; padding-bottom: 4px; text-transform: uppercase; }
-            table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 11.5px; }
-            th { background: #0F172A; color: #FFFFFF; padding: 7px 8px; text-align: left; font-weight: 700; }
-            td { padding: 7px 8px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
-            .empty { color: #94A3B8; font-style: italic; padding: 8px 0; font-size: 12px; }
-            .price-tag { color: #059669; font-weight: bold; }
-            .footer { display: none; }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <div class="right-meta">
-              <div>Rapor Tarihi: \(AppFormatters.shortDate.string(from: Date()))</div>
-              <div style="margin-top: 4px;">Durum: <span class="badge">\(klasorEtiket)</span></div>
-            </div>
-            <div class="title">MÜŞTERİ TAKİP &amp; CRM RAPORU</div>
-            <div class="unvan">Müşteri / Ünvan: \(klasor.cariUnvan)</div>
-            <div class="meta">
-              Yetkili: \(klasor.yetkili ?? "-") &nbsp;|&nbsp;
-              Telefon: \(klasor.telefon ?? "-") &nbsp;|&nbsp;
-              Cari Kod: \(klasor.cariKod ?? "-")
-            </div>
-          </div>
-
-          <!-- 1. GÖRÜŞME NOTLARI -->
-          <div class="section-title">1. Görüşme ve Toplantı Notları</div>
-          \(gorusmeler.isEmpty ? "<div class='empty'>Kayıtlı görüşme bulunmamaktadır.</div>" : """
-          <table>
-            <thead>
-              <tr><th style='width: 140px;'>Tarih</th><th style='width: 200px;'>Görüşme Konusu</th><th>Detay ve Anlaşmalar</th></tr>
-            </thead>
-            <tbody>
-              \(gorusmeler.map { "<tr><td>\(formatDisplayDate($0.tarih, includeTime: true))</td><td><strong>\($0.baslik)</strong></td><td>\($0.icerik ?? "-")</td></tr>" }.joined())
-            </tbody>
-          </table>
-          """)
-
-          <!-- 2. VERİLEN FİYAT TEKLİFLERİ -->
-          <div class="section-title">2. Verilen Fiyat Teklifleri</div>
-          \(fiyatlar.isEmpty ? "<div class='empty'>Kayıtlı fiyat teklifi bulunmamaktadır.</div>" : """
-          <table>
-            <thead>
-              <tr><th style='width: 140px;'>Tarih</th><th style='width: 200px;'>Teklif / Ürün</th><th style='width: 120px;'>Verilen Fiyat</th><th>Açıklama</th></tr>
-            </thead>
-            <tbody>
-              \(fiyatlar.map { "<tr><td>\(formatDisplayDate($0.tarih))</td><td><strong>\($0.baslik)</strong></td><td class='price-tag'>\(String(format: "%.2f", $0.fiyatBilgisi ?? 0)) \($0.paraBirimi ?? "₺")</td><td>\($0.icerik ?? "-")</td></tr>" }.joined())
-            </tbody>
-          </table>
-          """)
-
-          <!-- 3. YÜKLENEN GÖRSELLER & EVRAKLAR -->
-          <div class="section-title">3. Yüklenen Görseller ve Evraklar</div>
-          \(gorseller.isEmpty ? "<div class='empty'>Kayıtlı evrak bulunmamaktadır.</div>" : """
-          <ul>
-            \(gorseller.map { "<li><strong>\($0.baslik)</strong> - \(formatDisplayDate($0.tarih)) (\($0.icerik ?? ""))</li>" }.joined())
-          </ul>
-          """)
-
-          <!-- 4. ÖZEL NOTLAR -->
-          <div class="section-title">4. Özel Notlar</div>
-          \(notlar.isEmpty ? "<div class='empty'>Kayıtlı not bulunmamaktadır.</div>" : """
-          <table>
-            <thead>
-              <tr><th style='width: 140px;'>Tarih</th><th style='width: 200px;'>Not Başlığı</th><th>Not İçeriği</th></tr>
-            </thead>
-            <tbody>
-              \(notlar.map { "<tr><td>\(formatDisplayDate($0.tarih))</td><td><strong>\($0.baslik)</strong></td><td>\($0.icerik ?? "-")</td></tr>" }.joined())
-            </tbody>
-          </table>
-          """)
-
-          <div class="footer">
-            Ermay Muhasebe &copy; \(SupabaseService.shared.activeFiscalYear) - Müşteri Takip Sistemi tarafından otomatik oluşturulmuştur.
-          </div>
-        </body>
-        </html>
-        """
-        
         #if canImport(UIKit)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            let printFormatter = UIMarkupTextPrintFormatter(markupText: reportHTML)
-            let renderer = UIPrintPageRenderer()
-            renderer.addPrintFormatter(printFormatter, startingAtPageAt: 0)
-            
-            // Standard A4 Size
-            let a4Rect = CGRect(x: 0, y: 0, width: 595.2, height: 841.8)
-            renderer.setValue(NSValue(cgRect: a4Rect), forKey: "paperRect")
-            renderer.setValue(NSValue(cgRect: a4Rect.insetBy(dx: 20, dy: 20)), forKey: "printableRect")
-            
-            let pdfData = NSMutableData()
-            UIGraphicsBeginPDFContextToData(pdfData, a4Rect, nil)
-            for i in 0..<renderer.numberOfPages {
-                UIGraphicsBeginPDFPage()
-                renderer.drawPage(at: i, in: UIGraphicsGetPDFContextBounds())
-            }
-            UIGraphicsEndPDFContext()
-            
-            isPdfGenerating = false
-            PDFService.shared.sharePDF(
-                data: pdfData as Data,
-                fileName: "Musteri_CRM_Raporu_\(klasor.cariUnvan).pdf"
+        guard !isPdfGenerating else { return }
+        isPdfGenerating = true
+        var updatedKlasor = klasor
+        updatedKlasor.etiket = klasorEtiket
+        updatedKlasor.renk = klasorRenk
+        let allDetaylar = gorusmeler + fiyatlar + gorseller + notlar
+
+        Task {
+            let pdfData = await PDFService.shared.fetchOrGenerateMusteriTakipPDF(
+                klasor: updatedKlasor,
+                detaylar: allDetaylar
             )
+            await MainActor.run {
+                isPdfGenerating = false
+                PDFService.shared.sharePDF(
+                    data: pdfData,
+                    fileName: "Musteri_CRM_Raporu_\(klasor.cariUnvan).pdf"
+                )
+            }
         }
         #else
         isPdfGenerating = false

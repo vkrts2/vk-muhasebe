@@ -64,6 +64,14 @@
     <string>Fatura ve dekont kaydetmek için fotoğraf arşivi erişimi gereklidir.</string>
     <key>UILaunchScreen</key>
     <dict/>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>fetch</string>
+    </array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>com.ermay.muhasebe.refresh</string>
+    </array>
     <key>UIRequiredDeviceCapabilities</key>
     <array>
         <string>arm64</string>

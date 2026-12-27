@@ -6,6 +6,7 @@ public struct RootView: View {
     @ObservedObject var authService = AuthService.shared
     @ObservedObject var lockService = BiometricLockService.shared
     @ObservedObject var updateService = AppUpdateService.shared
+    @ObservedObject var notificationRouter = NotificationRouter.shared
     @AppStorage("ui_scale_factor") private var uiScaleFactor: Double = 1.0
 
     private var mappedDynamicTypeSize: DynamicTypeSize {
@@ -31,6 +32,7 @@ public struct RootView: View {
                     LockView()
                 } else {
                     MainTabView()
+                        .environmentObject(notificationRouter)
                 }
             }
             .dynamicTypeSize(mappedDynamicTypeSize)
@@ -111,6 +113,9 @@ public struct RootView: View {
             if newPhase == .background {
                 BiometricLockService.shared.lockIfNeeded()
             } else if newPhase == .active {
+                Task {
+                    await NotificationManager.shared.refreshAuthorizationStatus()
+                }
                 if supabaseService.isConfigured && authService.isAuthenticated {
                     SupabaseService.shared.connectRealtime()
                     Task {
@@ -129,6 +134,7 @@ public struct RootView: View {
             if authenticated && supabaseService.isConfigured {
                 SupabaseService.shared.startRealtimeListener()
                 Task {
+                    _ = await NotificationManager.shared.requestLockScreenAuthorizationIfNeeded()
                     await DataStore.shared.syncAll()
                     await AppUpdateService.shared.checkForUpdates(manual: false)
                 }
@@ -136,10 +142,14 @@ public struct RootView: View {
         }
         .onAppear {
             NetworkMonitor.shared.start()
+            Task {
+                await NotificationManager.shared.refreshAuthorizationStatus()
+            }
             if supabaseService.isConfigured {
                 SupabaseService.shared.startRealtimeListener()
                 if authService.isAuthenticated {
                     Task {
+                        _ = await NotificationManager.shared.requestLockScreenAuthorizationIfNeeded()
                         await DataStore.shared.syncAll()
                         await AppUpdateService.shared.checkForUpdates(manual: false)
                     }

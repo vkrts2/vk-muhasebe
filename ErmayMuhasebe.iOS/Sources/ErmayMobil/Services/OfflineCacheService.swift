@@ -143,6 +143,16 @@ public final class OfflineCacheService: @unchecked Sendable {
                     if let tid = op.targetId {
                         try await SupabaseService.shared.updateRaw(table: "stoklar", id: tid, data: op.payloadJson)
                     }
+                case "musteri_takip_gorev_insert":
+                    try await SupabaseService.shared.upsertRaw(into: "musteri_takip_gorevler", data: op.payloadJson, onConflict: "uuid")
+                case "musteri_takip_gorev_update":
+                    if let tid = op.targetId {
+                        try await SupabaseService.shared.updateRaw(table: "musteri_takip_gorevler", id: tid, data: op.payloadJson)
+                    }
+                case "musteri_takip_gorev_delete":
+                    if let tid = op.targetId {
+                        try await SupabaseService.shared.delete(table: "musteri_takip_gorevler", id: tid)
+                    }
                 default:
                     break
                 }

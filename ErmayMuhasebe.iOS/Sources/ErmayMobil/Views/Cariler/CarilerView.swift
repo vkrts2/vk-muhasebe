@@ -17,9 +17,7 @@ public struct CarilerView: View {
     @State private var showFormSheet: Bool = false
     @State private var editingCari: CariKart? = nil
     
-    // Hızlı İşlem Menüsü (Alış / Satış / Tahsilat / Ödeme / Ekstre / Detaylı Ekstre)
-    @State private var actionCari: CariKart? = nil
-    @State private var showCariActionMenu: Bool = false
+    // Hızlı İşlem & Detay Yönlendirme
     @State private var detailTargetCari: CariKart? = nil
     @State private var navigateToCariDetail: Bool = false
     @State private var quickFaturaCari: CariKart? = nil
@@ -41,21 +39,6 @@ public struct CarilerView: View {
     ]
     
     public init() {}
-    
-    private func isMusteri(_ c: CariKart) -> Bool {
-        let combined = "\(c.grupAdi ?? "") \(c.cariTuru ?? "")"
-        return combined.localizedCaseInsensitiveContains("müşteri") ||
-               combined.localizedCaseInsensitiveContains("musteri") ||
-               combined.localizedCaseInsensitiveContains("alıcı") ||
-               combined.localizedCaseInsensitiveContains("alici")
-    }
-
-    private func isTedarikci(_ c: CariKart) -> Bool {
-        let combined = "\(c.grupAdi ?? "") \(c.cariTuru ?? "")"
-        return combined.localizedCaseInsensitiveContains("tedarik") ||
-               combined.localizedCaseInsensitiveContains("satıcı") ||
-               combined.localizedCaseInsensitiveContains("satici")
-    }
 
     // Filtrelenmiş ve Sıralanmış Liste (SQLite Search Pushdown destekli)
     public var filteredCariler: [CariKart] {
@@ -72,10 +55,10 @@ public struct CarilerView: View {
             }
             
             if selectedGrupFilter == "Müşteri" {
-                return isMusteri(c)
+                return c.isMusteri
             }
             if selectedGrupFilter == "Tedarikçi" {
-                return isTedarikci(c)
+                return c.isTedarikci
             }
             return true
         }
@@ -88,16 +71,16 @@ public struct CarilerView: View {
             }
         } else if grupSortState == 1 {
             list.sort { a, b in
-                let aIsM = isMusteri(a) ? 0 : 1
-                let bIsM = isMusteri(b) ? 0 : 1
-                if aIsM != bIsM { return aIsM < bIsM }
+                let rankA = a.normalizedGroupRank
+                let rankB = b.normalizedGroupRank
+                if rankA != rankB { return rankA < rankB }
                 return a.unvan.localizedCompare(b.unvan) == .orderedAscending
             }
         } else if grupSortState == 2 {
             list.sort { a, b in
-                let aIsT = isTedarikci(a) ? 0 : 1
-                let bIsT = isTedarikci(b) ? 0 : 1
-                if aIsT != bIsT { return aIsT < bIsT }
+                let rankA = (a.isTedarikci && !a.isMusteri) ? 0 : ((a.isMusteri && !a.isTedarikci) ? 1 : 2)
+                let rankB = (b.isTedarikci && !b.isMusteri) ? 0 : ((b.isMusteri && !b.isTedarikci) ? 1 : 2)
+                if rankA != rankB { return rankA < rankB }
                 return a.unvan.localizedCompare(b.unvan) == .orderedAscending
             }
         } else {
@@ -199,17 +182,13 @@ public struct CarilerView: View {
                             Button {
                                 if sortByBakiye { sortByBakiye = false }
                                 grupSortState = (grupSortState + 1) % 3
+                                HardwareService.shared.hapticSelection()
                             } label: {
-                                HStack(spacing: 3) {
+                                HStack(spacing: 4) {
                                     Text(selectedGrupFilter != "Tümü" ? selectedGrupFilter : (grupSortState == 1 ? "Müşteri" : (grupSortState == 2 ? "Tedarikçi" : "Grup")))
                                         .font(.system(size: 11, weight: .bold))
-                                    if grupSortState == 1 {
-                                        Text("▼").font(.system(size: 9))
-                                    } else if grupSortState == 2 {
-                                        Text("▲").font(.system(size: 9))
-                                    } else {
-                                        Text("⇅").font(.system(size: 10))
-                                    }
+                                    Image(systemName: grupSortState == 1 ? "arrow.up" : (grupSortState == 2 ? "arrow.down" : "arrow.up.arrow.down"))
+                                        .font(.system(size: 9.5, weight: .bold))
                                 }
                                 .foregroundColor((grupSortState != 0 || selectedGrupFilter != "Tümü") ? Color(hex: "3B82F6") : Color(hex: "94A3B8"))
                                 .padding(.horizontal, 8)
@@ -262,12 +241,66 @@ public struct CarilerView: View {
                             } else {
                                 ForEach(Array(filteredCariler.enumerated()), id: \.element.id) { index, item in
                                     Button {
-                                        actionCari = item
-                                        showCariActionMenu = true
+                                        detailTargetCari = item
+                                        navigateToCariDetail = true
                                     } label: {
                                         renderAppleListRow(item: item, index: index)
                                     }
                                     .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button {
+                                            detailTargetCari = item
+                                            navigateToCariDetail = true
+                                        } label: {
+                                            Label("Cari Detay & Ekstre", systemImage: "person.text.rectangle")
+                                        }
+                                        Button {
+                                            editingCari = item
+                                            showFormSheet = true
+                                        } label: {
+                                            Label("Düzenle", systemImage: "square.and.pencil")
+                                        }
+                                        Divider()
+                                        Button {
+                                            quickFaturaCari = item
+                                            quickFaturaTur = "Satış"
+                                            showQuickFatura = true
+                                        } label: {
+                                            Label("Satış Faturası", systemImage: "arrow.up.right.square")
+                                        }
+                                        Button {
+                                            quickFaturaCari = item
+                                            quickFaturaTur = "Alış"
+                                            showQuickFatura = true
+                                        } label: {
+                                            Label("Alış Faturası", systemImage: "arrow.down.left.square")
+                                        }
+                                        Button {
+                                            quickTxCari = item
+                                            quickTxType = "Tahsilat"
+                                            showQuickTx = true
+                                        } label: {
+                                            Label("Tahsilat", systemImage: "plus.circle")
+                                        }
+                                        Button {
+                                            quickTxCari = item
+                                            quickTxType = "Ödeme"
+                                            showQuickTx = true
+                                        } label: {
+                                            Label("Ödeme", systemImage: "minus.circle")
+                                        }
+                                        Divider()
+                                        Button {
+                                            openCariEkstrePDF(for: item, detayli: false)
+                                        } label: {
+                                            Label("Ekstre (PDF)", systemImage: "doc.text")
+                                        }
+                                        Button {
+                                            openCariEkstrePDF(for: item, detayli: true)
+                                        } label: {
+                                            Label("Detaylı Ekstre (Resmi PDF)", systemImage: "doc.text.magnifyingglass")
+                                        }
+                                    }
                                 }
                             }
                             
@@ -278,6 +311,20 @@ public struct CarilerView: View {
                     .refreshable {
                         await loadLiveCariler()
                     }
+                }
+
+                if isGeneratingPDF {
+                    Color.black.opacity(0.4).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView().tint(.white).scaleEffect(1.2)
+                        Text("Ekstre PDF Hazırlanıyor...")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                    .background(Color(hex: "1E293B"))
+                    .cornerRadius(16)
                 }
             }
             .navigationBarHidden(true)
@@ -302,48 +349,6 @@ public struct CarilerView: View {
                         }
                     )
                 }
-            }
-            .confirmationDialog(actionCari?.unvan ?? "Cari İşlemleri", isPresented: $showCariActionMenu, titleVisibility: .visible) {
-                Button("Alış Faturası") {
-                    if let c = actionCari {
-                        quickFaturaCari = c
-                        quickFaturaTur = "Alış"
-                        showQuickFatura = true
-                    }
-                }
-                Button("Satış Faturası") {
-                    if let c = actionCari {
-                        quickFaturaCari = c
-                        quickFaturaTur = "Satış"
-                        showQuickFatura = true
-                    }
-                }
-                Button("Tahsilat") {
-                    if let c = actionCari {
-                        quickTxCari = c
-                        quickTxType = "Tahsilat"
-                        showQuickTx = true
-                    }
-                }
-                Button("Ödeme") {
-                    if let c = actionCari {
-                        quickTxCari = c
-                        quickTxType = "Ödeme"
-                        showQuickTx = true
-                    }
-                }
-                Button("Ekstre (Cari Detay)") {
-                    if let c = actionCari {
-                        detailTargetCari = c
-                        navigateToCariDetail = true
-                    }
-                }
-                Button("Detaylı Ekstre (PDF)") {
-                    if let c = actionCari {
-                        openCariEkstrePDF(for: c, detayli: true)
-                    }
-                }
-                Button("Vazgeç", role: .cancel) {}
             }
             .sheet(isPresented: $showQuickFatura) {
                 if let c = quickFaturaCari {
@@ -464,12 +469,15 @@ public struct CarilerView: View {
                         .lineLimit(1)
                     
                     // Tag Badge
-                    Text(item.cariTuru ?? "Müşteri")
+                    let isTed = item.isTedarikci
+                    let badgeTitle = (item.isTedarikci && !item.isMusteri) ? "Tedarikçi" : ((item.isMusteri && !item.isTedarikci) ? "Müşteri" : (item.cariTuru ?? item.grup ?? "Müşteri"))
+                    let badgeColor = isTed ? Color(hex: "FF9F0A") : Color(hex: "0A84FF")
+                    Text(badgeTitle)
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundColor((item.cariTuru ?? "").contains("Tedarik") ? Color(hex: "FF9F0A") : Color(hex: "0A84FF"))
+                        .foregroundColor(badgeColor)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(((item.cariTuru ?? "").contains("Tedarik") ? Color(hex: "FF9F0A") : Color(hex: "0A84FF")).opacity(0.12))
+                        .background(badgeColor.opacity(0.12))
                         .cornerRadius(4)
                 }
             }

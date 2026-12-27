@@ -28,9 +28,11 @@ public struct MusteriTakipView: View {
     @State private var adaySearchText: String = ""
     @State private var isLoadingAdaylar: Bool = false
     
-    // Klasör Silme Onay Modalı
+    // Klasör Silme & Detay Yönlendirme
     @State private var klasorToDelete: MusteriTakipKlasor? = nil
     @State private var showDeleteConfirm: Bool = false
+    @State private var detayTargetKlasor: MusteriTakipKlasor? = nil
+    @State private var navigateToDetay: Bool = false
     
     public init() {}
     
@@ -190,6 +192,21 @@ public struct MusteriTakipView: View {
                                 NavigationLink(destination: MusteriTakipDetayView(klasor: item).enableSwipeBack()) {
                                     renderFolderCard(item: item)
                                 }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button {
+                                        detayTargetKlasor = item
+                                        navigateToDetay = true
+                                    } label: {
+                                        Label("Detayı Aç", systemImage: "folder.fill")
+                                    }
+                                    Button(role: .destructive) {
+                                        klasorToDelete = item
+                                        showDeleteConfirm = true
+                                    } label: {
+                                        Label("Sil", systemImage: "trash")
+                                    }
+                                }
                             }
                         }
                         
@@ -200,6 +217,11 @@ public struct MusteriTakipView: View {
             }
         }
         .navigationBarHidden(true)
+        .navigationDestination(isPresented: $navigateToDetay) {
+            if let k = detayTargetKlasor {
+                MusteriTakipDetayView(klasor: k).enableSwipeBack()
+            }
+        }
         .sheet(isPresented: $showAdaySelectionModal) {
             adaySelectionSheet()
         }
@@ -553,11 +575,24 @@ public struct MusteriTakipView: View {
     private func executeDeleteKlasor(_ item: MusteriTakipKlasor) {
         klasorler.removeAll { $0.id == item.id }
         detaylar.removeAll { $0.klasorId == item.id }
+        let klasorUuid = (item.uuid ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         
-        Task {
-            // Önce alt detayları klasor_id filtresi ile soft-delete yap
+        Task { @MainActor in
+            // 1. Önce alt detayları klasor_id filtresi ile soft-delete yap
             try? await SupabaseService.shared.deleteWhere(table: "musteri_takip_detaylar", filter: "klasor_id=eq.\(item.id)")
-            // Ardından klasörü temizle
+            // 2. Klasöre bağlı hatırlatıcı görevleri soft-delete yap (yerel + bulut + bildirim senkronizasyonu)
+            let linkedGorevler = DataStore.shared.musteriTakipGorevler.filter { g in
+                g.klasorId == item.id ||
+                (!klasorUuid.isEmpty && (g.klasorUuid ?? "").caseInsensitiveCompare(klasorUuid) == .orderedSame)
+            }
+            for gorev in linkedGorevler {
+                await DataStore.shared.deleteMusteriTakipGorev(gorev)
+            }
+            try? await SupabaseService.shared.deleteWhere(table: "musteri_takip_gorevler", filter: "klasor_id=eq.\(item.id)")
+            if !klasorUuid.isEmpty {
+                try? await SupabaseService.shared.deleteWhere(table: "musteri_takip_gorevler", filter: "klasor_uuid=eq.\(klasorUuid)")
+            }
+            // 3. Ardından klasörü temizle
             try? await SupabaseService.shared.delete(table: "musteri_takip_klasorler", id: String(item.id))
         }
     }

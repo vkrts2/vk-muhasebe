@@ -10,8 +10,14 @@ public struct KanbanView: View {
     @State private var isFormOpen: Bool = false
     @State private var isDetailOpen: Bool = false
     @State private var selectedGorev: KanbanGorev? = nil
-    
-    public init() {}
+    @State private var gorevToDelete: KanbanGorev? = nil
+    @State private var showListDeleteConfirm: Bool = false
+    @State private var didApplyInitialGorevSelection: Bool = false
+    public let initialGorevId: String?
+
+    public init(initialGorevId: String? = nil) {
+        self.initialGorevId = initialGorevId
+    }
     
     public var filteredGorevler: [KanbanGorev] {
         gorevler.filter { g in
@@ -75,6 +81,19 @@ public struct KanbanView: View {
                         }
                     )
                 }
+            }
+            .alert("Görevi Sil", isPresented: $showListDeleteConfirm) {
+                Button("İptal", role: .cancel) {
+                    gorevToDelete = nil
+                }
+                Button("Evet, Sil", role: .destructive) {
+                    if let target = gorevToDelete {
+                        deleteGorev(id: target.id)
+                        gorevToDelete = nil
+                    }
+                }
+            } message: {
+                Text("\(gorevToDelete?.baslik ?? "Bu") görevini silmek istediğinize emin misiniz?")
             }
             .task {
                 await loadGorevler()
@@ -236,6 +255,28 @@ public struct KanbanView: View {
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                selectedGorev = item
+                isDetailOpen = true
+            } label: {
+                Label("Detayı Aç", systemImage: "eye")
+            }
+            let nextStatus = item.durum == "Yapılacak" ? "Yapılıyor" : (item.durum == "Yapılıyor" ? "Bitti" : "Yapılacak")
+            let advanceTitle = item.durum == "Bitti" ? "Tekrar Yapılacak Yap" : "Durumu İlerlet (\(nextStatus))"
+            Button {
+                updateStatus(id: item.id, newStatus: nextStatus)
+                HardwareService.shared.hapticSuccess()
+            } label: {
+                Label(advanceTitle, systemImage: "arrow.right.circle")
+            }
+            Button(role: .destructive) {
+                gorevToDelete = item
+                showListDeleteConfirm = true
+            } label: {
+                Label("Sil", systemImage: "trash")
+            }
+        }
     }
     
     private func priorityBadge(_ oncelik: String) -> some View {
@@ -267,6 +308,14 @@ public struct KanbanView: View {
             let items: [KanbanGorev] = try await SupabaseService.shared.fetch(from: "gorevler")
             await MainActor.run {
                 self.gorevler = items
+                if !self.didApplyInitialGorevSelection,
+                   let targetId = self.initialGorevId, !targetId.isEmpty,
+                   let matched = items.first(where: { $0.id == targetId || $0.uuid == targetId }) {
+                    self.didApplyInitialGorevSelection = true
+                    self.activeTab = matched.durum
+                    self.selectedGorev = matched
+                    self.isDetailOpen = true
+                }
             }
         } catch {
             print("Kanban gorevler fetch error: \(error)")

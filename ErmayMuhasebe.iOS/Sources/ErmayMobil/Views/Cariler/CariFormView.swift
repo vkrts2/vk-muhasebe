@@ -220,7 +220,7 @@ public struct CariFormView: View {
                     sevkAdresi = c.sevkAdresi ?? ""
                     aciklama = c.aciklama ?? ""
                     aktifMi = c.aktif ?? true
-                    grup = (c.cariTuru ?? "").contains("Tedarik") ? "Tedarikçi" : "Müşteri"
+                    grup = c.isTedarikci ? "Tedarikçi" : "Müşteri"
                     tur = grup == "Tedarikçi" ? "Satici" : "Alici"
                 }
             }
@@ -268,6 +268,7 @@ public struct CariFormView: View {
             unvan: unvan,
             cariTuru: grup,
             yetkili: yetkili,
+            grup: grup,
             vergiDairesi: vergiDairesi,
             vergiNo: vergiNo,
             tcKimlikNo: tcNo.isEmpty ? nil : tcNo,

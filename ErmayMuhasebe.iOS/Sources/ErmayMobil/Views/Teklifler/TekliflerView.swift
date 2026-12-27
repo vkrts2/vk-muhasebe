@@ -5,8 +5,6 @@ public struct TekliflerView: View {
     @State private var searchText: String = ""
     @State private var showForm: Bool = false
     @State private var selectedTeklif: Teklif? = nil
-    @State private var actionTeklif: Teklif? = nil
-    @State private var showTeklifActionMenu: Bool = false
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
     @State private var isGeneratingPDF: Bool = false
     @State private var editingTeklif: Teklif? = nil
@@ -97,8 +95,7 @@ public struct TekliflerView: View {
                         List {
                             ForEach(filteredTeklifler) { teklif in
                                 Button {
-                                    actionTeklif = teklif
-                                    showTeklifActionMenu = true
+                                    selectedTeklif = teklif
                                 } label: {
                                     ExactTeklifCard(teklif: teklif)
                                 }
@@ -128,6 +125,11 @@ public struct TekliflerView: View {
                                     } label: {
                                         Label("Düzenle", systemImage: "square.and.pencil")
                                     }
+                                    Button {
+                                        openTeklifPDF(teklif)
+                                    } label: {
+                                        Label("Resmi Teklif PDF Aç", systemImage: "doc.text.fill")
+                                    }
                                     Button(role: .destructive) {
                                         teklifToDelete = teklif
                                         showDeleteConfirm = true
@@ -148,26 +150,22 @@ public struct TekliflerView: View {
                     
                     Spacer().frame(height: 70)
                 }
+
+                if isGeneratingPDF {
+                    Color.black.opacity(0.4).ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView().tint(.white).scaleEffect(1.2)
+                        Text("Teklif PDF Hazırlanıyor...")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                    .background(Color(hex: "1E293B"))
+                    .cornerRadius(16)
+                }
             }
             .navigationBarHidden(true)
-            .confirmationDialog(actionTeklif?.teklifNo ?? "Teklif İşlemleri", isPresented: $showTeklifActionMenu, titleVisibility: .visible) {
-                Button("Detayları Gör") {
-                    if let t = actionTeklif { selectedTeklif = t }
-                }
-                Button("Düzenle") {
-                    if let t = actionTeklif { editingTeklif = t }
-                }
-                Button("Resmi Teklif PDF Aç") {
-                    if let t = actionTeklif { openTeklifPDF(t) }
-                }
-                Button("Sil", role: .destructive) {
-                    if let t = actionTeklif {
-                        teklifToDelete = t
-                        showDeleteConfirm = true
-                    }
-                }
-                Button("Vazgeç", role: .cancel) {}
-            }
             .sheet(item: $pdfPreviewItem) { item in
                 #if canImport(UIKit)
                 PDFViewerModal(title: item.title, pdfData: item.data, fileName: item.fileName)

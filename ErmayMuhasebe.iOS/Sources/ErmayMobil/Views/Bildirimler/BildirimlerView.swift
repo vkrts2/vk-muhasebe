@@ -7,6 +7,31 @@ public struct BildirimItem: Identifiable, Sendable {
     public let zaman: String
     public let tur: String // "UYARI", "BILGI", "BASARI", "TEHLIKE"
     public var okunduMu: Bool
+    public let targetType: String?
+    public let targetId: String?
+    public let subTab: String?
+
+    public init(
+        id: String,
+        baslik: String,
+        mesaj: String,
+        zaman: String,
+        tur: String,
+        okunduMu: Bool,
+        targetType: String? = nil,
+        targetId: String? = nil,
+        subTab: String? = nil
+    ) {
+        self.id = id
+        self.baslik = baslik
+        self.mesaj = mesaj
+        self.zaman = zaman
+        self.tur = tur
+        self.okunduMu = okunduMu
+        self.targetType = targetType
+        self.targetId = targetId
+        self.subTab = subTab
+    }
 }
 
 public struct BildirimlerView: View {
@@ -109,8 +134,11 @@ public struct BildirimlerView: View {
                                         }
                                     }
                                 }
+                                .contentShape(Rectangle())
                                 .onTapGesture {
                                     manager.markAsRead(id: b.id)
+                                    NotificationRouter.shared.open(bildirim: b)
+                                    dismiss()
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) {

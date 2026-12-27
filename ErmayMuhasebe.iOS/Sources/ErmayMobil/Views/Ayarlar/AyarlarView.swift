@@ -18,6 +18,7 @@ public struct AyarlarView: View {
     @ObservedObject var lockService = BiometricLockService.shared
     @ObservedObject var updateService = AppUpdateService.shared
     @ObservedObject var themeManager = ThemeManager.shared
+    @ObservedObject private var notificationManager = NotificationManager.shared
     
     @State private var currentCategory: String? = nil
     @State private var alertMessage: String = ""
@@ -68,9 +69,9 @@ public struct AyarlarView: View {
     
     // Masaüstü Paritesi: Cihaz Rolü & Yazıcı & Bildirimler
     @State private var selectedDeviceRole: String = "İş Bilgisayarı (Mobil / iOS)"
-    @State private var enableLowStockAlert: Bool = true
-    @State private var enableOverdueAlert: Bool = true
-    @State private var enableCloudSyncAlert: Bool = true
+    @AppStorage("notif_dusuk_stok") private var enableLowStockAlert: Bool = true
+    @AppStorage("notif_vadesi_gecen") private var enableOverdueAlert: Bool = true
+    @AppStorage("notif_bulut_sync") private var enableCloudSyncAlert: Bool = true
     @AppStorage("ermay_ios_offline_mode") private var isOfflineMode: Bool = false
     
     // 3. Güvenlik, Kullanıcı Yönetimi ve Kilit
@@ -148,12 +149,17 @@ public struct AyarlarView: View {
     @AppStorage("ermay_starting_year") private var startingYearInput: String = "2026"
     @State private var devirYukleniyor: Bool = false
 
-    // 8. Bildirimler (Masaüstü 9 Anahtar + Eşik Gün)
+    // 8. Bildirimler (8 Kilit Ekranı Kategorisi + Masaüstü Paritesi + Eşik Gün)
+    @AppStorage("notif_vade_yaklasan") private var notifVadeYaklasan: Bool = true
     @AppStorage("notif_vade_yaklasma_gun") private var vadeYaklasmaGun: String = "3"
     @AppStorage("notif_cek_senet") private var notifCekSenet: Bool = true
     @AppStorage("notif_risk_limiti") private var notifRiskLimiti: Bool = true
     @AppStorage("notif_yaslandirma") private var notifYaslandirma: Bool = true
+    @AppStorage("notif_siparis_teslimat") private var notifSiparisTeslimat: Bool = true
+    @AppStorage("notif_teklif_gecerlilik") private var notifTeklifGecerlilik: Bool = true
+    @AppStorage("notif_kanban_acil") private var notifKanbanAcil: Bool = true
     @AppStorage("notif_gunluk_ozet") private var notifGunlukOzet: Bool = true
+    @AppStorage("notif_musteri_takip_gorev") private var notifMusteriTakipGorev: Bool = true
     @AppStorage("notif_negatif_stok") private var notifNegatifStok: Bool = true
     @AppStorage("notif_yedekleme") private var notifYedekleme: Bool = true
     
@@ -207,6 +213,7 @@ public struct AyarlarView: View {
             self.availableYears = SupabaseService.shared.availableFiscalYears
             self.logoRaporlar = UserDefaults.standard.object(forKey: "pdf_show_logo_raporlar") as? Bool ?? true
             Task {
+                await NotificationManager.shared.refreshAuthorizationStatus()
                 await SupabaseService.shared.fetchFiscalYears()
                 self.activeYear = SupabaseService.shared.activeFiscalYear
                 self.availableYears = SupabaseService.shared.availableFiscalYears
@@ -488,18 +495,99 @@ public struct AyarlarView: View {
         }
     }
 
-    // MARK: - 8. Bildirim Ayarları (Masaüstü Birebir)
+    // MARK: - 8. Bildirim Ayarları (Kilit Ekranı & Masaüstü Birebir)
     @ViewBuilder
     private func renderNotificationsCategory() -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            settingCard(title: "Finans ve Vade Bildirimleri", icon: "bell.badge.fill", color: Color(hex: "F59E0B")) {
-                toggleRow(label: "Vadesi Geçen Alacak/Borç Uyarıları", isOn: $enableOverdueAlert)
-                inputField(label: "Vade Yaklaşma Uyarısı Eşik Günü", text: $vadeYaklasmaGun, placeholder: "3")
-                toggleRow(label: "Çek ve Senet Vade Hatırlatıcısı", isOn: $notifCekSenet)
-                toggleRow(label: "Cari Risk Limiti Aşım Uyarıları", isOn: $notifRiskLimiti)
-                toggleRow(label: "Bakiye Yaşlandırma Bildirimleri (30/60/90+)", isOn: $notifYaslandirma)
-                toggleRow(label: "Günlük Finansal Durum Özeti", isOn: $notifGunlukOzet)
+            settingCard(title: "Kilit Ekranı Bildirim İzni", icon: "iphone.radiowaves.left.and.right", color: Color(hex: "38BDF8")) {
+                HStack {
+                    Text("İzin Durumu")
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(hex: "94A3B8"))
+                    Spacer()
+                    Text(notificationManager.authorizationStatusDescription)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(notificationManager.isNotificationsAuthorized ? Color(hex: "10B981") : Color(hex: "F59E0B"))
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        Task {
+                            if notificationManager.isNotificationsAuthorized {
+                                await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: true)
+                                await MainActor.run {
+                                    alertMessage = "Kilit ekranı bildirimleri güncel verilerle yeniden zamanlandı."
+                                    showAlert = true
+                                }
+                            } else {
+                                let granted = await NotificationManager.shared.requestLockScreenAuthorization()
+                                if granted {
+                                    await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: true)
+                                    await MainActor.run {
+                                        alertMessage = "Kilit ekranı bildirim izni verildi ve alarmlar zamanlandı."
+                                        showAlert = true
+                                    }
+                                } else {
+                                    #if canImport(UIKit)
+                                    await MainActor.run {
+                                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    }
+                                    #endif
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(notificationManager.isNotificationsAuthorized ? "Bildirimleri Yenile" : "İzin İste / Ayarları Aç")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color(hex: "2563EB"))
+                            .cornerRadius(10)
+                    }
+
+                    Button {
+                        Task {
+                            let ok = await NotificationManager.shared.sendTestLockScreenNotification()
+                            await MainActor.run {
+                                alertMessage = ok
+                                    ? "Test bildirimi 2 saniye içinde gönderilecektir."
+                                    : "Bildirim izni kapalı. Lütfen iOS Ayarları'ndan bildirimlere izin verin."
+                                showAlert = true
+                            }
+                        }
+                    } label: {
+                        Text("Test Bildirimi")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Color(hex: "10B981"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color(hex: "10B981").opacity(0.14))
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: "10B981").opacity(0.5), lineWidth: 1))
+                    }
+                }
             }
+
+            settingCard(title: "Finans ve Vade Kilit Ekranı Bildirimleri", icon: "bell.badge.fill", color: Color(hex: "F59E0B")) {
+                toggleRow(label: "1. Yaklaşan & Bugün Vadesi Dolan Faturalar", isOn: $notifVadeYaklasan)
+                inputField(label: "Vade Yaklaşma Uyarısı Eşik Günü", text: $vadeYaklasmaGun, placeholder: "3")
+                toggleRow(label: "2. Vadesi Geçen Alacak/Borç Günlük Özeti", isOn: $enableOverdueAlert)
+                toggleRow(label: "3. Cari Risk Limiti Aşım Uyarıları", isOn: $notifRiskLimiti)
+                toggleRow(label: "7. Günlük Akşam Finansal Özeti (18:30)", isOn: $notifGunlukOzet)
+                toggleRow(label: "Çek ve Senet Vade Hatırlatıcısı", isOn: $notifCekSenet)
+                toggleRow(label: "Bakiye Yaşlandırma Bildirimleri (30/60/90+)", isOn: $notifYaslandirma)
+            }
+
+            settingCard(title: "Operasyon ve Görev Kilit Ekranı Bildirimleri", icon: "checklist", color: Color(hex: "2DD4BF")) {
+                toggleRow(label: "4. Sipariş Teslimat Tarihi Uyarıları", isOn: $notifSiparisTeslimat)
+                toggleRow(label: "5. Teklif Geçerlilik Süresi Uyarıları", isOn: $notifTeklifGecerlilik)
+                toggleRow(label: "6. Görev Panosu (Kanban) & Acil Görevler", isOn: $notifKanbanAcil)
+                toggleRow(label: "8. Müşteri Takip Tarihli Görevleri", isOn: $notifMusteriTakipGorev)
+            }
+
             settingCard(title: "Stok ve Envanter Uyarıları", icon: "shippingbox.fill", color: Color(hex: "10B981")) {
                 toggleRow(label: "Düşük Stok Bildirimlerini Göster", isOn: $enableLowStockAlert)
                 toggleRow(label: "Negatif Stok (Eksi Bakiye) Uyarıları", isOn: $notifNegatifStok)
@@ -509,6 +597,15 @@ public struct AyarlarView: View {
                 toggleRow(label: "Bulut Veritabanı & Senkronizasyon Bildirimleri", isOn: $enableCloudSyncAlert)
             }
         }
+        .onChange(of: notifVadeYaklasan) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
+        .onChange(of: enableOverdueAlert) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
+        .onChange(of: notifRiskLimiti) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
+        .onChange(of: notifSiparisTeslimat) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
+        .onChange(of: notifTeklifGecerlilik) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
+        .onChange(of: notifKanbanAcil) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
+        .onChange(of: notifGunlukOzet) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
+        .onChange(of: notifMusteriTakipGorev) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
+        .onChange(of: vadeYaklasmaGun) { _ in Task { await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false) } }
     }
 
     // MARK: - 0. Liquid Glass Temaları (8 Apple iOS 26 Tasarımı)

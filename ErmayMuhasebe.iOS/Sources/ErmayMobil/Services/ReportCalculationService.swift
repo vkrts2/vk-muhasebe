@@ -263,6 +263,57 @@ public final class ReportCalculationService {
         return cal.date(from: comps) ?? source
     }
 
+    public struct PeriodReportMetadata: Equatable, Sendable {
+        public let pdfTitle: String
+        public let rangeText: String
+        public let dateSubtitle: String
+        public let emptyPlaceholder: String
+        public let safeFileName: String
+        public let isAll: Bool
+        public let startDay: Date
+        public let endDay: Date
+    }
+
+    private let dateParseLock = NSLock()
+    private let localIsoDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+    private let localTrDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "tr_TR")
+        df.dateFormat = "dd.MM.yyyy"
+        return df
+    }()
+    private let naiveDateTimeFormatters: [DateFormatter] = {
+        let fmts = [
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss.SSS",
+            "yyyy-MM-dd HH:mm:ss",
+            "dd.MM.yyyy HH:mm:ss",
+            "dd.MM.yyyy HH:mm"
+        ]
+        return fmts.map { fmt in
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.dateFormat = fmt
+            return df
+        }
+    }()
+    private let iso8601FracFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private let iso8601StdFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
     public func parseDateRange(
         filter: String,
         customStart: Date? = nil,
@@ -275,7 +326,7 @@ public final class ReportCalculationService {
         if f == "all" || f == "tümü" || f == "tumu" {
             let start = cal.date(from: DateComponents(year: 2000, month: 1, day: 1)) ?? alignedToday
             let end = cal.date(from: DateComponents(year: 2099, month: 12, day: 31)) ?? alignedToday
-            return (start, end, true)
+            return (cal.startOfDay(for: start), cal.startOfDay(for: end), true)
         } else if f == "custom" || f == "özel" || f == "ozel" || f == "özel tarih" || f == "özel tarih..." {
             let s = cal.startOfDay(for: customStart ?? alignedToday)
             let e = cal.startOfDay(for: customEnd ?? alignedToday)
@@ -286,19 +337,72 @@ public final class ReportCalculationService {
             let diff = (7 + (weekday - 2)) % 7
             let start = cal.date(byAdding: .day, value: -diff, to: alignedToday) ?? alignedToday
             let end = cal.date(byAdding: .day, value: 6, to: start) ?? alignedToday
-            return (start, end, false)
+            return (cal.startOfDay(for: start), cal.startOfDay(for: end), false)
         } else if f == "monthly" || f == "aylık" || f == "aylik" || f == "bu ay" {
             let comps = cal.dateComponents([.year, .month], from: alignedToday)
             let start = cal.date(from: comps) ?? alignedToday
             let end = cal.date(byAdding: DateComponents(month: 1, day: -1), to: start) ?? alignedToday
-            return (start, end, false)
+            return (cal.startOfDay(for: start), cal.startOfDay(for: end), false)
+        } else if f == "6 aylık" || f == "6 aylik" || f == "6months" {
+            let start = cal.date(byAdding: .month, value: -6, to: alignedToday) ?? alignedToday
+            return (cal.startOfDay(for: start), alignedToday, false)
         } else {
             // Default: Yearly / Yıllık / Bu Yıl aligned to Active Fiscal Year
             let year = effectiveActiveYear()
             let start = cal.date(from: DateComponents(year: year, month: 1, day: 1)) ?? alignedToday
             let end = cal.date(from: DateComponents(year: year, month: 12, day: 31)) ?? alignedToday
-            return (start, end, false)
+            return (cal.startOfDay(for: start), cal.startOfDay(for: end), false)
         }
+    }
+
+    public func buildPeriodReportMetadata(
+        baseTitle: String,
+        filter: String,
+        customStart: Date? = nil,
+        customEnd: Date? = nil,
+        periodLabel: String? = nil
+    ) -> PeriodReportMetadata {
+        let (startDay, endDay, isAll) = parseDateRange(filter: filter, customStart: customStart, customEnd: customEnd)
+        let rangeText = isAll
+            ? "Tüm Zamanlar"
+            : "\(AppFormatters.shortDate.string(from: startDay)) - \(AppFormatters.shortDate.string(from: endDay))"
+        let trimmedPeriod = periodLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let periodPrefix = trimmedPeriod.isEmpty ? "" : "\(trimmedPeriod): "
+
+        let pdfTitle: String
+        if isAll {
+            pdfTitle = baseTitle
+        } else if baseTitle.contains(rangeText) {
+            if !trimmedPeriod.isEmpty && baseTitle.hasSuffix("(\(rangeText))") {
+                let prefixPart = String(baseTitle.dropLast("(\(rangeText))".count))
+                pdfTitle = "\(prefixPart)(\(periodPrefix)\(rangeText))"
+            } else {
+                pdfTitle = baseTitle
+            }
+        } else {
+            pdfTitle = "\(baseTitle) (\(periodPrefix)\(rangeText))"
+        }
+
+        let dateSubtitle = isAll
+            ? "Tüm Zamanlar"
+            : "Tarih Aralığı: \(periodPrefix)\(rangeText)"
+        let emptyPlaceholder = isAll ? "Kayıt bulunamadı" : "Kayıt yok (\(rangeText))"
+        let safeFileName = pdfTitle
+            .replacingOccurrences(of: " ", with: "_")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "") + ".pdf"
+
+        return PeriodReportMetadata(
+            pdfTitle: pdfTitle,
+            rangeText: rangeText,
+            dateSubtitle: dateSubtitle,
+            emptyPlaceholder: emptyPlaceholder,
+            safeFileName: safeFileName,
+            isAll: isAll,
+            startDay: startDay,
+            endDay: endDay
+        )
     }
 
     public func formatDateRangeSummary(
@@ -326,17 +430,52 @@ public final class ReportCalculationService {
         return "\(sStr) - \(eStr)"
     }
 
-    private func isDateInRange(_ dateStr: String?, startDay: Date, endDay: Date, isAll: Bool) -> Bool {
+    public func isDateInRange(_ dateStr: String?, startDay: Date, endDay: Date, isAll: Bool) -> Bool {
         if isAll { return true }
-        guard let dStr = dateStr, !dStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        guard let d = AppFormatters.parseDate(String(dStr.prefix(10))) ?? AppFormatters.parseDate(dStr) else { return false }
-        let day = Calendar.current.startOfDay(for: d)
-        return day >= startDay && day <= endDay
+        guard let d = parseDate(dateStr) else { return false }
+        let cal = Calendar.current
+        let sDay = cal.startOfDay(for: min(startDay, endDay))
+        let eDay = cal.startOfDay(for: max(startDay, endDay))
+        let day = cal.startOfDay(for: d)
+        return day >= sDay && day <= eDay
     }
 
-    private func parseDate(_ dateStr: String?) -> Date? {
-        guard let s = dateStr?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
-        return AppFormatters.parseDate(String(s.prefix(10))) ?? AppFormatters.parseDate(s)
+    public func parseDate(_ dateStr: String?) -> Date? {
+        guard let raw = dateStr?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let localTz = Calendar.current.timeZone
+
+        dateParseLock.lock()
+        defer { dateParseLock.unlock() }
+
+        localIsoDateFormatter.timeZone = localTz
+        localTrDateFormatter.timeZone = localTz
+
+        if raw.count == 10 {
+            if let d = localIsoDateFormatter.date(from: raw) { return d }
+            if let d = localTrDateFormatter.date(from: raw) { return d }
+        }
+
+        let normalizedIso = (raw.contains(" ") && !raw.contains("T"))
+            ? raw.replacingOccurrences(of: " ", with: "T")
+            : raw
+        if let d = iso8601FracFormatter.date(from: normalizedIso) { return d }
+        if let d = iso8601StdFormatter.date(from: normalizedIso) { return d }
+        if normalizedIso.hasSuffix("+00") || normalizedIso.hasSuffix("-00") {
+            let expanded = normalizedIso + ":00"
+            if let d = iso8601FracFormatter.date(from: expanded) ?? iso8601StdFormatter.date(from: expanded) {
+                return d
+            }
+        }
+
+        for df in naiveDateTimeFormatters {
+            df.timeZone = localTz
+            if let d = df.date(from: raw) { return d }
+        }
+
+        let prefix10 = String(raw.prefix(10))
+        if let d = localIsoDateFormatter.date(from: prefix10) { return d }
+        if let d = localTrDateFormatter.date(from: prefix10) { return d }
+        return AppFormatters.parseDate(prefix10) ?? AppFormatters.parseDate(raw)
     }
 
     private func formatDisplayDate(_ dateStr: String?) -> String {
@@ -578,10 +717,12 @@ public final class ReportCalculationService {
             }
 
             var byMonth: [Date: MonthTotals] = [:]
+            let sDay = cal.startOfDay(for: min(startDay, endDay))
+            let eDay = cal.startOfDay(for: max(startDay, endDay))
             func monthKey(_ raw: String?) -> Date? {
                 guard let d = parseDate(raw) else { return nil }
                 let day = cal.startOfDay(for: d)
-                guard isAll || (day >= startDay && day <= endDay) else { return nil }
+                guard isAll || (day >= sDay && day <= eDay) else { return nil }
                 return cal.date(from: cal.dateComponents([.year, .month], from: day))
             }
 
@@ -596,14 +737,18 @@ public final class ReportCalculationService {
                 guard let m = monthKey(k.tarih) else { continue }
                 var t = byMonth[m] ?? MonthTotals()
                 t.kkAlinan += k.tutar
-                if k.yonlendirilenCariId != nil { t.kkYonl += k.tutar }
+                if k.yonlendirilenCariId != nil || !(k.yonlendirilenCariUnvan ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    t.kkYonl += k.tutar
+                }
                 byMonth[m] = t
             }
             for e in eftList {
                 guard let m = monthKey(e.tarih) else { continue }
                 var t = byMonth[m] ?? MonthTotals()
                 t.eftAlinan += e.tutar
-                if e.yonlendirilenCariId != nil { t.eftYonl += e.tutar }
+                if e.yonlendirilenCariId != nil || !(e.yonlendirilenCariUnvan ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    t.eftYonl += e.tutar
+                }
                 byMonth[m] = t
             }
             for c in cekler {
@@ -632,7 +777,7 @@ public final class ReportCalculationService {
             headers = ["Tarih", "Kimden Alındı", "Banka/Kart", "Kime Yönlendirildi", "Tutar", "Durum"]
             let filtered = snap.krediKartiIslemler
                 .filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
-                .sorted { ($0.tarih) > ($1.tarih) }
+                .sorted { (parseDate($0.tarih) ?? .distantPast) > (parseDate($1.tarih) ?? .distantPast) }
             for k in filtered {
                 rows.append([
                     formatDisplayDate(k.tarih),
@@ -648,7 +793,7 @@ public final class ReportCalculationService {
             headers = ["Tarih", "Cari Ünvan", "İşlem", "Açıklama", "Giren", "Çıkan"]
             let filtered = kasaHareketler
                 .filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) && isNakitMovement($0.islemTuru) }
-                .sorted { $0.tarih > $1.tarih }
+                .sorted { (parseDate($0.tarih) ?? .distantPast) > (parseDate($1.tarih) ?? .distantPast) }
             for h in filtered {
                 rows.append([
                     formatDisplayDate(h.tarih),
@@ -680,7 +825,7 @@ public final class ReportCalculationService {
             headers = ["Tarih", "Müşteri", "Banka/Hesap", "Dekont No", "Tutar", "Durum"]
             let filtered = snap.eftIslemler
                 .filter { isDateInRange($0.tarih, startDay: startDay, endDay: endDay, isAll: isAll) }
-                .sorted { $0.tarih > $1.tarih }
+                .sorted { (parseDate($0.tarih) ?? .distantPast) > (parseDate($1.tarih) ?? .distantPast) }
             for e in filtered {
                 rows.append([
                     formatDisplayDate(e.tarih),
@@ -1446,13 +1591,20 @@ public final class ReportCalculationService {
         filter: String,
         selectedCari: CariKart? = nil,
         customStart: Date? = nil,
-        customEnd: Date? = nil
+        customEnd: Date? = nil,
+        periodLabel: String? = nil
     ) async -> Data {
         #if canImport(UIKit)
         _ = await PDFService.shared.resolveFirmaProfili()
-        let (startDay, endDay, isAll) = parseDateRange(filter: filter, customStart: customStart, customEnd: customEnd)
-        let dateSuffix = isAll ? "" : " (\(AppFormatters.shortDate.string(from: startDay)) - \(AppFormatters.shortDate.string(from: endDay)))"
-        let dateSubtitle = isAll ? "Tüm Zamanlar" : "Tarih Aralığı: \(AppFormatters.shortDate.string(from: startDay)) - \(AppFormatters.shortDate.string(from: endDay))"
+        let baseMeta = buildPeriodReportMetadata(
+            baseTitle: reportTitle,
+            filter: filter,
+            customStart: customStart,
+            customEnd: customEnd,
+            periodLabel: periodLabel
+        )
+        let isAll = baseMeta.isAll
+        let dateSuffix = isAll ? "" : " (\(baseMeta.rangeText))"
 
         if reportTitle == "Genel Özet" && selectedCari == nil {
             let fullSnapshot = await fetchSnapshot(dependencies: .allGenelOzet)
@@ -1531,11 +1683,18 @@ public final class ReportCalculationService {
                 var finalRows = r
                 if finalRows.isEmpty {
                     var emptyRow = Array(repeating: "", count: h.count)
-                    emptyRow[0] = "Kayıt bulunamadı"
+                    emptyRow[0] = baseMeta.emptyPlaceholder
                     finalRows = [emptyRow]
                 }
+                let secMeta = buildPeriodReportMetadata(
+                    baseTitle: t,
+                    filter: filter,
+                    customStart: customStart,
+                    customEnd: customEnd,
+                    periodLabel: periodLabel
+                )
                 var sec: [String: Any] = [
-                    "Title": t,
+                    "Title": secMeta.pdfTitle,
                     "Headers": h,
                     "Rows": finalRows,
                     "NewPage": true
@@ -1588,14 +1747,21 @@ public final class ReportCalculationService {
             customStart: customStart,
             customEnd: customEnd
         )
+        let meta = buildPeriodReportMetadata(
+            baseTitle: rTitle,
+            filter: filter,
+            customStart: customStart,
+            customEnd: customEnd,
+            periodLabel: periodLabel
+        )
         var safeRows = rRows
         if safeRows.isEmpty && !rHeaders.isEmpty {
             var emptyRow = Array(repeating: "-", count: rHeaders.count)
-            emptyRow[0] = "Kayıt bulunamadı"
+            emptyRow[0] = meta.emptyPlaceholder
             safeRows = [emptyRow]
         }
         var section: [String: Any] = [
-            "Title": rTitle,
+            "Title": meta.pdfTitle,
             "Headers": rHeaders,
             "Rows": safeRows,
             "NewPage": false
@@ -1607,7 +1773,7 @@ public final class ReportCalculationService {
             || !(section["ExtraCharts"] as? [[String: Any]] ?? []).isEmpty
 
         if hasCharts {
-            let cleanTitle = rTitle.uppercased(with: Locale(identifier: "tr_TR"))
+            let cleanTitle = meta.pdfTitle.uppercased(with: Locale(identifier: "tr_TR"))
             if let remoteConsolidated = await PDFService.shared.fetchRemoteConsolidatedReportPDF(title: cleanTitle, sections: [section]) {
                 return remoteConsolidated
             }
@@ -1615,16 +1781,16 @@ public final class ReportCalculationService {
         }
 
         if let remoteData = await PDFService.shared.fetchRemoteGenericTablePDF(
-            title: rTitle,
+            title: meta.pdfTitle,
             headers: rHeaders,
             rows: safeRows,
-            subtitle: dateSubtitle
+            subtitle: meta.dateSubtitle
         ) {
             return remoteData
         }
         return PDFService.shared.generateGenericReportPDF(
-            title: rTitle,
-            subtitle: dateSubtitle,
+            title: meta.pdfTitle,
+            subtitle: meta.dateSubtitle,
             headers: rHeaders,
             rows: safeRows
         )

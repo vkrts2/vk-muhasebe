@@ -12,6 +12,8 @@ public final class DataStore: ObservableObject {
     @Published public var stoklar: [StokKart] = []
     @Published public var stokGruplar: [String] = []
     @Published public var faturalar: [Fatura] = []
+    @Published public var mtKlasorler: [MusteriTakipKlasor] = []
+    @Published public var musteriTakipGorevler: [MusteriTakipGorev] = []
 
     // Loading Indicators
     @Published public var isLoadingCariler: Bool = false
@@ -62,6 +64,8 @@ public final class DataStore: ObservableObject {
         self.stoklar = []
         self.stokGruplar = []
         self.faturalar = []
+        self.mtKlasorler = []
+        self.musteriTakipGorevler = []
         self.lastSyncDate = nil
         self.syncErrorMessage = nil
     }
@@ -86,21 +90,27 @@ public final class DataStore: ObservableObject {
             await loadFaturalarCacheFirst(forceCloudRefresh: true)
         case "siparisler", "siparis_detaylar", "teklifler", "teklif_detaylar":
             await loadStoklarCacheFirst(forceCloudRefresh: true)
+        case "musteri_takip_gorevler", "musteri_takip_klasorler", "musteri_takip_detaylar":
+            await loadMusteriTakipGorevler(forceCloudRefresh: true)
         case nil, "":
             await syncAll()
         default:
             break
         }
         NotificationManager.shared.refreshAccountingAlerts(stoklar: self.stoklar, faturalar: self.faturalar)
+        await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false)
     }
 
     // MARK: - Direct PostgreSQL Cariler
     public func loadAll(force: Bool = true) async {
         let shouldForce = force || self.cariler.isEmpty || self.stoklar.isEmpty || self.faturalar.isEmpty
+        await OfflineCacheService.shared.flushOutbox()
         await loadCarilerCacheFirst(forceCloudRefresh: shouldForce || true)
         await loadStoklarCacheFirst(forceCloudRefresh: shouldForce || true)
         await loadFaturalarCacheFirst(forceCloudRefresh: shouldForce || true)
+        await loadMusteriTakipGorevler(forceCloudRefresh: shouldForce || true)
         NotificationManager.shared.refreshAccountingAlerts(stoklar: self.stoklar, faturalar: self.faturalar)
+        await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false)
     }
 
     public func loadCariler(force: Bool = true) async {
@@ -237,10 +247,134 @@ public final class DataStore: ObservableObject {
         isSyncingAll = true
         defer { isSyncingAll = false }
 
+        await OfflineCacheService.shared.flushOutbox()
         await loadCarilerCacheFirst(forceCloudRefresh: true)
         await loadStoklarCacheFirst(forceCloudRefresh: true)
         await loadFaturalarCacheFirst(forceCloudRefresh: true)
+        await loadMusteriTakipGorevler(forceCloudRefresh: true)
         NotificationManager.shared.refreshAccountingAlerts(stoklar: self.stoklar, faturalar: self.faturalar)
+        await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false)
+    }
+
+    // MARK: - Müşteri Takip Klasörler & Tarihli Görevler (Direct Supabase + Offline Outbox)
+    public func loadMusteriTakipKlasorler(forceCloudRefresh: Bool = true) async {
+        if self.mtKlasorler.isEmpty,
+           let cached = OfflineCacheService.shared.load([MusteriTakipKlasor].self, key: "musteri_takip_klasorler") {
+            self.mtKlasorler = cached.filter { !($0.isDeleted ?? false) }
+        }
+        guard forceCloudRefresh, SupabaseService.shared.isConfigured else { return }
+        do {
+            let fetched: [MusteriTakipKlasor] = try await SupabaseService.shared.fetch(
+                from: "musteri_takip_klasorler",
+                orderBy: "id.desc",
+                limit: 5000
+            )
+            let active = fetched.filter { !($0.isDeleted ?? false) }
+            self.mtKlasorler = active
+            OfflineCacheService.shared.save(active, key: "musteri_takip_klasorler")
+        } catch {
+            print("[DataStore] Supabase musteri_takip_klasorler fetch error: \(error)")
+        }
+    }
+
+    public func loadMusteriTakipGorevler(forceCloudRefresh: Bool = true) async {
+        await loadMusteriTakipKlasorler(forceCloudRefresh: forceCloudRefresh)
+        if self.musteriTakipGorevler.isEmpty,
+           let cached = OfflineCacheService.shared.load([MusteriTakipGorev].self, key: "musteri_takip_gorevler") {
+            self.musteriTakipGorevler = cached.filter { !($0.isDeleted ?? false) }
+        }
+        guard forceCloudRefresh, SupabaseService.shared.isConfigured else { return }
+        do {
+            let fetched: [MusteriTakipGorev] = try await SupabaseService.shared.fetch(
+                from: "musteri_takip_gorevler",
+                orderBy: "gorev_tarihi.asc",
+                limit: 5000
+            )
+            let active = fetched.filter { !($0.isDeleted ?? false) }
+            self.musteriTakipGorevler = active
+            OfflineCacheService.shared.save(active, key: "musteri_takip_gorevler")
+        } catch {
+            print("[DataStore] Supabase musteri_takip_gorevler fetch error: \(error)")
+        }
+    }
+
+    public func saveMusteriTakipGorev(_ gorev: MusteriTakipGorev, isUpdate: Bool = false) async {
+        var item = gorev
+        let nowIso = AppFormatters.formatUtcIso8601()
+        item.updatedAt = nowIso
+        if item.createdAt == nil { item.createdAt = nowIso }
+        if item.tenantId == nil || item.tenantId?.isEmpty == true {
+            item.tenantId = SupabaseService.shared.tenantId
+        }
+
+        if let idx = musteriTakipGorevler.firstIndex(where: { $0.id == item.id || $0.uuid == item.uuid }) {
+            musteriTakipGorevler[idx] = item
+        } else {
+            musteriTakipGorevler.append(item)
+        }
+        musteriTakipGorevler.sort { $0.gorevTarihi < $1.gorevTarihi }
+        OfflineCacheService.shared.save(musteriTakipGorevler, key: "musteri_takip_gorevler")
+
+        let encoder = JSONEncoder()
+        if let payloadData = try? encoder.encode(item) {
+            if OfflineCacheService.shared.isOfflineModeForced || !NetworkMonitor.shared.isOnline || !SupabaseService.shared.isConfigured {
+                OfflineCacheService.shared.enqueueOutbox(PendingOutboxOperation(
+                    operationType: isUpdate ? "musteri_takip_gorev_update" : "musteri_takip_gorev_insert",
+                    payloadJson: payloadData,
+                    targetId: String(item.id)
+                ))
+            } else {
+                do {
+                    if isUpdate {
+                        try await SupabaseService.shared.updateRaw(table: "musteri_takip_gorevler", id: String(item.id), data: payloadData)
+                    } else {
+                        try await SupabaseService.shared.upsertRaw(into: "musteri_takip_gorevler", data: payloadData, onConflict: "uuid")
+                    }
+                    await loadMusteriTakipGorevler(forceCloudRefresh: true)
+                } catch {
+                    OfflineCacheService.shared.enqueueOutbox(PendingOutboxOperation(
+                        operationType: isUpdate ? "musteri_takip_gorev_update" : "musteri_takip_gorev_insert",
+                        payloadJson: payloadData,
+                        targetId: String(item.id)
+                    ))
+                }
+            }
+        }
+        await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false)
+    }
+
+    public func toggleMusteriTakipGorev(_ gorev: MusteriTakipGorev, tamamlandi: Bool) async {
+        var updated = gorev
+        let nowIso = AppFormatters.formatUtcIso8601()
+        updated.tamamlandi = tamamlandi
+        updated.tamamlanmaTarihi = tamamlandi ? nowIso : nil
+        updated.updatedAt = nowIso
+        updated.version = (gorev.version ?? 1) + 1
+        await saveMusteriTakipGorev(updated, isUpdate: true)
+    }
+
+    public func deleteMusteriTakipGorev(_ gorev: MusteriTakipGorev) async {
+        musteriTakipGorevler.removeAll { $0.id == gorev.id || $0.uuid == gorev.uuid }
+        OfflineCacheService.shared.save(musteriTakipGorevler, key: "musteri_takip_gorevler")
+
+        if OfflineCacheService.shared.isOfflineModeForced || !NetworkMonitor.shared.isOnline || !SupabaseService.shared.isConfigured {
+            OfflineCacheService.shared.enqueueOutbox(PendingOutboxOperation(
+                operationType: "musteri_takip_gorev_delete",
+                payloadJson: Data(),
+                targetId: String(gorev.id)
+            ))
+        } else {
+            do {
+                try await SupabaseService.shared.delete(table: "musteri_takip_gorevler", id: String(gorev.id))
+            } catch {
+                OfflineCacheService.shared.enqueueOutbox(PendingOutboxOperation(
+                    operationType: "musteri_takip_gorev_delete",
+                    payloadJson: Data(),
+                    targetId: String(gorev.id)
+                ))
+            }
+        }
+        await NotificationManager.shared.syncLockScreenNotifications(forceRefreshData: false)
     }
 
     // MARK: - Direct Save Helpers (Doğrudan Supabase)

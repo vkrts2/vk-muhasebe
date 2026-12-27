@@ -212,6 +212,8 @@ namespace ErmayMuhasebe.Repositories.Supabase
             await RestoreRawArrayAsync("SiparisDetaylar", "siparis_detaylar").ConfigureAwait(false);
             await RestoreRawArrayAsync("TeklifDetaylar", "teklif_detaylar").ConfigureAwait(false);
             await RestoreRawArrayAsync("StokSayimDetaylari", "stok_sayim_detaylari", "StokSayimDetaylar").ConfigureAwait(false);
+            await RestoreRawArrayAsync("MusteriTakipDetaylar", "musteri_takip_detaylar").ConfigureAwait(false);
+            await RestoreRawArrayAsync("MusteriTakipGorevler", "musteri_takip_gorevler").ConfigureAwait(false);
             await RestoreRawArrayAsync("AylikHedefler", "satis_hedefleri").ConfigureAwait(false);
             await RestoreRawArrayAsync("HaftalikHedefler", "haftalik_satis_hedefleri").ConfigureAwait(false);
             await RestoreRawArrayAsync("YillikHedefler", "yillik_satis_hedefleri").ConfigureAwait(false);
@@ -1123,7 +1125,7 @@ namespace ErmayMuhasebe.Repositories.Supabase
                 "siparis_detaylar", "siparisler", "teklif_detaylar", "teklifler",
                 "stok_sayim_detaylari", "stok_sayim_fisileri",
                 "cekler", "senetler", "kredi_karti_islemler", "eft_islemler",
-                "musteri_takip_detaylar", "musteri_takip_klasorler",
+                "musteri_takip_gorevler", "musteri_takip_detaylar", "musteri_takip_klasorler",
                 "portfoy_kartlar", "notlar", "gorevler", "belge_arsiv",
                 "satis_hedefleri", "haftalik_satis_hedefleri", "yillik_satis_hedefleri",
                 "stok_gruplar", "cariler", "stoklar", "bankalar", "kasalar", "mali_yillar"

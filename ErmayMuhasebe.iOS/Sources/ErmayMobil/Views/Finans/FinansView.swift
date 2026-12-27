@@ -44,9 +44,25 @@ public struct FinansView: View {
     
     // Dönem Filtresi (Masaüstü FinansDashboardViewModel Birebir)
     @State private var activePeriodFilter: String = "Aylık"
-    @State private var filterStartDate: Date = Calendar.current.date(byAdding: .day, value: -30, to: ReportCalculationService.shared.alignDateToActiveYear(Date())) ?? Date()
-    @State private var filterEndDate: Date = ReportCalculationService.shared.alignDateToActiveYear(Date())
-    @State private var isFilterUpdating: Bool = false
+    @State private var filterStartDate: Date = {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: ReportCalculationService.shared.alignDateToActiveYear(Date()))
+        return cal.date(byAdding: .day, value: -30, to: today) ?? today
+    }()
+    @State private var filterEndDate: Date = {
+        let cal = Calendar.current
+        return cal.startOfDay(for: ReportCalculationService.shared.alignDateToActiveYear(Date()))
+    }()
+    @State private var presetStartDate: Date? = {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: ReportCalculationService.shared.alignDateToActiveYear(Date()))
+        return cal.date(byAdding: .day, value: -30, to: today) ?? today
+    }()
+    @State private var presetEndDate: Date? = {
+        let cal = Calendar.current
+        return cal.startOfDay(for: ReportCalculationService.shared.alignDateToActiveYear(Date()))
+    }()
+    @State private var loadedFiscalYear: String = DataStore.shared.currentFiscalYear
     
     // Yeni Kasa Form
     @State private var yeniKasaAdi: String = ""
@@ -93,7 +109,11 @@ public struct FinansView: View {
     @State private var showCariPickerForEft: Bool = false
     @State private var showYonCariPickerForEft: Bool = false
     
-    public init() {}
+    public init(initialTab: String? = nil) {
+        if let tab = initialTab?.trimmingCharacters(in: .whitespacesAndNewlines), !tab.isEmpty {
+            _activeTab = State(initialValue: tab)
+        }
+    }
     
     // MARK: - Masaüstü FinansDashboardViewModel Birebir Hesaplamalar
     private var kasaToplam: Double {
@@ -110,41 +130,66 @@ public struct FinansView: View {
     }
     
     private func applyPeriodFilter(_ period: String) {
-        isFilterUpdating = true
-        activePeriodFilter = period
         let cal = Calendar.current
         let today = cal.startOfDay(for: ReportCalculationService.shared.alignDateToActiveYear(Date()))
+        let newStart: Date
+        let newEnd: Date
         switch period {
         case "Haftalık":
-            filterStartDate = cal.date(byAdding: .day, value: -7, to: today) ?? today
-            filterEndDate = today
+            newStart = cal.date(byAdding: .day, value: -7, to: today) ?? today
+            newEnd = today
         case "Aylık":
-            filterStartDate = cal.date(byAdding: .day, value: -30, to: today) ?? today
-            filterEndDate = today
+            newStart = cal.date(byAdding: .day, value: -30, to: today) ?? today
+            newEnd = today
         case "6 Aylık":
-            filterStartDate = cal.date(byAdding: .month, value: -6, to: today) ?? today
-            filterEndDate = today
+            newStart = cal.date(byAdding: .month, value: -6, to: today) ?? today
+            newEnd = today
         case "Yıllık":
-            filterStartDate = cal.date(byAdding: .year, value: -1, to: today) ?? today
-            filterEndDate = today
+            newStart = cal.date(byAdding: .year, value: -1, to: today) ?? today
+            newEnd = today
         default:
-            break
+            activePeriodFilter = "Özel"
+            presetStartDate = nil
+            presetEndDate = nil
+            return
         }
-        DispatchQueue.main.async {
-            isFilterUpdating = false
+        // Preset sınırlarını senkron kilitle: SwiftUI .onChange bir sonraki turda tetiklense bile "Özel"e düşmez.
+        presetStartDate = newStart
+        presetEndDate = newEnd
+        activePeriodFilter = period
+        filterStartDate = newStart
+        filterEndDate = newEnd
+    }
+
+    private func handleDatePickerChanged() {
+        let cal = Calendar.current
+        let currentStart = cal.startOfDay(for: filterStartDate)
+        let currentEnd = cal.startOfDay(for: filterEndDate)
+        if activePeriodFilter != "Özel",
+           let pStart = presetStartDate,
+           let pEnd = presetEndDate,
+           currentStart == pStart && currentEnd == pEnd {
+            return
+        }
+        presetStartDate = nil
+        presetEndDate = nil
+        activePeriodFilter = "Özel"
+    }
+
+    private func handleFiscalYearChangeIfNeeded() {
+        let currentYear = DataStore.shared.currentFiscalYear
+        guard currentYear != loadedFiscalYear else { return }
+        loadedFiscalYear = currentYear
+        if activePeriodFilter != "Özel" {
+            applyPeriodFilter(activePeriodFilter)
         }
     }
-    
+
     private func isInSelectedPeriod(_ rawDate: String?) -> Bool {
-        guard let raw = rawDate?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
-              let parsed = AppFormatters.parseDate(String(raw.prefix(10))) ?? AppFormatters.parseDate(raw) else {
-            return false
-        }
         let cal = Calendar.current
-        let day = cal.startOfDay(for: parsed)
         let s = cal.startOfDay(for: min(filterStartDate, filterEndDate))
         let e = cal.startOfDay(for: max(filterStartDate, filterEndDate))
-        return day >= s && day <= e
+        return ReportCalculationService.shared.isDateInRange(rawDate, startDay: s, endDay: e, isAll: false)
     }
     
     private var periodKasaHareketler: [KasaHareket] {
@@ -404,10 +449,10 @@ public struct FinansView: View {
                         }
                     }
                     .onChange(of: filterStartDate) { _ in
-                        if !isFilterUpdating { activePeriodFilter = "Özel" }
+                        handleDatePickerChanged()
                     }
                     .onChange(of: filterEndDate) { _ in
-                        if !isFilterUpdating { activePeriodFilter = "Özel" }
+                        handleDatePickerChanged()
                     }
                 }
                 .padding(.horizontal, 12)
@@ -454,9 +499,15 @@ public struct FinansView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .task {
+            handleFiscalYearChangeIfNeeded()
             await loadFinansData()
         }
+        .onReceive(SupabaseService.shared.$activeFiscalYear.dropFirst().removeDuplicates().receive(on: DispatchQueue.main)) { _ in
+            handleFiscalYearChangeIfNeeded()
+            Task { await loadFinansData() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .supabaseRealtimeDataChanged)) { _ in
+            handleFiscalYearChangeIfNeeded()
             Task { await loadFinansData() }
         }
         .sheet(isPresented: $showTahsilatSheet) {
@@ -1574,6 +1625,7 @@ public struct FinansView: View {
         #if canImport(UIKit)
         Task { @MainActor in
             isGeneratingPDF = true
+            defer { isGeneratingPDF = false }
             let reportTitle: String
             switch activeTab {
             case "nakit": reportTitle = "Nakit İşlem Detay Raporu"
@@ -1582,19 +1634,28 @@ public struct FinansView: View {
             case "havale": reportTitle = "Havale / EFT Detay Raporu"
             default: reportTitle = "Aylık Tahsilat ve Ödeme Analizi"
             }
-            let sDate = min(filterStartDate, filterEndDate)
-            let eDate = max(filterStartDate, filterEndDate)
+            let cal = Calendar.current
+            let sDate = cal.startOfDay(for: min(filterStartDate, filterEndDate))
+            let eDate = cal.startOfDay(for: max(filterStartDate, filterEndDate))
+            let period = activePeriodFilter
+            let meta = ReportCalculationService.shared.buildPeriodReportMetadata(
+                baseTitle: reportTitle,
+                filter: "Özel",
+                customStart: sDate,
+                customEnd: eDate,
+                periodLabel: period
+            )
             let data = await ReportCalculationService.shared.generateDesktopReportPDF(
                 for: reportTitle,
                 filter: "Özel",
                 customStart: sDate,
-                customEnd: eDate
+                customEnd: eDate,
+                periodLabel: period
             )
-            isGeneratingPDF = false
             pdfPreviewItem = PDFPreviewItem(
-                title: reportTitle,
+                title: meta.pdfTitle,
                 data: data,
-                fileName: "\(reportTitle).pdf"
+                fileName: meta.safeFileName
             )
         }
         #endif

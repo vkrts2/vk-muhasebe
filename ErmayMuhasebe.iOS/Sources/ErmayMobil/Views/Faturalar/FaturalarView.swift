@@ -12,6 +12,10 @@ public struct FaturalarView: View {
     // Sheets
     @State private var activeFaturaSheet: String? = nil // "SATIS", "ALIS"
     @State private var selectedFaturaForDetail: Fatura? = nil
+    @State private var editingFatura: Fatura? = nil
+    @State private var editingFaturaKalemler: [FaturaKalem] = []
+    @State private var faturaToDelete: Fatura? = nil
+    @State private var showDeleteConfirm: Bool = false
     @State private var pdfPreviewItem: PDFPreviewItem? = nil
     @State private var isGeneratingPDF: Bool = false
     
@@ -215,6 +219,29 @@ public struct FaturalarView: View {
                                     AppleFaturaRow(fatura: fatura)
                                 }
                                 .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button {
+                                        selectedFaturaForDetail = fatura
+                                    } label: {
+                                        Label("Detayı Görüntüle", systemImage: "eye")
+                                    }
+                                    Button {
+                                        openFaturaPDF(fatura)
+                                    } label: {
+                                        Label("Resmi Fatura PDF", systemImage: "doc.text.fill")
+                                    }
+                                    Button {
+                                        beginEditFatura(fatura)
+                                    } label: {
+                                        Label("Düzenle", systemImage: "square.and.pencil")
+                                    }
+                                    Button(role: .destructive) {
+                                        faturaToDelete = fatura
+                                        showDeleteConfirm = true
+                                    } label: {
+                                        Label("Sil", systemImage: "trash")
+                                    }
+                                }
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
@@ -242,6 +269,32 @@ public struct FaturalarView: View {
             .sheet(item: $selectedFaturaForDetail) { f in
                 FaturaDetailView(fatura: f)
                     .enableSwipeBack()
+            }
+            .sheet(item: $editingFatura, onDismiss: {
+                editingFaturaKalemler = []
+            }) { fat in
+                let matchedCari = dataStore.cariler.first(where: { $0.id == fat.cariId || $0.unvan == fat.cariUnvan })
+                FaturaFormView(
+                    initialTur: fat.faturaTuru,
+                    initialCari: matchedCari,
+                    faturaToEdit: fat,
+                    initialKalemler: editingFaturaKalemler
+                ) { _ in
+                    Task { await loadFaturalar() }
+                }
+                .enableSwipeBack()
+            }
+            .alert("Faturayı İptal Et / Sil", isPresented: $showDeleteConfirm) {
+                Button("Evet, Faturayı Sil", role: .destructive) {
+                    if let target = faturaToDelete {
+                        Task { await deleteFaturaFromList(target) }
+                    }
+                }
+                Button("Vazgeç", role: .cancel) {
+                    faturaToDelete = nil
+                }
+            } message: {
+                Text("\(faturaToDelete?.faturaNo ?? "") numaralı faturayı ve bağlı cari/stok/kasa hareketlerini silmek istediğinize emin misiniz?")
             }
             .sheet(item: $pdfPreviewItem) { item in
                 #if canImport(UIKit)
@@ -272,6 +325,68 @@ public struct FaturalarView: View {
         await dataStore.loadFaturalarCacheFirst(forceCloudRefresh: true)
         self.faturalar = dataStore.faturalar
         isLoading = false
+    }
+
+    private func loadKalemler(for fatura: Fatura) async -> [FaturaKalem] {
+        if let cached = fatura.kalemler, !cached.isEmpty { return cached }
+        return (try? await SupabaseService.shared.fetch(
+            from: "fatura_detaylar",
+            filters: ["fatura_id": "eq.\(fatura.id)"],
+            applyTenantFilter: true
+        )) ?? []
+    }
+
+    private func openFaturaPDF(_ fatura: Fatura) {
+        #if canImport(UIKit)
+        Task { @MainActor in
+            isGeneratingPDF = true
+            let kalemler = await loadKalemler(for: fatura)
+            let data = await PDFService.shared.fetchOrGenerateFaturaPDF(
+                fatura: fatura,
+                kalemler: kalemler,
+                firma: .varsayilan
+            )
+            isGeneratingPDF = false
+            if let d = data {
+                pdfPreviewItem = PDFPreviewItem(
+                    title: "Fatura - \(fatura.faturaNo)",
+                    data: d,
+                    fileName: "Fatura_\(fatura.faturaNo).pdf"
+                )
+            }
+        }
+        #endif
+    }
+
+    private func beginEditFatura(_ fatura: Fatura) {
+        Task {
+            let kalemler = await loadKalemler(for: fatura)
+            await MainActor.run {
+                self.editingFaturaKalemler = kalemler
+                self.editingFatura = fatura
+            }
+        }
+    }
+
+    private func deleteFaturaFromList(_ fatura: Fatura) async {
+        do {
+            try await TransactionService.shared.deleteInvoiceAtomic(fatura: fatura)
+            await MainActor.run {
+                faturalar.removeAll { $0.id == fatura.id }
+                faturaToDelete = nil
+                HardwareService.shared.hapticSuccess()
+            }
+            await loadFaturalar()
+        } catch {
+            await MainActor.run {
+                faturaToDelete = nil
+                NotificationCenter.default.post(
+                    name: .userToastNotification,
+                    object: nil,
+                    userInfo: ["message": "Fatura silinemedi: \(error.localizedDescription)"]
+                )
+            }
+        }
     }
 }
 

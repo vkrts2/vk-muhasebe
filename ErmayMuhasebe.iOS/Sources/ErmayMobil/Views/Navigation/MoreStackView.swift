@@ -8,8 +8,25 @@ struct MoreModuleItem: Identifiable {
     let destination: AnyView
 }
 
+private enum MoreDeepLinkDestination {
+    case fatura(Fatura)
+    case vadeTakip
+    case cari(CariKart)
+    case siparis(Siparis)
+    case teklif(Teklif)
+    case kanban(String?)
+    case finans(String)
+    case stok(String?)
+    case musteriTakipDetay(MusteriTakipKlasor, String?)
+}
+
 public struct MoreStackView: View {
     @ObservedObject private var themeManager = ThemeManager.shared
+    @ObservedObject private var notificationRouter = NotificationRouter.shared
+
+    @State private var deepLinkDestination: MoreDeepLinkDestination? = nil
+    @State private var isDeepLinkPresented: Bool = false
+
     public init() {}
     
     private var menuItems: [MoreModuleItem] {
@@ -84,6 +101,133 @@ public struct MoreStackView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $isDeepLinkPresented) {
+                deepLinkDestinationView
+            }
+        }
+        .onAppear {
+            if let route = notificationRouter.pendingRoute {
+                handlePendingRoute(route)
+            }
+        }
+        .onChange(of: notificationRouter.pendingRoute) { route in
+            if let route = route {
+                handlePendingRoute(route)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var deepLinkDestinationView: some View {
+        switch deepLinkDestination {
+        case .fatura(let fatura):
+            FaturaDetailView(fatura: fatura).enableSwipeBack()
+        case .vadeTakip:
+            VadeTakipView().enableSwipeBack()
+        case .cari(let cari):
+            CariDetailView(cari: cari).enableSwipeBack()
+        case .siparis(let siparis):
+            SiparisDetailView(siparis: siparis).enableSwipeBack()
+        case .teklif(let teklif):
+            TeklifDetailView(teklif: teklif).enableSwipeBack()
+        case .kanban(let gorevId):
+            KanbanView(initialGorevId: gorevId).enableSwipeBack()
+        case .finans(let tab):
+            FinansView(initialTab: tab)
+        case .stok(let stokId):
+            StoklarView(initialStokId: stokId).enableSwipeBack()
+        case .musteriTakipDetay(let klasor, let initialTab):
+            MusteriTakipDetayView(klasor: klasor, initialTab: initialTab).enableSwipeBack()
+        case .none:
+            EmptyView()
+        }
+    }
+
+    private func presentDestination(_ resolved: MoreDeepLinkDestination) {
+        if isDeepLinkPresented {
+            isDeepLinkPresented = false
+            deepLinkDestination = resolved
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                isDeepLinkPresented = true
+            }
+        } else {
+            deepLinkDestination = resolved
+            isDeepLinkPresented = true
+        }
+    }
+
+    private func handlePendingRoute(_ route: NotificationRoute) {
+        notificationRouter.clearRoute()
+
+        Task {
+            let resolved: MoreDeepLinkDestination?
+            switch route {
+            case .vadeTakip:
+                resolved = .vadeTakip
+
+            case .kanban(let gorevId):
+                resolved = .kanban(gorevId)
+
+            case .finans(let tab):
+                resolved = .finans(tab)
+
+            case .stokDetail(let stokId):
+                resolved = .stok(stokId)
+
+            case .faturaDetail(let id):
+                if let cached = DataStore.shared.faturalar.first(where: { $0.id == id || $0.uuid == id }) {
+                    resolved = .fatura(cached)
+                } else {
+                    let key = Int(id) != nil ? "id" : "uuid"
+                    let fetched: [Fatura] = (try? await SupabaseService.shared.fetch(from: "faturalar", filters: [key: "eq.\(id)"], limit: 1)) ?? []
+                    if let f = fetched.first {
+                        resolved = .fatura(f)
+                    } else {
+                        resolved = .vadeTakip
+                    }
+                }
+
+            case .cariDetail(let id):
+                if let cached = DataStore.shared.cariler.first(where: { $0.id == id || $0.syncGuid == id }) {
+                    resolved = .cari(cached)
+                } else {
+                    let key = Int(id) != nil ? "id" : "uuid"
+                    let fetched: [CariKart] = (try? await SupabaseService.shared.fetch(from: "cariler", filters: [key: "eq.\(id)"], limit: 1)) ?? []
+                    if let c = fetched.first {
+                        resolved = .cari(c)
+                    } else {
+                        resolved = .vadeTakip
+                    }
+                }
+
+            case .siparisDetail(let id):
+                let key = Int(id) != nil ? "id" : "uuid"
+                let fetched: [Siparis] = (try? await SupabaseService.shared.fetch(from: "siparisler", filters: [key: "eq.\(id)"], limit: 1)) ?? []
+                resolved = fetched.first.map { .siparis($0) }
+
+            case .teklifDetail(let id):
+                let key = Int(id) != nil ? "id" : "uuid"
+                let fetched: [Teklif] = (try? await SupabaseService.shared.fetch(from: "teklifler", filters: [key: "eq.\(id)"], limit: 1)) ?? []
+                resolved = fetched.first.map { .teklif($0) }
+
+            case .musteriTakipDetay(let klasorId, let initialTab):
+                if let cached = DataStore.shared.mtKlasorler.first(where: {
+                    !($0.isDeleted ?? false) &&
+                    (String($0.id) == klasorId || ($0.uuid?.caseInsensitiveCompare(klasorId) == .orderedSame))
+                }) {
+                    resolved = .musteriTakipDetay(cached, initialTab)
+                } else {
+                    let key = Int(klasorId) != nil ? "id" : "uuid"
+                    let fetched: [MusteriTakipKlasor] = (try? await SupabaseService.shared.fetch(from: "musteri_takip_klasorler", filters: [key: "eq.\(klasorId)"], limit: 1)) ?? []
+                    resolved = fetched.first.map { .musteriTakipDetay($0, initialTab) }
+                }
+            }
+
+            if let resolved = resolved {
+                await MainActor.run {
+                    presentDestination(resolved)
+                }
+            }
         }
     }
 }
