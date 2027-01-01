@@ -687,6 +687,21 @@ try {
     $updateSucceeded = $true
     Write-UpdateLog ""v$targetVersion dosyalari basariyla kopyalandi ($($stagedFiles.Count) dosya).""
     try {
+        $sh = New-Object -ComObject WScript.Shell
+        $lnkCandidates = @(
+            (Join-Path ([Environment]::GetFolderPath('Desktop')) 'VK Ön Muhasebe.lnk'),
+            (Join-Path $env:USERPROFILE 'OneDrive\Masaüstü\VK Ön Muhasebe.lnk'),
+            (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\VK Ön Muhasebe.lnk')
+        )
+        $icoPath = Join-Path $installDir 'Assets\vk_app.ico'
+        foreach ($lp in $lnkCandidates) {
+            if ((Test-Path -LiteralPath $lp) -and (Test-Path -LiteralPath $icoPath)) {
+                $sc = $sh.CreateShortcut($lp)
+                $sc.IconLocation = ""$icoPath,0""
+                $sc.Save()
+            }
+        }
+        Start-Process -FilePath ""ie4uinit.exe"" -ArgumentList ""-ClearIconCache"" -WindowStyle Hidden -ErrorAction SilentlyContinue | Out-Null
         Start-Process -FilePath ""ie4uinit.exe"" -ArgumentList ""-show"" -WindowStyle Hidden -ErrorAction SilentlyContinue | Out-Null
     } catch {}
 } catch {
