@@ -52,13 +52,8 @@
                     BoxShadow="0 25 60 0 #60000000">
                 <StackPanel Spacing="20">
                     
-                    <!-- Logo & Başlık Alanı -->
+                    <!-- Başlık Alanı -->
                     <StackPanel Spacing="10" HorizontalAlignment="Center">
-                        <Image Source="avares://ErmayMuhasebe.Avalonia/Assets/vk_logo.png"
-                               Width="68" Height="68"
-                               HorizontalAlignment="Center"
-                               Margin="0,0,0,4"/>
-                        
                         <!-- Başlık: Mevcut Yıllar Varsa -->
                         <StackPanel Spacing="4" HorizontalAlignment="Center" IsVisible="{Binding !HasNoYears}">
                             <TextBlock Text="Çalışma Yılı Seçimi" 

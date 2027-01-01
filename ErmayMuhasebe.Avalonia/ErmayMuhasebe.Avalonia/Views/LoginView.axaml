@@ -34,19 +34,6 @@
     <Border Background="{DynamicResource BackgroundBrush}" Padding="40">
         <StackPanel VerticalAlignment="Center" Spacing="20" MaxWidth="350">
 
-            <TextBlock Text="VK" 
-                       FontSize="28" 
-                       FontWeight="ExtraBold" 
-                       LetterSpacing="2"
-                       HorizontalAlignment="Center"
-                       Foreground="{DynamicResource TextBrush}"/>
-            
-            <TextBlock Text="Ön Muhasebe &amp; Finans Yönetimi" 
-                       FontSize="13" 
-                       Opacity="0.7"
-                       HorizontalAlignment="Center"
-                       Foreground="{DynamicResource TextBrush}"/>
-
             <!-- Giriş Formu Alanı -->
             <StackPanel Spacing="10" Margin="0,15,0,0">
                 <TextBlock Text="Kullanıcı Adı" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>

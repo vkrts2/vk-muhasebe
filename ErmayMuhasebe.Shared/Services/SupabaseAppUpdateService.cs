@@ -686,6 +686,9 @@ try {
 
     $updateSucceeded = $true
     Write-UpdateLog ""v$targetVersion dosyalari basariyla kopyalandi ($($stagedFiles.Count) dosya).""
+    try {
+        Start-Process -FilePath ""ie4uinit.exe"" -ArgumentList ""-show"" -WindowStyle Hidden -ErrorAction SilentlyContinue | Out-Null
+    } catch {}
 } catch {
     Write-UpdateLog ""HATA: $($_.Exception.Message) — Otomatik geri alma (rollback) baslatiliyor...""
     foreach ($rel in $addedFiles) {
