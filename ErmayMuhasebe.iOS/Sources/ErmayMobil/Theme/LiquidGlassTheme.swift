@@ -9,6 +9,7 @@ public enum MobileLiquidGlassTheme: String, CaseIterable, Identifiable {
     case bentoTower = "bento_tower"
     case gaugeDial = "gauge_dial"
     case dynamicIsland = "dynamic_island"
+    case cupertinoAurora = "cupertino_aurora"
 
     public var id: String { rawValue }
 
@@ -22,6 +23,7 @@ public enum MobileLiquidGlassTheme: String, CaseIterable, Identifiable {
         case .bentoTower: return "Asimetrik Cam Bento Kule"
         case .gaugeDial: return "Cam Kadran (Gauge Liquid Glass)"
         case .dynamicIsland: return "Dynamic Island Cam Panel"
+        case .cupertinoAurora: return "Cupertino Aurora Glass"
         }
     }
 
@@ -35,6 +37,7 @@ public enum MobileLiquidGlassTheme: String, CaseIterable, Identifiable {
         case .bentoTower: return "Solda 2 kat yüksek Net/Hedef kulesi, sağda KPI mozaikleri"
         case .gaugeDial: return "Merkezde yarı saydam hedef kadranı & yuvarlak küreler"
         case .dynamicIsland: return "Üstte genişletilmiş canlı kur/ciro Dynamic Island paneli"
+        case .cupertinoAurora: return "Turkuaz-mor kuzey ışığı arka plan & yarı mat cam"
         }
     }
 
@@ -48,6 +51,7 @@ public enum MobileLiquidGlassTheme: String, CaseIterable, Identifiable {
         case .bentoTower: return Color(hex: "60A5FA")
         case .gaugeDial: return Color(hex: "38BDF8")
         case .dynamicIsland: return Color(hex: "2DD4BF")
+        case .cupertinoAurora: return Color(hex: "2DD4BF")
         }
     }
 
@@ -69,6 +73,8 @@ public enum MobileLiquidGlassTheme: String, CaseIterable, Identifiable {
             return [Color(hex: "0C1428"), Color(hex: "1E293B"), Color(hex: "090D16")]
         case .dynamicIsland:
             return [Color(hex: "091E2C"), Color(hex: "134E4A"), Color(hex: "041219")]
+        case .cupertinoAurora:
+            return [Color(hex: "08222B"), Color(hex: "132136"), Color(hex: "1E1B4B")]
         }
     }
 
@@ -82,6 +88,7 @@ public enum MobileLiquidGlassTheme: String, CaseIterable, Identifiable {
         case .bentoTower: return Color(hex: "60A5FA")
         case .gaugeDial: return Color(hex: "38BDF8")
         case .dynamicIsland: return Color(hex: "2DD4BF")
+        case .cupertinoAurora: return Color(hex: "2DD4BF")
         }
     }
 
@@ -95,6 +102,7 @@ public enum MobileLiquidGlassTheme: String, CaseIterable, Identifiable {
         case .bentoTower: return Color(hex: "818CF8")
         case .gaugeDial: return Color(hex: "22C55E")
         case .dynamicIsland: return Color(hex: "0EA5E9")
+        case .cupertinoAurora: return Color(hex: "818CF8")
         }
     }
 }

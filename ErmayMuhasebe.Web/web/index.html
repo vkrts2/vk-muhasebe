@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="VK">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="VK">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png" />
+
+  <title>VK</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    /* Tarayıcı varsayılan outline ve çift border çakışmalarını sıfırla */
+    *:focus {
+      outline: none !important;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none !important;
+      box-shadow: none !important;
+    }
+    flt-glass-pane {
+      outline: none !important;
+    }
+  </style>
+
+  <script>
+    // Ctrl + fare tekerlegi: Flutter wheel olayini yutup preventDefault cagirdigi icin
+    // tarayici yakinlastirmasi calismiyordu. Ctrl basiliyken olayi Flutter'a ulasmadan
+    // durduruyoruz; boylece tarayicinin yerel zoom (yakinlastirma/uzaklastirma) ozelligi devreye girer.
+    function allowBrowserZoom(e) {
+      if (e.ctrlKey || e.metaKey) {
+        e.stopImmediatePropagation();
+      }
+    }
+    window.addEventListener('wheel', allowBrowserZoom, { capture: true });
+    document.addEventListener('wheel', allowBrowserZoom, { capture: true });
+    document.documentElement.addEventListener('wheel', allowBrowserZoom, { capture: true });
+
+    function allowKeyboardZoom(e) {
+      if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0', 'NumpadAdd', 'NumpadSubtract'].indexOf(e.key) !== -1) {
+        e.stopImmediatePropagation();
+      }
+    }
+    window.addEventListener('keydown', allowKeyboardZoom, { capture: true });
+    document.addEventListener('keydown', allowKeyboardZoom, { capture: true });
+  </script>
+  <script>
+    // Eski Service Worker Cache'ini Anında Temizle
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (registrations) {
+        for (var registration of registrations) {
+          registration.unregister();
+        }
+      });
+      if ('caches' in window) {
+        caches.keys().then(function (names) {
+          for (var name of names) caches.delete(name);
+        });
+      }
+    }
+  </script>
+</head>
+
+<body style="background-color: #10141A; margin: 0; padding: 0; overflow: hidden;">
+  <script src="flutter_bootstrap.js?v=20261112_1345" async></script>
+</body>
+
+</html>

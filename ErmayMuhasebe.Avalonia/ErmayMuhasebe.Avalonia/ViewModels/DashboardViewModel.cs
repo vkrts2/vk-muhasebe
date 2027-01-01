@@ -164,6 +164,7 @@ public partial class DashboardViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsLinearGraphite))]
     [NotifyPropertyChangedFor(nameof(IsMacOsClearGlassDock))]
     [NotifyPropertyChangedFor(nameof(IsMacOsTahoeDark))]
+    [NotifyPropertyChangedFor(nameof(IsLiquidGlassSuite))]
     private string _currentTheme = "IDEProfessional";
 
     public bool IsModernSaaS => CurrentTheme == "ModernSaaS" || CurrentTheme == "IDEProfessional";
@@ -181,6 +182,13 @@ public partial class DashboardViewModel : ViewModelBase
     public bool IsLinearGraphite => CurrentTheme == "LinearGraphite";
     public bool IsMacOsClearGlassDock => CurrentTheme == "MacOsClearGlassDock";
     public bool IsMacOsTahoeDark => CurrentTheme == "MacOsTahoeDark";
+    public bool IsLiquidGlassSuite =>
+        CurrentTheme == "MacOsClearGlassDock" ||
+        CurrentTheme == "MacOsSequoiaLiquidGlass" ||
+        CurrentTheme == "CupertinoAuroraGlass" ||
+        CurrentTheme == "ObsidianOnyxAcrylic" ||
+        CurrentTheme == "FinderTranslucentPro" ||
+        CurrentTheme == "ArcticIceMinimal";
 
     // Trend Data Cache
     private decimal[] _chartMonthlyTargets = Array.Empty<decimal>();
@@ -212,6 +220,7 @@ public partial class DashboardViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsLinearGraphite));
         OnPropertyChanged(nameof(IsMacOsClearGlassDock));
         OnPropertyChanged(nameof(IsMacOsTahoeDark));
+        OnPropertyChanged(nameof(IsLiquidGlassSuite));
     }
 
     public DashboardViewModel(

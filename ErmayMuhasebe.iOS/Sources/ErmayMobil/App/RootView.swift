@@ -45,7 +45,7 @@ public struct RootView: View {
                         Image(systemName: "lock.shield.fill")
                             .font(.system(size: 48))
                             .foregroundColor(AppTheme.primary)
-                        Text("ERMAY MUHASEBE")
+                        Text("VK")
                             .font(.system(size: 16, weight: .black))
                             .tracking(2)
                             .foregroundColor(.white)

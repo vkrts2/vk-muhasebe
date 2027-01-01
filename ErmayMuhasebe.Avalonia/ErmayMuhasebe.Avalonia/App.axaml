@@ -50,6 +50,13 @@
             <CornerRadius x:Key="ControlCornerRadius">12</CornerRadius>
             <CornerRadius x:Key="PillCornerRadius">50</CornerRadius>
 
+            <x:Boolean x:Key="IsGlassBackdropVisible">False</x:Boolean>
+            <x:Boolean x:Key="IsOpaqueBackdropVisible">True</x:Boolean>
+            <Color x:Key="GlassTintColor">#0F172A</Color>
+            <x:Double x:Key="GlassTintOpacity">0.55</x:Double>
+            <x:Double x:Key="GlassMaterialOpacity">0.45</x:Double>
+            <FontWeight x:Key="GlobalFontWeight">Normal</FontWeight>
+
             <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}"/>
             <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}"/>
             <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource PanelColor}"/>
@@ -129,7 +136,8 @@
         <StyleInclude Source="avares://Semi.Avalonia.DataGrid/Index.axaml" />
 
         <Style Selector="Control">
-            <Setter Property="TextElement.FontFamily" Value="Netflix Sans, Inter, Roboto, Segoe UI"/>
+            <Setter Property="TextElement.FontFamily" Value="Segoe UI Variable, Segoe UI, Inter, Roboto"/>
+            <Setter Property="TextElement.FontWeight" Value="{DynamicResource GlobalFontWeight}"/>
         </Style>
 
         <!-- DataGrid Web-Parity Styles -->

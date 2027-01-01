@@ -23,14 +23,22 @@ namespace ErmayMuhasebe.Services
             VisionOsGlass,      // Seçenek #06: VisionOS Spatial Glass (Gece Mavisi Cam & Alt Dock)
             LinearGraphite,     // Seçenek #07: Linear Graphite (Saf Grafit #0B0C0E & 1px Hairline)
             MacOsClearGlassDock,// Seçenek #08: macOS Clear Glass & Sol Yüzen Liquid Glass Dock
-            MacOsTahoeDark      // Seçenek #09: macOS Tahoe 26 Liquid Glass Dark (Yüzen Cam + Koyu Mat HIG Kartlar)
+            MacOsTahoeDark,     // Seçenek #09: macOS Tahoe 26 Liquid Glass Dark (Yüzen Cam + Koyu Mat HIG Kartlar)
+            MacOsSequoiaLiquidGlass, // Yarı Mat Buzlu Cam (macOS Sequoia)
+            CupertinoAuroraGlass,    // Yarı Mat Kuzey Işığı Cam
+            ObsidianOnyxAcrylic,     // Yarı Mat Siyah Oniks Akrilik
+            FinderTranslucentPro,    // Yarı Mat Açık Klasik Mac Finder
+            ArcticIceMinimal         // Yarı Mat Açık Buzul Cam
         }
 
         public AppTheme CurrentTheme { get; private set; } = AppTheme.IDEProfessional;
         public bool IsLightTheme => IsThemeLight(CurrentTheme);
 
         public static bool IsThemeLight(AppTheme theme) =>
-            theme == AppTheme.TokyoMinimalIndigo || theme == AppTheme.ClassicErpRibbon;
+            theme == AppTheme.TokyoMinimalIndigo ||
+            theme == AppTheme.ClassicErpRibbon ||
+            theme == AppTheme.FinderTranslucentPro ||
+            theme == AppTheme.ArcticIceMinimal;
 
         public static bool IsCurrentThemeLight() =>
             Application.Current?.RequestedThemeVariant == global::Avalonia.Styling.ThemeVariant.Light;
@@ -383,18 +391,18 @@ namespace ErmayMuhasebe.Services
                     break;
 
                 case AppTheme.MacOsClearGlassDock:
-                    // macOS Clear Glass & Sol Yüzen Liquid Glass Dock
+                    // macOS Clear Glass & Sol Yüzen Liquid Glass Dock (Yarı Mat AcrylicBlur)
                     primary = Color.Parse("#0A84FF");
-                    background = Color.Parse("#08101E");
-                    surface = Color.Parse("#990C1322");
-                    panelColor = Color.Parse("#CC111C30");
-                    solidPanelColor = Color.Parse("#0F1829");
-                    sidebarColor = Color.Parse("#A60C1526");
+                    background = Color.Parse("#7808101E");
+                    surface = Color.Parse("#5E0C1322");
+                    panelColor = Color.Parse("#52111C30");
+                    solidPanelColor = Color.Parse("#B80F1829");
+                    sidebarColor = Color.Parse("#660C1526");
                     text = Color.Parse("#F8FAFC");
                     secondaryText = Color.Parse("#9FB0C7");
                     borderColor = Color.Parse("#387DD3FC");
                     accentContrast = Colors.White;
-                    statusBarBg = Color.Parse("#990C1322");
+                    statusBarBg = Color.Parse("#8C0C1322");
                     statusBarFg = Color.Parse("#DBE6F5");
 
                     fluidGradient = new LinearGradientBrush
@@ -414,14 +422,216 @@ namespace ErmayMuhasebe.Services
                         EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                         GradientStops = new GradientStops
                         {
-                            new GradientStop(Color.Parse("#08101E"), 0.0),
-                            new GradientStop(Color.Parse("#0F1E36"), 0.48),
-                            new GradientStop(Color.Parse("#0B1B2B"), 0.78),
-                            new GradientStop(Color.Parse("#090F1C"), 1.0)
+                            new GradientStop(Color.Parse("#9E08101E"), 0.0),
+                            new GradientStop(Color.Parse("#A80F1E36"), 0.48),
+                            new GradientStop(Color.Parse("#9E0B1B2B"), 0.78),
+                            new GradientStop(Color.Parse("#A8090F1C"), 1.0)
                         }
                     };
                     controlCorner = 12;
                     cardCorner = 20;
+                    layoutPadding = 16;
+                    break;
+
+                case AppTheme.MacOsSequoiaLiquidGlass:
+                    // macOS Sequoia Liquid Glass (Yarı Mat Gece Mavisi Cam)
+                    primary = Color.Parse("#0A84FF");
+                    background = Color.Parse("#7A0F172A");
+                    surface = Color.Parse("#5E0F172A");
+                    panelColor = Color.Parse("#541E293B");
+                    solidPanelColor = Color.Parse("#B80F172A");
+                    sidebarColor = Color.Parse("#660B1220");
+                    text = Color.Parse("#F8FAFC");
+                    secondaryText = Color.Parse("#94A3B8");
+                    borderColor = Color.Parse("#38FFFFFF");
+                    accentContrast = Colors.White;
+                    statusBarBg = Color.Parse("#8C0B1220");
+                    statusBarFg = Color.Parse("#E2E8F0");
+
+                    fluidGradient = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#0A84FF"), 0),
+                            new GradientStop(Color.Parse("#38BDF8"), 1)
+                        }
+                    };
+                    wallpaperBrush = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#9E091122"), 0.0),
+                            new GradientStop(Color.Parse("#AD132347"), 0.5),
+                            new GradientStop(Color.Parse("#9E070D19"), 1.0)
+                        }
+                    };
+                    controlCorner = 12;
+                    cardCorner = 18;
+                    layoutPadding = 16;
+                    break;
+
+                case AppTheme.CupertinoAuroraGlass:
+                    // Cupertino Aurora Glass (Yarı Mat Turkuaz-Mor Kuzey Işığı Cam)
+                    primary = Color.Parse("#2DD4BF");
+                    background = Color.Parse("#780B1622");
+                    surface = Color.Parse("#5E0F172A");
+                    panelColor = Color.Parse("#54142638");
+                    solidPanelColor = Color.Parse("#B80F1B2B");
+                    sidebarColor = Color.Parse("#660B1520");
+                    text = Color.Parse("#F8FAFC");
+                    secondaryText = Color.Parse("#94A3B8");
+                    borderColor = Color.Parse("#3B2DD4BF");
+                    accentContrast = Color.Parse("#042F2E");
+                    statusBarBg = Color.Parse("#8C0B1520");
+                    statusBarFg = Color.Parse("#CCFBF1");
+
+                    fluidGradient = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#2DD4BF"), 0),
+                            new GradientStop(Color.Parse("#818CF8"), 1)
+                        }
+                    };
+                    wallpaperBrush = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#9E08222B"), 0.0),
+                            new GradientStop(Color.Parse("#A6132136"), 0.5),
+                            new GradientStop(Color.Parse("#9E1E1B4B"), 1.0)
+                        }
+                    };
+                    controlCorner = 12;
+                    cardCorner = 18;
+                    layoutPadding = 16;
+                    break;
+
+                case AppTheme.ObsidianOnyxAcrylic:
+                    // Obsidian Onyx Acrylic (Yarı Mat Siyah Oniks Akrilik)
+                    primary = Color.Parse("#3B82F6");
+                    background = Color.Parse("#8209090B");
+                    surface = Color.Parse("#66121215");
+                    panelColor = Color.Parse("#5C18181B");
+                    solidPanelColor = Color.Parse("#C0111114");
+                    sidebarColor = Color.Parse("#6609090B");
+                    text = Color.Parse("#FAFAFA");
+                    secondaryText = Color.Parse("#A1A1AA");
+                    borderColor = Color.Parse("#28FFFFFF");
+                    accentContrast = Colors.White;
+                    statusBarBg = Color.Parse("#9409090B");
+                    statusBarFg = Color.Parse("#D4D4D8");
+
+                    fluidGradient = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#3B82F6"), 0),
+                            new GradientStop(Color.Parse("#60A5FA"), 1)
+                        }
+                    };
+                    wallpaperBrush = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#AB09090B"), 0.0),
+                            new GradientStop(Color.Parse("#B8141418"), 1.0)
+                        }
+                    };
+                    controlCorner = 10;
+                    cardCorner = 16;
+                    layoutPadding = 16;
+                    break;
+
+                case AppTheme.FinderTranslucentPro:
+                    // Finder Translucent Pro (Açık Yarı Mat Klasik Mac Finder)
+                    primary = Color.Parse("#1D4ED8");
+                    background = Color.Parse("#99EEF2F7");
+                    surface = Color.Parse("#8CFFFFFF");
+                    panelColor = Color.Parse("#96FFFFFF");
+                    solidPanelColor = Color.Parse("#DCFFFFFF");
+                    sidebarColor = Color.Parse("#85E2E8F0");
+                    text = Color.Parse("#090D16");
+                    secondaryText = Color.Parse("#1E293B");
+                    borderColor = Color.Parse("#3D0F172A");
+                    accentContrast = Colors.White;
+                    statusBarBg = Color.Parse("#96FFFFFF");
+                    statusBarFg = Color.Parse("#0F172A");
+
+                    fluidGradient = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#2563EB"), 0),
+                            new GradientStop(Color.Parse("#3B82F6"), 1)
+                        }
+                    };
+                    wallpaperBrush = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#B0E2E8F0"), 0.0),
+                            new GradientStop(Color.Parse("#C2F8FAFC"), 1.0)
+                        }
+                    };
+                    controlCorner = 10;
+                    cardCorner = 14;
+                    layoutPadding = 16;
+                    break;
+
+                case AppTheme.ArcticIceMinimal:
+                    // Arctic Ice Minimal (Açık Yarı Mat Buzul Cam)
+                    primary = Color.Parse("#0369A1");
+                    background = Color.Parse("#99E4F2FC");
+                    surface = Color.Parse("#8CF0F9FF");
+                    panelColor = Color.Parse("#96FFFFFF");
+                    solidPanelColor = Color.Parse("#DCFFFFFF");
+                    sidebarColor = Color.Parse("#85E0F2FE");
+                    text = Color.Parse("#082F49");
+                    secondaryText = Color.Parse("#0F3B5C");
+                    borderColor = Color.Parse("#C4FFFFFF");
+                    accentContrast = Colors.White;
+                    statusBarBg = Color.Parse("#96F0F9FF");
+                    statusBarFg = Color.Parse("#082F49");
+
+                    fluidGradient = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#0284C7"), 0),
+                            new GradientStop(Color.Parse("#38BDF8"), 1)
+                        }
+                    };
+                    wallpaperBrush = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#ADE0F2FE"), 0.0),
+                            new GradientStop(Color.Parse("#C0F0F9FF"), 1.0)
+                        }
+                    };
+                    controlCorner = 10;
+                    cardCorner = 14;
                     layoutPadding = 16;
                     break;
 
@@ -592,6 +802,24 @@ namespace ErmayMuhasebe.Services
             // Update Resources dynamically across all views
             var res = app.Resources;
 
+            bool useDwmGlass =
+                theme == AppTheme.MacOsSequoiaLiquidGlass ||
+                theme == AppTheme.CupertinoAuroraGlass ||
+                theme == AppTheme.ObsidianOnyxAcrylic ||
+                theme == AppTheme.FinderTranslucentPro ||
+                theme == AppTheme.ArcticIceMinimal ||
+                theme == AppTheme.MacOsClearGlassDock ||
+                theme == AppTheme.MacOsTahoeDark ||
+                theme == AppTheme.VisionOsGlass ||
+                theme == AppTheme.CupertinoGlass;
+
+            UpdateResource(res, "IsGlassBackdropVisible", useDwmGlass);
+            UpdateResource(res, "IsOpaqueBackdropVisible", !useDwmGlass);
+            UpdateResource(res, "GlassTintColor", Color.FromRgb(background.R, background.G, background.B));
+            UpdateResource(res, "GlassTintOpacity", isLight ? 0.72 : 0.56);
+            UpdateResource(res, "GlassMaterialOpacity", isLight ? 0.62 : 0.44);
+            UpdateResource(res, "GlobalFontWeight", isLight ? FontWeight.Medium : FontWeight.Normal);
+
             UpdateResource(res, "PrimaryColor", primary);
             UpdateResource(res, "PrimaryBrush", new SolidColorBrush(primary));
             
@@ -649,9 +877,9 @@ namespace ErmayMuhasebe.Services
                 UpdateResource(res, "SubtleSurfaceBrush", new SolidColorBrush(Color.Parse("#0A0F172A")));
 
                 UpdateResource(res, "GridHeaderBgBrush", new SolidColorBrush(Color.Parse(isClassic ? "#E2E8F0" : "#F1F5F9")));
-                UpdateResource(res, "GridHeaderFgBrush", new SolidColorBrush(Color.Parse("#334155")));
-                UpdateResource(res, "GridLineBrush", new SolidColorBrush(Color.Parse("#E2E8F0")));
-                UpdateResource(res, "GridRowHoverBrush", new SolidColorBrush(Color.Parse("#0D2563EB")));
+                UpdateResource(res, "GridHeaderFgBrush", new SolidColorBrush(Color.Parse("#0F172A")));
+                UpdateResource(res, "GridLineBrush", new SolidColorBrush(Color.Parse("#CBD5E1")));
+                UpdateResource(res, "GridRowHoverBrush", new SolidColorBrush(Color.Parse("#142563EB")));
 
                 UpdateResource(res, "ModalBgBrush", new SolidColorBrush(Color.Parse("#FFFFFF")));
                 UpdateResource(res, "ModalHeaderBgBrush", new SolidColorBrush(Color.Parse("#F8FAFC")));
@@ -663,8 +891,8 @@ namespace ErmayMuhasebe.Services
                 UpdateResource(res, "CalendarBgBrush", new SolidColorBrush(Color.Parse("#FFFFFF")));
                 UpdateResource(res, "CalendarHoverBrush", new SolidColorBrush(Color.Parse("#E2E8F0")));
 
-                UpdateResource(res, "MutedTextBrush", new SolidColorBrush(Color.Parse("#64748B")));
-                UpdateResource(res, "DisabledTextBrush", new SolidColorBrush(Color.Parse("#94A3B8")));
+                UpdateResource(res, "MutedTextBrush", new SolidColorBrush(Color.Parse("#334155")));
+                UpdateResource(res, "DisabledTextBrush", new SolidColorBrush(Color.Parse("#64748B")));
                 UpdateResource(res, "WindowControlFgBrush", new SolidColorBrush(isClassic ? Colors.White : Color.Parse("#0F172A")));
                 UpdateResource(res, "WindowControlHoverBrush", new SolidColorBrush(isClassic ? Color.Parse("#1FFFFFFF") : Color.Parse("#140F172A")));
 
@@ -690,6 +918,9 @@ namespace ErmayMuhasebe.Services
                     AppTheme.VisionOsGlass => Color.Parse("#33FFFFFF"),
                     AppTheme.MacOsClearGlassDock => Color.Parse("#1EFFFFFF"),
                     AppTheme.MacOsTahoeDark => Color.Parse("#232733"),
+                    AppTheme.MacOsSequoiaLiquidGlass => Color.Parse("#24FFFFFF"),
+                    AppTheme.CupertinoAuroraGlass => Color.Parse("#22FFFFFF"),
+                    AppTheme.ObsidianOnyxAcrylic => Color.Parse("#1AFFFFFF"),
                     _ => Color.Parse("#141824")
                 }));
                 UpdateResource(res, "ControlHoverBrush", new SolidColorBrush(Color.Parse("#18FFFFFF")));
@@ -705,6 +936,9 @@ namespace ErmayMuhasebe.Services
                     AppTheme.VisionOsGlass => Color.Parse("#26FFFFFF"),
                     AppTheme.MacOsClearGlassDock => Color.Parse("#18FFFFFF"),
                     AppTheme.MacOsTahoeDark => Color.Parse("#14171F"),
+                    AppTheme.MacOsSequoiaLiquidGlass => Color.Parse("#1CFFFFFF"),
+                    AppTheme.CupertinoAuroraGlass => Color.Parse("#18FFFFFF"),
+                    AppTheme.ObsidianOnyxAcrylic => Color.Parse("#14FFFFFF"),
                     _ => Color.Parse("#141822")
                 }));
                 UpdateResource(res, "InputBorderBrush", new SolidColorBrush(borderColor));
@@ -721,6 +955,9 @@ namespace ErmayMuhasebe.Services
                     AppTheme.VisionOsGlass => Color.Parse("#2216223A"),
                     AppTheme.MacOsClearGlassDock => Color.Parse("#CC0E182B"),
                     AppTheme.MacOsTahoeDark => Color.Parse("#151820"),
+                    AppTheme.MacOsSequoiaLiquidGlass => Color.Parse("#990F172A"),
+                    AppTheme.CupertinoAuroraGlass => Color.Parse("#990B1520"),
+                    AppTheme.ObsidianOnyxAcrylic => Color.Parse("#A609090B"),
                     _ => Color.Parse("#080A0C")
                 }));
                 UpdateResource(res, "GridHeaderFgBrush", new SolidColorBrush(Color.Parse("#94A3B8")));

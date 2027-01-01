@@ -86,6 +86,7 @@ public partial class App : Application, IRecipient<ShowCariDetailMessage>, IReci
         services.AddTransient<AVM.FaturaListViewModel>();
         services.AddTransient<AVM.BankaListViewModel>();
         services.AddTransient<AVM.RaporListViewModel>();
+        services.AddTransient<SVM.RaporListViewModel>(sp => sp.GetRequiredService<AVM.RaporListViewModel>());
         
         // New Modules
         services.AddTransient<AVM.SiparisListViewModel>();

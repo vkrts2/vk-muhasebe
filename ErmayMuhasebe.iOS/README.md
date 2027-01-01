@@ -84,6 +84,22 @@ E:\avalonia yedek\swiftapp\
 
 ---
 
+## 🛠️ xtool ile Xcode Olmadan Derleme (Windows WSL / Linux / macOS)
+
+Bu proje [xtool](https://github.com/xtool-org/xtool) ile uyumlu `Package.swift` + `xtool.yml` yapısına sahiptir. Mac veya Xcode olmadan Windows (WSL2) veya Linux üzerinden `.ipa` derleyip fiziksel iOS cihaza yükleyebilirsiniz:
+
+1. **Ortam Hazırlığı (WSL / Linux):**
+   - Swift 6+ toolchain kurun ve `xtool setup` komutunu çalıştırın.
+   - Apple Developer hesabınızı bağlayın: `xtool auth`
+2. **Derleme ve Cihaza Yükleme:**
+   ```bash
+   cd ErmayMuhasebe.iOS
+   xtool dev          # Derler, imzalar ve bağlı iOS cihaza kurar
+   ```
+   Sadece `.ipa` paketi üretmek için `xtool build` (veya `xtool install <dosya.ipa>`) kullanabilirsiniz.
+
+---
+
 ## 🛠️ Xcode ile Çalıştırma & Geliştirme
 
 1. Bir Mac bilgisayarda veya macOS sanal makinesinde bu klasörü açın:
