@@ -2,7 +2,7 @@
 ; VK Ön Muhasebe - Windows Installer Setup Script (Supabase PostgreSQL Sürümü)
 
 #define MyAppName "VK Ön Muhasebe"
-#define MyAppVersion "2.0.44"
+#define MyAppVersion "2.0.46"
 #define MyAppPublisher "VK Yazılım"
 #define MyAppExeName "VK.exe"
 
