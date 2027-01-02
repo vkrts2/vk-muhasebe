@@ -288,18 +288,18 @@ namespace ErmayMuhasebe.Services
                     break;
 
                 case AppTheme.ClassicErpRibbon:
-                    // Classic Kurumsal ERP Ribbon (Açık Tema - Light)
+                    // Classic Kurumsal ERP Ribbon (Yarı Saydam Buzlu Cam + Kalın Yazı)
                     primary = Color.Parse("#1E3A8A");
-                    background = Color.Parse("#E8EDF3");
-                    surface = Color.Parse("#F8FAFC");
-                    panelColor = Color.Parse("#FFFFFF");
-                    solidPanelColor = Color.Parse("#F1F5F9");
-                    sidebarColor = Color.Parse("#F1F5F9");
-                    text = Color.Parse("#0F172A");
-                    secondaryText = Color.Parse("#475569");
-                    borderColor = Color.Parse("#CBD5E1");
+                    background = Color.Parse("#5E9FB4CC");
+                    surface = Color.Parse("#7AE2E8F0");
+                    panelColor = Color.Parse("#8CEEF2F7");
+                    solidPanelColor = Color.Parse("#D8E2E8F0");
+                    sidebarColor = Color.Parse("#7ADCE4EE");
+                    text = Color.Parse("#090D16");
+                    secondaryText = Color.Parse("#1E293B");
+                    borderColor = Color.Parse("#4D1E3A8A");
                     accentContrast = Colors.White;
-                    statusBarBg = Color.Parse("#1E3A8A");
+                    statusBarBg = Color.Parse("#CC1E3A8A");
                     statusBarFg = Colors.White;
 
                     fluidGradient = new LinearGradientBrush
@@ -312,7 +312,16 @@ namespace ErmayMuhasebe.Services
                             new GradientStop(Color.Parse("#2563EB"), 1)
                         }
                     };
-                    wallpaperBrush = new SolidColorBrush(background);
+                    wallpaperBrush = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops
+                        {
+                            new GradientStop(Color.Parse("#85C8D6E6"), 0.0),
+                            new GradientStop(Color.Parse("#94DCE6F2"), 1.0)
+                        }
+                    };
                     controlCorner = 5;
                     cardCorner = 6;
                     layoutPadding = 12;
@@ -811,14 +820,16 @@ namespace ErmayMuhasebe.Services
                 theme == AppTheme.MacOsClearGlassDock ||
                 theme == AppTheme.MacOsTahoeDark ||
                 theme == AppTheme.VisionOsGlass ||
-                theme == AppTheme.CupertinoGlass;
+                theme == AppTheme.CupertinoGlass ||
+                theme == AppTheme.ClassicErpRibbon;
 
+            bool isClassicErp = theme == AppTheme.ClassicErpRibbon;
             UpdateResource(res, "IsGlassBackdropVisible", useDwmGlass);
             UpdateResource(res, "IsOpaqueBackdropVisible", !useDwmGlass);
             UpdateResource(res, "GlassTintColor", Color.FromRgb(background.R, background.G, background.B));
-            UpdateResource(res, "GlassTintOpacity", isLight ? 0.72 : 0.56);
-            UpdateResource(res, "GlassMaterialOpacity", isLight ? 0.62 : 0.44);
-            UpdateResource(res, "GlobalFontWeight", isLight ? FontWeight.Medium : FontWeight.Normal);
+            UpdateResource(res, "GlassTintOpacity", isClassicErp ? 0.46 : (isLight ? 0.72 : 0.56));
+            UpdateResource(res, "GlassMaterialOpacity", isClassicErp ? 0.40 : (isLight ? 0.62 : 0.44));
+            UpdateResource(res, "GlobalFontWeight", isClassicErp ? FontWeight.SemiBold : (isLight ? FontWeight.Medium : FontWeight.Normal));
 
             UpdateResource(res, "PrimaryColor", primary);
             UpdateResource(res, "PrimaryBrush", new SolidColorBrush(primary));
@@ -865,34 +876,34 @@ namespace ErmayMuhasebe.Services
             if (isLight)
             {
                 bool isClassic = theme == AppTheme.ClassicErpRibbon;
-                UpdateResource(res, "ControlSurfaceBrush", new SolidColorBrush(Color.Parse("#FFFFFF")));
-                UpdateResource(res, "ControlHoverBrush", new SolidColorBrush(Color.Parse("#120F172A")));
-                UpdateResource(res, "ControlPressedBrush", new SolidColorBrush(Color.Parse("#1E0F172A")));
-                UpdateResource(res, "ControlBorderBrush", new SolidColorBrush(Color.Parse("#CBD5E1")));
+                UpdateResource(res, "ControlSurfaceBrush", new SolidColorBrush(Color.Parse(isClassic ? "#8CEEF2F7" : "#FFFFFF")));
+                UpdateResource(res, "ControlHoverBrush", new SolidColorBrush(Color.Parse("#180F172A")));
+                UpdateResource(res, "ControlPressedBrush", new SolidColorBrush(Color.Parse("#260F172A")));
+                UpdateResource(res, "ControlBorderBrush", new SolidColorBrush(Color.Parse(isClassic ? "#4D1E3A8A" : "#CBD5E1")));
 
-                UpdateResource(res, "InputBgBrush", new SolidColorBrush(Color.Parse("#FFFFFF")));
-                UpdateResource(res, "InputBorderBrush", new SolidColorBrush(Color.Parse("#CBD5E1")));
+                UpdateResource(res, "InputBgBrush", new SolidColorBrush(Color.Parse(isClassic ? "#99F1F5F9" : "#FFFFFF")));
+                UpdateResource(res, "InputBorderBrush", new SolidColorBrush(Color.Parse(isClassic ? "#591E3A8A" : "#CBD5E1")));
 
-                UpdateResource(res, "SectionHeaderBrush", new SolidColorBrush(Color.Parse(isClassic ? "#E2E8F0" : "#F1F5F9")));
-                UpdateResource(res, "SubtleSurfaceBrush", new SolidColorBrush(Color.Parse("#0A0F172A")));
+                UpdateResource(res, "SectionHeaderBrush", new SolidColorBrush(Color.Parse(isClassic ? "#99CBD5E1" : "#F1F5F9")));
+                UpdateResource(res, "SubtleSurfaceBrush", new SolidColorBrush(Color.Parse("#120F172A")));
 
-                UpdateResource(res, "GridHeaderBgBrush", new SolidColorBrush(Color.Parse(isClassic ? "#E2E8F0" : "#F1F5F9")));
-                UpdateResource(res, "GridHeaderFgBrush", new SolidColorBrush(Color.Parse("#0F172A")));
-                UpdateResource(res, "GridLineBrush", new SolidColorBrush(Color.Parse("#CBD5E1")));
-                UpdateResource(res, "GridRowHoverBrush", new SolidColorBrush(Color.Parse("#142563EB")));
+                UpdateResource(res, "GridHeaderBgBrush", new SolidColorBrush(Color.Parse(isClassic ? "#99CBD5E1" : "#F1F5F9")));
+                UpdateResource(res, "GridHeaderFgBrush", new SolidColorBrush(Color.Parse("#090D16")));
+                UpdateResource(res, "GridLineBrush", new SolidColorBrush(Color.Parse(isClassic ? "#3D1E3A8A" : "#CBD5E1")));
+                UpdateResource(res, "GridRowHoverBrush", new SolidColorBrush(Color.Parse("#1A2563EB")));
 
-                UpdateResource(res, "ModalBgBrush", new SolidColorBrush(Color.Parse("#FFFFFF")));
-                UpdateResource(res, "ModalHeaderBgBrush", new SolidColorBrush(Color.Parse("#F8FAFC")));
+                UpdateResource(res, "ModalBgBrush", new SolidColorBrush(Color.Parse(isClassic ? "#DCEEF2F7" : "#FFFFFF")));
+                UpdateResource(res, "ModalHeaderBgBrush", new SolidColorBrush(Color.Parse(isClassic ? "#B8DCE4EE" : "#F8FAFC")));
                 UpdateResource(res, "ModalOverlayBrush", new SolidColorBrush(Color.Parse("#800F172A")));
 
-                UpdateResource(res, "SecondaryBtnBgBrush", new SolidColorBrush(Color.Parse("#E2E8F0")));
-                UpdateResource(res, "SecondaryBtnHoverBrush", new SolidColorBrush(Color.Parse("#CBD5E1")));
+                UpdateResource(res, "SecondaryBtnBgBrush", new SolidColorBrush(Color.Parse(isClassic ? "#99CBD5E1" : "#E2E8F0")));
+                UpdateResource(res, "SecondaryBtnHoverBrush", new SolidColorBrush(Color.Parse(isClassic ? "#B894A3B8" : "#CBD5E1")));
 
-                UpdateResource(res, "CalendarBgBrush", new SolidColorBrush(Color.Parse("#FFFFFF")));
+                UpdateResource(res, "CalendarBgBrush", new SolidColorBrush(Color.Parse(isClassic ? "#DCEEF2F7" : "#FFFFFF")));
                 UpdateResource(res, "CalendarHoverBrush", new SolidColorBrush(Color.Parse("#E2E8F0")));
 
-                UpdateResource(res, "MutedTextBrush", new SolidColorBrush(Color.Parse("#334155")));
-                UpdateResource(res, "DisabledTextBrush", new SolidColorBrush(Color.Parse("#64748B")));
+                UpdateResource(res, "MutedTextBrush", new SolidColorBrush(Color.Parse(isClassic ? "#1E293B" : "#334155")));
+                UpdateResource(res, "DisabledTextBrush", new SolidColorBrush(Color.Parse(isClassic ? "#475569" : "#64748B")));
                 UpdateResource(res, "WindowControlFgBrush", new SolidColorBrush(isClassic ? Colors.White : Color.Parse("#0F172A")));
                 UpdateResource(res, "WindowControlHoverBrush", new SolidColorBrush(isClassic ? Color.Parse("#1FFFFFFF") : Color.Parse("#140F172A")));
 

@@ -1986,43 +1986,48 @@
     </Grid>
 
     <!-- =========================================================================
-         SEÇENEK #05: CLASSIC KURUMSAL ERP RIBBON (Açık Tema — Sol Çizgili KPI + Hareket Tablosu)
+         SEÇENEK #05: CLASSIC KURUMSAL ERP RIBBON (Yarı Saydam Buzlu Cam + Kalın Yazı)
          ========================================================================= -->
-    <Grid IsVisible="{Binding IsClassicErpRibbon}" Background="{DynamicResource BackgroundBrush}">
+    <Grid IsVisible="{Binding IsClassicErpRibbon}" Background="Transparent">
       <Grid Margin="16,14" RowDefinitions="Auto, *" RowSpacing="12">
         <!-- 1. Sol Lacivert Çizgili 4 KPI Kartı (Hızlı İşlemler zaten üst ERP Ribbon'da!) -->
         <UniformGrid Grid.Row="0" Columns="4" Margin="0,0,-10,0">
-          <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0">
+          <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0">
             <Border BorderBrush="#1E3A8A" BorderThickness="4,0,0,0" Padding="14,12">
-              <StackPanel Spacing="3"><TextBlock Text="Günlük Ciro" FontSize="11" FontWeight="SemiBold" Foreground="#475569"/><TextBlock Text="{Binding GunlukSatis, StringFormat='{}{0:N2} ₺'}" FontSize="20" FontWeight="Black" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/></StackPanel>
+              <StackPanel Spacing="3"><TextBlock Text="Günlük Ciro" FontSize="11.5" FontWeight="Bold" Foreground="#1E293B"/><TextBlock Text="{Binding GunlukSatis, StringFormat='{}{0:N2} ₺'}" FontSize="20" FontWeight="Black" Foreground="#090D16" TextTrimming="CharacterEllipsis"/></StackPanel>
             </Border>
           </Border>
-          <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0">
+          <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0">
             <Border BorderBrush="#0284C7" BorderThickness="4,0,0,0" Padding="14,12">
-              <StackPanel Spacing="3"><TextBlock Text="Toplam Alacak" FontSize="11" FontWeight="SemiBold" Foreground="#475569"/><TextBlock Text="{Binding ToplamAlacak, StringFormat='{}{0:N2} ₺'}" FontSize="20" FontWeight="Black" Foreground="#0369A1" TextTrimming="CharacterEllipsis"/></StackPanel>
+              <StackPanel Spacing="3"><TextBlock Text="Toplam Alacak" FontSize="11.5" FontWeight="Bold" Foreground="#1E293B"/><TextBlock Text="{Binding ToplamAlacak, StringFormat='{}{0:N2} ₺'}" FontSize="20" FontWeight="Black" Foreground="#0369A1" TextTrimming="CharacterEllipsis"/></StackPanel>
             </Border>
           </Border>
-          <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0">
+          <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0">
             <Border BorderBrush="#DC2626" BorderThickness="4,0,0,0" Padding="14,12">
-              <StackPanel Spacing="3"><TextBlock Text="Toplam Borç" FontSize="11" FontWeight="SemiBold" Foreground="#475569"/><TextBlock Text="{Binding ToplamBorc, StringFormat='{}{0:N2} ₺'}" FontSize="20" FontWeight="Black" Foreground="#DC2626" TextTrimming="CharacterEllipsis"/></StackPanel>
+              <StackPanel Spacing="3"><TextBlock Text="Toplam Borç" FontSize="11.5" FontWeight="Bold" Foreground="#1E293B"/><TextBlock Text="{Binding ToplamBorc, StringFormat='{}{0:N2} ₺'}" FontSize="20" FontWeight="Black" Foreground="#DC2626" TextTrimming="CharacterEllipsis"/></StackPanel>
             </Border>
           </Border>
-          <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0">
+          <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0">
             <Border BorderBrush="#1E3A8A" BorderThickness="4,0,0,0" Padding="14,12">
-              <StackPanel Spacing="3"><TextBlock Text="Net Bakiye" FontSize="11" FontWeight="SemiBold" Foreground="#475569"/><TextBlock Text="{Binding NetBakiyeText}" FontSize="20" FontWeight="Black" Foreground="{Binding NetColorBrush}" TextTrimming="CharacterEllipsis"/></StackPanel>
+              <StackPanel Spacing="3"><TextBlock Text="Net Bakiye" FontSize="11.5" FontWeight="Bold" Foreground="#1E293B"/><TextBlock Text="{Binding NetBakiyeText}" FontSize="20" FontWeight="Black" Foreground="{Binding NetColorBrush}" TextTrimming="CharacterEllipsis"/></StackPanel>
             </Border>
           </Border>
         </UniformGrid>
 
         <!-- 2. Sol: Hareket Tablosu | Sağ: Hedef & Gerçekleşme -->
         <Grid Grid.Row="1" ColumnDefinitions="1.1*, 1*" ColumnSpacing="12">
-          <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Padding="12" VerticalAlignment="Stretch">
+          <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="12" VerticalAlignment="Stretch">
             <TabControl VerticalAlignment="Stretch">
-              <TabControl.Styles><Style Selector="TabItem"><Setter Property="FontSize" Value="11.5"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Padding" Value="9,6"/></Style></TabControl.Styles>
+              <TabControl.Styles>
+                <Style Selector="TabItem"><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Padding" Value="9,6"/></Style>
+                <Style Selector="DataGrid"><Setter Property="Background" Value="Transparent"/><Setter Property="RowBackground" Value="#4DF1F5F9"/></Style>
+                <Style Selector="DataGridColumnHeader"><Setter Property="FontWeight" Value="Bold"/></Style>
+                <Style Selector="DataGridCell TextBlock"><Setter Property="FontWeight" Value="SemiBold"/></Style>
+              </TabControl.Styles>
               <TabItem Header="Son İşlemler">
                 <Panel Margin="0,8,0,0">
-                  <TextBlock Text="Henüz son işlem kaydı yok." FontSize="12" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasRecentTransactions}"/>
-                  <DataGrid ItemsSource="{Binding RecentTransactions}" IsVisible="{Binding HasRecentTransactions}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" BorderThickness="1" BorderBrush="#E2E8F0">
+                  <TextBlock Text="Henüz son işlem kaydı yok." FontSize="12" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasRecentTransactions}"/>
+                  <DataGrid ItemsSource="{Binding RecentTransactions}" IsVisible="{Binding HasRecentTransactions}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}">
                     <DataGrid.Columns>
                       <DataGridTextColumn Header="CARİ / BAŞLIK" Binding="{Binding Title}" Width="2*"/>
                       <DataGridTextColumn Header="İŞLEM TÜRÜ" Binding="{Binding Description}" Width="1.3*"/>
@@ -2040,8 +2045,8 @@
               </TabItem>
               <TabItem Header="Alacak Takibi">
                 <Panel Margin="0,8,0,0">
-                  <TextBlock Text="Bekleyen alacak kaydı bulunmuyor." FontSize="12" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasRiskyCaris}"/>
-                  <DataGrid ItemsSource="{Binding RiskyCaris}" IsVisible="{Binding HasRiskyCaris}" AutoGenerateColumns="False" IsReadOnly="True" BorderThickness="1" BorderBrush="#E2E8F0">
+                  <TextBlock Text="Bekleyen alacak kaydı bulunmuyor." FontSize="12" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasRiskyCaris}"/>
+                  <DataGrid ItemsSource="{Binding RiskyCaris}" IsVisible="{Binding HasRiskyCaris}" AutoGenerateColumns="False" IsReadOnly="True" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}">
                     <DataGrid.Columns>
                       <DataGridTextColumn Header="CARİ ÜNVAN" Binding="{Binding Unvan}" Width="2*"/>
                       <DataGridTextColumn Header="VADE (GÜN)" Binding="{Binding OrtalamaVade}" Width="Auto"/>
@@ -2058,8 +2063,8 @@
               </TabItem>
               <TabItem Header="Borç Takibi">
                 <Panel Margin="0,8,0,0">
-                  <TextBlock Text="Bekleyen borç kaydı bulunmuyor." FontSize="12" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasPayableCaris}"/>
-                  <DataGrid ItemsSource="{Binding PayableCaris}" IsVisible="{Binding HasPayableCaris}" AutoGenerateColumns="False" IsReadOnly="True" BorderThickness="1" BorderBrush="#E2E8F0">
+                  <TextBlock Text="Bekleyen borç kaydı bulunmuyor." FontSize="12" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasPayableCaris}"/>
+                  <DataGrid ItemsSource="{Binding PayableCaris}" IsVisible="{Binding HasPayableCaris}" AutoGenerateColumns="False" IsReadOnly="True" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}">
                     <DataGrid.Columns>
                       <DataGridTextColumn Header="CARİ ÜNVAN" Binding="{Binding Unvan}" Width="2*"/>
                       <DataGridTextColumn Header="VADE (GÜN)" Binding="{Binding OrtalamaVade}" Width="Auto"/>
@@ -2077,29 +2082,29 @@
             </TabControl>
           </Border>
 
-          <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Padding="16">
+          <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="16">
             <Grid RowDefinitions="Auto, Auto, *">
               <Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,10">
-                <TextBlock Text="Hedef &amp; Gerçekleşme Analizi" FontSize="15" FontWeight="Bold" Foreground="#1E3A8A" VerticalAlignment="Center"/>
-                <Border Grid.Column="1" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Padding="2">
+                <TextBlock Text="Hedef &amp; Gerçekleşme Analizi" FontSize="15.5" FontWeight="Black" Foreground="#1E3A8A" VerticalAlignment="Center"/>
+                <Border Grid.Column="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="2">
                   <StackPanel Orientation="Horizontal" Spacing="2">
-                    <Button Command="{Binding ToggleGoalPeriodCommand}" CommandParameter="Weekly" Background="{Binding IsWeeklyGoal, Converter={StaticResource BoolToColorConverter}, ConverterParameter='#1E3A8A:Transparent'}" BorderThickness="0" CornerRadius="3" MinHeight="0" Height="26" Padding="10,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"><TextBlock Text="Hafta" FontSize="11" FontWeight="Bold" Foreground="{Binding IsWeeklyGoal, Converter={StaticResource BoolToColorConverter}, ConverterParameter='White:#334155'}" VerticalAlignment="Center"/></Button>
-                    <Button Command="{Binding ToggleGoalPeriodCommand}" CommandParameter="Monthly" Background="{Binding !IsWeeklyGoal, Converter={StaticResource BoolToColorConverter}, ConverterParameter='#1E3A8A:Transparent'}" BorderThickness="0" CornerRadius="3" MinHeight="0" Height="26" Padding="10,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"><TextBlock Text="Ay" FontSize="11" FontWeight="Bold" Foreground="{Binding !IsWeeklyGoal, Converter={StaticResource BoolToColorConverter}, ConverterParameter='White:#334155'}" VerticalAlignment="Center"/></Button>
+                    <Button Command="{Binding ToggleGoalPeriodCommand}" CommandParameter="Weekly" Background="{Binding IsWeeklyGoal, Converter={StaticResource BoolToColorConverter}, ConverterParameter='#1E3A8A:Transparent'}" BorderThickness="0" CornerRadius="3" MinHeight="0" Height="26" Padding="10,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"><TextBlock Text="Hafta" FontSize="11" FontWeight="Bold" Foreground="{Binding IsWeeklyGoal, Converter={StaticResource BoolToColorConverter}, ConverterParameter='White:#1E293B'}" VerticalAlignment="Center"/></Button>
+                    <Button Command="{Binding ToggleGoalPeriodCommand}" CommandParameter="Monthly" Background="{Binding !IsWeeklyGoal, Converter={StaticResource BoolToColorConverter}, ConverterParameter='#1E3A8A:Transparent'}" BorderThickness="0" CornerRadius="3" MinHeight="0" Height="26" Padding="10,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"><TextBlock Text="Ay" FontSize="11" FontWeight="Bold" Foreground="{Binding !IsWeeklyGoal, Converter={StaticResource BoolToColorConverter}, ConverterParameter='White:#1E293B'}" VerticalAlignment="Center"/></Button>
                   </StackPanel>
                 </Border>
               </Grid>
-              <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,0,0,10">
+              <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,0,0,10">
                 <Grid ColumnDefinitions="Auto, *, *, *" ColumnSpacing="10">
                   <Grid Grid.Column="0" Width="62" Height="62" Cursor="Hand" Classes="GoalRingInteractive" Background="Transparent" PointerEntered="OnGoalRingPointerEntered" PointerPressed="OnGoalRingPointerPressed">
-                    <Arc Width="58" Height="58" StartAngle="0" SweepAngle="360" Stroke="#E2E8F0" StrokeThickness="6" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    <Arc Width="58" Height="58" StartAngle="0" SweepAngle="360" Stroke="#94A3B8" StrokeThickness="6" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
                     <Arc Width="58" Height="58" StartAngle="-90" SweepAngle="{Binding GoalSweepAngle}" Stroke="#1E3A8A" StrokeThickness="6" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
                       <Arc.Transitions><Transitions><DoubleTransition Property="SweepAngle" Duration="0:0:0.45" Easing="CubicEaseOut"/></Transitions></Arc.Transitions>
                     </Arc>
                     <TextBlock Text="{Binding GoalCompletionRateText}" FontSize="12.5" FontWeight="Black" Foreground="#1E3A8A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Grid>
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Hedef" FontSize="10" Foreground="#475569"/><TextBlock Text="{Binding TotalGoalTargetText}" FontSize="12" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/></StackPanel>
-                  <StackPanel Grid.Column="2" VerticalAlignment="Center"><TextBlock Text="Gerçekleşen" FontSize="10" Foreground="#475569"/><TextBlock Text="{Binding TotalGoalActualText}" FontSize="12" FontWeight="Bold" Foreground="#047857" TextTrimming="CharacterEllipsis"/></StackPanel>
-                  <StackPanel Grid.Column="3" VerticalAlignment="Center"><TextBlock Text="Fark" FontSize="10" Foreground="#475569"/><TextBlock Text="{Binding TotalGoalDiffText}" FontSize="12" FontWeight="Bold" Foreground="{Binding TotalGoalDiffBrush}" TextTrimming="CharacterEllipsis"/></StackPanel>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Hedef" FontSize="10.5" FontWeight="Bold" Foreground="#1E293B"/><TextBlock Text="{Binding TotalGoalTargetText}" FontSize="12.5" FontWeight="Black" Foreground="#090D16" TextTrimming="CharacterEllipsis"/></StackPanel>
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center"><TextBlock Text="Gerçekleşen" FontSize="10.5" FontWeight="Bold" Foreground="#1E293B"/><TextBlock Text="{Binding TotalGoalActualText}" FontSize="12.5" FontWeight="Black" Foreground="#047857" TextTrimming="CharacterEllipsis"/></StackPanel>
+                  <StackPanel Grid.Column="3" VerticalAlignment="Center"><TextBlock Text="Fark" FontSize="10.5" FontWeight="Bold" Foreground="#1E293B"/><TextBlock Text="{Binding TotalGoalDiffText}" FontSize="12.5" FontWeight="Black" Foreground="{Binding TotalGoalDiffBrush}" TextTrimming="CharacterEllipsis"/></StackPanel>
                 </Grid>
               </Border>
               <controls:ThermometerCapsuleChart Grid.Row="2" Items="{Binding GoalCapsuleItems}" ActualBarBrush="#1E3A8A" MetBarBrush="#047857" TargetLineBrush="#B45309" MinHeight="210"/>

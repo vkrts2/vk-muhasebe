@@ -1524,24 +1524,24 @@
                            </SplitView>
                         </Grid>
 
-                        <!-- 8. CLASSIC KURUMSAL ERP RIBBON LAYOUT (Açık Tema - Üst Ribbon Şeridi) -->
-                        <Grid IsVisible="{Binding IsClassicErpLayout}" RowDefinitions="Auto, Auto, *, Auto" Background="{DynamicResource BackgroundBrush}">
-                           <!-- Kurumsal Lacivert Başlık Çubuğu -->
-                           <Border Grid.Row="0" Height="45" Background="#1E3A8A" Padding="12,0">
+                        <!-- 8. CLASSIC KURUMSAL ERP RIBBON LAYOUT (Yarı Saydam Buzlu Cam + Kalın Yazı) -->
+                        <Grid IsVisible="{Binding IsClassicErpLayout}" RowDefinitions="Auto, Auto, *, Auto" Background="Transparent">
+                           <!-- Kurumsal Lacivert Yarı Saydam Başlık Çubuğu -->
+                           <Border Grid.Row="0" Height="45" Background="#CC1E3A8A" Padding="12,0">
                               <Grid ColumnDefinitions="Auto, *, Auto, Auto">
                                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                     <Button Click="TogglePaneButton_Click" Classes="IconButton DarkBarBtn" Width="30" Height="30" ToolTip.Tip="Menü Ağacını Aç/Kapat">
                                        <ic:SymbolIcon Symbol="Navigation" FontSize="15" Foreground="White" VerticalAlignment="Center"/>
                                     </Button>
-                                    <TextBlock Text="{Binding CurrentPageTitle}" FontWeight="SemiBold" FontSize="12" Foreground="#DBEAFE" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding CurrentPageTitle}" FontWeight="Bold" FontSize="12.5" Foreground="#EFF6FF" VerticalAlignment="Center"/>
                                  </StackPanel>
                                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <Button Command="{Binding SwitchFiscalYearCommand}" Background="#172554" BorderBrush="#3B82F6" CornerRadius="4" Height="28" Padding="10,0">
-                                       <TextBlock Text="{Binding ActiveFiscalYear}" FontSize="11" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                    <Button Command="{Binding SwitchFiscalYearCommand}" Background="#99172554" BorderBrush="#60A5FA" CornerRadius="4" Height="28" Padding="10,0">
+                                       <TextBlock Text="{Binding ActiveFiscalYear}" FontSize="11.5" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                                     </Button>
                                     <Button Classes="IconButton DarkBarBtn" Width="30" Height="30">
                                        <Panel Width="18" Height="18"><ic:SymbolIcon Symbol="Alert" FontSize="15" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/><Border IsVisible="{Binding HasUnreadNotifications}" Background="#FACC15" Width="7" Height="7" CornerRadius="4" HorizontalAlignment="Right" VerticalAlignment="Top"/></Panel>
-                                       <Button.Flyout><Flyout Placement="BottomEdgeAlignedRight"><Border Width="310" Padding="14" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8"><StackPanel Spacing="8"><Grid ColumnDefinitions="*, Auto"><TextBlock Text="Bildirimler" FontWeight="Bold" FontSize="14" Foreground="#0F172A" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><Button Command="{Binding MarkAllAsReadCommand}" Classes="IconButton"><ic:SymbolIcon Symbol="MailRead" FontSize="15" Foreground="#1E3A8A"/></Button><Button Command="{Binding ClearNotificationsCommand}" Classes="IconButton"><ic:SymbolIcon Symbol="Delete" FontSize="15" Foreground="#DC2626"/></Button></StackPanel></Grid><Separator Background="#E2E8F0" Height="1"/><ScrollViewer MaxHeight="220"><Panel><TextBlock Text="Yeni bildirim bulunmuyor." FontSize="12" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,16" IsVisible="{Binding !Notifications.Count}"/><ItemsControl ItemsSource="{Binding Notifications}"><ItemsControl.ItemTemplate><DataTemplate DataType="vm:NotificationItem"><Button Command="{Binding $parent[ItemsControl].DataContext.NotificationClickCommand}" CommandParameter="{Binding}" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="4,6"><StackPanel><TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="12" Foreground="#0F172A"/><TextBlock Text="{Binding Message}" FontSize="11" Foreground="#475569" TextWrapping="Wrap"/></StackPanel></Button></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></Panel></ScrollViewer></StackPanel></Border></Flyout></Button.Flyout>
+                                       <Button.Flyout><Flyout Placement="BottomEdgeAlignedRight"><Border Width="310" Padding="14" Background="{DynamicResource ModalBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8"><StackPanel Spacing="8"><Grid ColumnDefinitions="*, Auto"><TextBlock Text="Bildirimler" FontWeight="Bold" FontSize="14" Foreground="#090D16" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><Button Command="{Binding MarkAllAsReadCommand}" Classes="IconButton"><ic:SymbolIcon Symbol="MailRead" FontSize="15" Foreground="#1E3A8A"/></Button><Button Command="{Binding ClearNotificationsCommand}" Classes="IconButton"><ic:SymbolIcon Symbol="Delete" FontSize="15" Foreground="#DC2626"/></Button></StackPanel></Grid><Separator Background="{DynamicResource BorderBrush}" Height="1"/><ScrollViewer MaxHeight="220"><Panel><TextBlock Text="Yeni bildirim bulunmuyor." FontSize="12" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" Margin="0,16" IsVisible="{Binding !Notifications.Count}"/><ItemsControl ItemsSource="{Binding Notifications}"><ItemsControl.ItemTemplate><DataTemplate DataType="vm:NotificationItem"><Button Command="{Binding $parent[ItemsControl].DataContext.NotificationClickCommand}" CommandParameter="{Binding}" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="4,6"><StackPanel><TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="12" Foreground="#090D16"/><TextBlock Text="{Binding Message}" FontSize="11" FontWeight="SemiBold" Foreground="#1E293B" TextWrapping="Wrap"/></StackPanel></Button></DataTemplate></ItemsControl.ItemTemplate></ItemsControl></Panel></ScrollViewer></StackPanel></Border></Flyout></Button.Flyout>
                                     </Button>
                                  </StackPanel>
                                  <Border Grid.Column="3" Width="140"/>
@@ -1549,52 +1549,52 @@
                            </Border>
 
                            <!-- ERP Ribbon Araç Çubuğu -->
-                           <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="12,6">
+                           <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,6">
                               <Grid ColumnDefinitions="Auto, Auto, *, Auto">
                                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <Button Command="{Binding TriggerQuickActionCommand}" CommandParameter="Alis" Background="#FFFFFF" BorderBrush="#CBD5E1" CornerRadius="4" Height="48" Padding="11,4">
-                                       <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><ic:SymbolIcon Symbol="Cart" FontSize="16" Foreground="#DC2626" HorizontalAlignment="Center"/><TextBlock Text="Alış Faturası" FontSize="10.5" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center"/></StackPanel>
+                                    <Button Command="{Binding TriggerQuickActionCommand}" CommandParameter="Alis" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" CornerRadius="4" Height="48" Padding="11,4">
+                                       <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><ic:SymbolIcon Symbol="Cart" FontSize="16" Foreground="#DC2626" HorizontalAlignment="Center"/><TextBlock Text="Alış Faturası" FontSize="10.5" FontWeight="Bold" Foreground="#090D16" HorizontalAlignment="Center"/></StackPanel>
                                     </Button>
-                                    <Button Command="{Binding TriggerQuickActionCommand}" CommandParameter="Satis" Background="#FFFFFF" BorderBrush="#CBD5E1" CornerRadius="4" Height="48" Padding="11,4">
-                                       <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><ic:SymbolIcon Symbol="Tag" FontSize="16" Foreground="#059669" HorizontalAlignment="Center"/><TextBlock Text="Satış Faturası" FontSize="10.5" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center"/></StackPanel>
+                                    <Button Command="{Binding TriggerQuickActionCommand}" CommandParameter="Satis" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" CornerRadius="4" Height="48" Padding="11,4">
+                                       <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><ic:SymbolIcon Symbol="Tag" FontSize="16" Foreground="#059669" HorizontalAlignment="Center"/><TextBlock Text="Satış Faturası" FontSize="10.5" FontWeight="Bold" Foreground="#090D16" HorizontalAlignment="Center"/></StackPanel>
                                     </Button>
-                                    <Button Command="{Binding TriggerQuickActionCommand}" CommandParameter="Siparis" Background="#FFFFFF" BorderBrush="#CBD5E1" CornerRadius="4" Height="48" Padding="11,4">
-                                       <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><ic:SymbolIcon Symbol="ClipboardText" FontSize="16" Foreground="#EA580C" HorizontalAlignment="Center"/><TextBlock Text="Sipariş Yaz" FontSize="10.5" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center"/></StackPanel>
+                                    <Button Command="{Binding TriggerQuickActionCommand}" CommandParameter="Siparis" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" CornerRadius="4" Height="48" Padding="11,4">
+                                       <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><ic:SymbolIcon Symbol="ClipboardText" FontSize="16" Foreground="#EA580C" HorizontalAlignment="Center"/><TextBlock Text="Sipariş Yaz" FontSize="10.5" FontWeight="Bold" Foreground="#090D16" HorizontalAlignment="Center"/></StackPanel>
                                     </Button>
-                                    <Button Command="{Binding TriggerQuickActionCommand}" CommandParameter="Teklif" Background="#FFFFFF" BorderBrush="#CBD5E1" CornerRadius="4" Height="48" Padding="11,4">
-                                       <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><ic:SymbolIcon Symbol="DocumentPercent" FontSize="16" Foreground="#1E3A8A" HorizontalAlignment="Center"/><TextBlock Text="Teklif Hazırla" FontSize="10.5" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center"/></StackPanel>
+                                    <Button Command="{Binding TriggerQuickActionCommand}" CommandParameter="Teklif" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" CornerRadius="4" Height="48" Padding="11,4">
+                                       <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center"><ic:SymbolIcon Symbol="DocumentPercent" FontSize="16" Foreground="#1E3A8A" HorizontalAlignment="Center"/><TextBlock Text="Teklif Hazırla" FontSize="10.5" FontWeight="Bold" Foreground="#090D16" HorizontalAlignment="Center"/></StackPanel>
                                     </Button>
                                  </StackPanel>
 
-                                 <Border Grid.Column="1" Width="1" Background="#CBD5E1" Margin="12,2"/>
+                                 <Border Grid.Column="1" Width="1" Background="{DynamicResource BorderBrush}" Margin="12,2"/>
 
                                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <Button Command="{Binding GoBackCommand}" IsVisible="{Binding IsNotOnDashboard}" Background="#FFFFFF" BorderBrush="#CBD5E1" CornerRadius="4" Height="32" Padding="10,0"><TextBlock Text="← Geri" FontSize="11" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center"/></Button>
-                                    <Button Command="{Binding GoHomeCommand}" IsVisible="{Binding IsNotOnDashboard}" Background="#EFF6FF" BorderBrush="#1E3A8A" CornerRadius="4" Height="32" Padding="10,0"><TextBlock Text="Ana Menü" FontSize="11" FontWeight="Bold" Foreground="#1E3A8A" VerticalAlignment="Center"/></Button>
-                                    <Button Command="{Binding OpenQuickSearchCommand}" Background="#FFFFFF" BorderBrush="#CBD5E1" CornerRadius="4" Height="32" Padding="10,0"><TextBlock Text="Hızlı Ara (Ctrl+K)" FontSize="11" Foreground="#334155" VerticalAlignment="Center"/></Button>
-                                    <Button Command="{Binding OpenUpdateDialogCommand}" IsVisible="{Binding IsUpdateAvailable}" Background="#DCFCE7" BorderBrush="#16A34A" CornerRadius="4" Height="32" Padding="10,0"><TextBlock Text="{Binding UpdateBannerText}" FontSize="11" FontWeight="Bold" Foreground="#166534" VerticalAlignment="Center"/></Button>
+                                    <Button Command="{Binding GoBackCommand}" IsVisible="{Binding IsNotOnDashboard}" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" CornerRadius="4" Height="32" Padding="10,0"><TextBlock Text="← Geri" FontSize="11" FontWeight="Bold" Foreground="#090D16" VerticalAlignment="Center"/></Button>
+                                    <Button Command="{Binding GoHomeCommand}" IsVisible="{Binding IsNotOnDashboard}" Background="#B8DBEAFE" BorderBrush="#1E3A8A" CornerRadius="4" Height="32" Padding="10,0"><TextBlock Text="Ana Menü" FontSize="11" FontWeight="Bold" Foreground="#1E3A8A" VerticalAlignment="Center"/></Button>
+                                    <Button Command="{Binding OpenQuickSearchCommand}" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" CornerRadius="4" Height="32" Padding="10,0"><TextBlock Text="Hızlı Ara (Ctrl+K)" FontSize="11" FontWeight="Bold" Foreground="#090D16" VerticalAlignment="Center"/></Button>
+                                    <Button Command="{Binding OpenUpdateDialogCommand}" IsVisible="{Binding IsUpdateAvailable}" Background="#B8DCFCE7" BorderBrush="#16A34A" CornerRadius="4" Height="32" Padding="10,0"><TextBlock Text="{Binding UpdateBannerText}" FontSize="11" FontWeight="Bold" Foreground="#166534" VerticalAlignment="Center"/></Button>
                                  </StackPanel>
 
-                                 <TextBlock Grid.Column="3" Text="{Binding LiveExchangeRates}" FontSize="11" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" IsVisible="{Binding CurrentSettings.ShowExchangeRates}"/>
+                                 <TextBlock Grid.Column="3" Text="{Binding LiveExchangeRates}" FontSize="11.5" FontWeight="Bold" Foreground="#090D16" VerticalAlignment="Center" IsVisible="{Binding CurrentSettings.ShowExchangeRates}"/>
                               </Grid>
                            </Border>
 
                            <!-- Sol Ağaç Menü + İçerik -->
-                           <SplitView Grid.Row="2" IsPaneOpen="{Binding IsPaneOpen}" DisplayMode="CompactInline" CompactPaneLength="54" OpenPaneLength="192" Background="{DynamicResource BackgroundBrush}" PaneBackground="#F1F5F9">
+                           <SplitView Grid.Row="2" IsPaneOpen="{Binding IsPaneOpen}" DisplayMode="CompactInline" CompactPaneLength="54" OpenPaneLength="192" Background="Transparent" PaneBackground="{DynamicResource SidebarBrush}">
                               <SplitView.Transitions><Transitions><DoubleTransition Property="OpenPaneLength" Duration="0:0:0.22" Easing="CircularEaseOut"/></Transitions></SplitView.Transitions>
                               <SplitView.Pane>
-                                 <Grid RowDefinitions="*, Auto" Background="#F1F5F9" PointerEntered="SidebarPane_PointerEntered" PointerExited="SidebarPane_PointerExited">
-                                    <Border Grid.RowSpan="2" BorderBrush="#CBD5E1" BorderThickness="0,0,1,0" HorizontalAlignment="Right" Width="1"/>
+                                 <Grid RowDefinitions="*, Auto" Background="Transparent" PointerEntered="SidebarPane_PointerEntered" PointerExited="SidebarPane_PointerExited">
+                                    <Border Grid.RowSpan="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" HorizontalAlignment="Right" Width="1"/>
                                     <ListBox Grid.Row="0" Classes="NavSidebarList" ItemsSource="{Binding MenuItems}" SelectedItem="{Binding SelectedMenuItem}" Background="Transparent" Padding="4,8" ScrollViewer.VerticalScrollBarVisibility="Hidden">
                                        <ListBox.Styles>
                                           <Style Selector="ListBoxItem">
                                              <Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,1"/><Setter Property="Height" Value="34"/><Setter Property="Background" Value="Transparent"/>
                                              <Setter Property="Template"><ControlTemplate><Border Name="PART_Erp" Background="{TemplateBinding Background}" CornerRadius="4" Padding="0"><Border.Transitions><Transitions><BrushTransition Property="Background" Duration="0:0:0.15"/></Transitions></Border.Transitions><ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" VerticalAlignment="Center" HorizontalAlignment="Stretch"/></Border></ControlTemplate></Setter>
                                           </Style>
-                                          <Style Selector="ListBoxItem ic|SymbolIcon"><Setter Property="Foreground" Value="#334155"/></Style>
-                                          <Style Selector="ListBoxItem TextBlock"><Setter Property="Foreground" Value="#1E293B"/></Style>
-                                          <Style Selector="ListBoxItem:pointerover /template/ Border#PART_Erp"><Setter Property="Background" Value="#E2E8F0"/></Style>
-                                          <Style Selector="ListBoxItem:selected /template/ Border#PART_Erp"><Setter Property="Background" Value="#1E3A8A"/></Style>
+                                          <Style Selector="ListBoxItem ic|SymbolIcon"><Setter Property="Foreground" Value="#1E293B"/></Style>
+                                          <Style Selector="ListBoxItem TextBlock"><Setter Property="Foreground" Value="#090D16"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+                                          <Style Selector="ListBoxItem:pointerover /template/ Border#PART_Erp"><Setter Property="Background" Value="#331E3A8A"/></Style>
+                                          <Style Selector="ListBoxItem:selected /template/ Border#PART_Erp"><Setter Property="Background" Value="#D91E3A8A"/></Style>
                                           <Style Selector="ListBoxItem:selected TextBlock"><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="Bold"/></Style>
                                           <Style Selector="ListBoxItem:selected ic|SymbolIcon"><Setter Property="Foreground" Value="White"/></Style>
                                        </ListBox.Styles>
@@ -1602,16 +1602,16 @@
                                           <DataTemplate>
                                              <Grid ColumnDefinitions="46, *" ToolTip.Tip="{Binding Name}">
                                                 <ic:SymbolIcon Grid.Column="0" Symbol="{Binding IconKey, Converter={StaticResource SymbolIconConverter}}" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" Margin="4,0,10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsVisible="{Binding $parent[SplitView].IsPaneOpen}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Margin="4,0,10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsVisible="{Binding $parent[SplitView].IsPaneOpen}"/>
                                              </Grid>
                                           </DataTemplate>
                                        </ListBox.ItemTemplate>
                                     </ListBox>
-                                    <Border Grid.Row="1" BorderBrush="#CBD5E1" BorderThickness="0,1,0,0" Padding="4,6">
+                                    <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="4,6">
                                        <Button Command="{Binding LogoutCommand}" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Height="32" CornerRadius="4" ToolTip.Tip="Çıkış Yap">
                                           <Grid ColumnDefinitions="46, *" VerticalAlignment="Center">
                                              <ic:SymbolIcon Grid.Column="0" Symbol="SignOut" FontSize="15" Foreground="#DC2626" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                             <TextBlock Grid.Column="1" Text="Çıkış Yap" FontSize="11.5" FontWeight="SemiBold" Foreground="#DC2626" Margin="4,0,0,0" VerticalAlignment="Center" IsVisible="{Binding $parent[SplitView].IsPaneOpen}"/>
+                                             <TextBlock Grid.Column="1" Text="Çıkış Yap" FontSize="11.5" FontWeight="Bold" Foreground="#DC2626" Margin="4,0,0,0" VerticalAlignment="Center" IsVisible="{Binding $parent[SplitView].IsPaneOpen}"/>
                                           </Grid>
                                        </Button>
                                     </Border>
@@ -1625,11 +1625,11 @@
                            </SplitView>
 
                            <!-- Kurumsal Durum Çubuğu -->
-                           <Border Grid.Row="3" Height="28" Background="#1E3A8A" Padding="14,0">
+                           <Border Grid.Row="3" Height="28" Background="#CC1E3A8A" Padding="14,0">
                               <Grid ColumnDefinitions="*, Auto, *">
-                                 <TextBlock Grid.Column="0" Text="{Binding ActiveFiscalYear}" FontSize="11" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
-                                 <TextBlock Grid.Column="1" Text="{Binding LiveDateTime}" FontSize="11" Foreground="#DBEAFE" VerticalAlignment="Center" IsVisible="{Binding CurrentSettings.ShowDateTime}"/>
-                                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" VerticalAlignment="Center"><TextBlock Text="{Binding CurrentUserName}" FontSize="11" Foreground="White" VerticalAlignment="Center"/><TextBlock Text="{Binding ConnectionStatusText}" FontSize="11" Foreground="{Binding StatusBarDarkBgConnectionBrush}" FontWeight="SemiBold" VerticalAlignment="Center"/><TextBlock Text="{Binding SyncBadgeText}" FontSize="11" Foreground="{Binding StatusBarDarkBgConnectionBrush}" VerticalAlignment="Center"/></StackPanel>
+                                 <TextBlock Grid.Column="0" Text="{Binding ActiveFiscalYear}" FontSize="11" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                                 <TextBlock Grid.Column="1" Text="{Binding LiveDateTime}" FontSize="11" FontWeight="SemiBold" Foreground="#EFF6FF" VerticalAlignment="Center" IsVisible="{Binding CurrentSettings.ShowDateTime}"/>
+                                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" VerticalAlignment="Center"><TextBlock Text="{Binding CurrentUserName}" FontSize="11" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/><TextBlock Text="{Binding ConnectionStatusText}" FontSize="11" Foreground="{Binding StatusBarDarkBgConnectionBrush}" FontWeight="Bold" VerticalAlignment="Center"/><TextBlock Text="{Binding SyncBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding StatusBarDarkBgConnectionBrush}" VerticalAlignment="Center"/></StackPanel>
                               </Grid>
                            </Border>
                         </Grid>
